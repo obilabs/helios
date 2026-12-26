@@ -154,10 +154,10 @@ export class SetupTokenStore {
 /** Process-wide store used by the server and the setup route. */
 export const setupTokenStore = new SetupTokenStore();
 
-/** Read the token a client presented: header first, then JSON body `setupToken`. */
+/** Read the token a client presented: header first, then JSON body `setup_token`. */
 export function presentedSetupToken(headers: Record<string, unknown>, body: unknown): string | undefined {
   const header = headers[SETUP_TOKEN_HEADER];
   if (typeof header === 'string' && header.trim()) return header.trim();
-  const fromBody = (body as { setupToken?: unknown } | null | undefined)?.setupToken;
+  const fromBody = (body as { setup_token?: unknown } | null | undefined)?.setup_token;
   return typeof fromBody === 'string' && fromBody.trim() ? fromBody.trim() : undefined;
 }

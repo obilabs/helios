@@ -56,11 +56,13 @@ const CONVERTED = [
   'login-activity.routes.ts',
   'security-events.routes.ts',
   'security.routes.ts',
+  // Organization and the setup link
+  'auth.routes.ts',
+  'organization.routes.ts',
 ];
 
 const NOT_YET = [
   'access-groups.routes.ts',
-  'auth.routes.ts',
   'automation.routes.ts',
   'google-workspace.routes.ts',
   'licenses.routes.ts',
@@ -71,7 +73,6 @@ const NOT_YET = [
   'modules.routes.ts',
   'mtp.routes.ts',
   'org-chart.routes.ts',
-  'organization.routes.ts',
   'people.routes.ts',
   'relay.routes.ts',
   'training-contract.routes.ts',
@@ -83,6 +84,10 @@ const NOT_YET = [
 
 /** Every exception: file, word, and on how many lines. A new marker fails until it is added here. */
 const ALLOWED = {
+  // A property of the open extension Helios keeps on a Microsoft 365 account.
+  'organization.routes.ts professionalDesignations': 1,
+  // Read by the three licence routes from a helper; not a reply.
+  'organization.routes.ts organizationId': 1,
   // Waits for the decision whether a state or province is a field or a region in the location tree.
   'locations.routes.ts stateProvince': 5,
   // The page name the app sends in the path, not a field.

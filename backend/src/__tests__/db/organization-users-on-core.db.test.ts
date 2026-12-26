@@ -187,7 +187,7 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
     const stats = await call('get', '/users/stats', ids.owner);
     expect(stats.status).toBe(200);
     expect(keys(stats.body)).toEqual(['data']);
-    expect(stats.body.data.byRole).toMatchObject({ owner: 1, technician: 1, reader: 1 });
+    expect(stats.body.data.by_role).toMatchObject({ owner: 1, technician: 1, reader: 1 });
   });
 
   it('export is still a file; validate-delegate without an email is an error reply', async () => {
@@ -253,16 +253,16 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
     expect([orphans.status, code(orphans.body)]).toEqual([409, 'has_direct_reports']);
     expect(orphans.body.error.details.orphans.map((o: any) => o.id)).toEqual([ids.report]);
 
-    const badReassign = await call('patch', `/users/${ids.third}/status`, ids.owner, { status: 'suspended', reassignReports: { mode: 'sideways' } });
+    const badReassign = await call('patch', `/users/${ids.third}/status`, ids.owner, { status: 'suspended', reassign_reports: { mode: 'sideways' } });
     expect([badReassign.status, code(badReassign.body)]).toEqual([400, 'invalid_request']);
 
     const suspended = await call('patch', `/users/${ids.third}/status`, ids.owner, {
-      status: 'suspended', reassignReports: { mode: 'all_to_one', targetManagerId: ids.owner },
+      status: 'suspended', reassign_reports: { mode: 'all_to_one', target_manager_id: ids.owner },
     });
     expect(suspended.status).toBe(200);
     expect(keys(suspended.body)).toEqual(['data']);
-    expect(suspended.body.data).toMatchObject({ userId: ids.third, status: 'suspended', isActive: false });
-    expect(suspended.body.data.reassigned).toMatchObject({ reassignedCount: 1 });
+    expect(suspended.body.data).toMatchObject({ person_id: ids.third, status: 'suspended', is_active: false });
+    expect(suspended.body.data.reassigned).toMatchObject({ reassigned_count: 1 });
 
     const { suspendAccount } = await import('../../lib/accounts.js');
     await suspendAccount(ids.third, ids.owner, 'Security lockout', 'blocked');
@@ -270,7 +270,7 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
     expect([blocked.status, code(blocked.body)]).toEqual([409, 'account_blocked']);
     const unblocked = await call('patch', `/users/${ids.third}/status`, ids.owner, { status: 'active', unblock: true });
     expect(unblocked.status).toBe(200);
-    expect(unblocked.body.data).toMatchObject({ status: 'active', isActive: true });
+    expect(unblocked.body.data).toMatchObject({ status: 'active', is_active: true });
 
     const unknown = await call('patch', `/users/${randomUUID()}/status`, ids.owner, { status: 'active' });
     expect([unknown.status, unknown.body]).toEqual([404, TARGET_UNKNOWN]);
@@ -279,13 +279,13 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
   it('reassign-reports: { data } with the outcome; bad input is an error reply', async () => {
     const mode = await call('post', `/users/${ids.owner}/reassign-reports`, ids.owner, { mode: 'sideways' });
     expect([mode.status, code(mode.body)]).toEqual([400, 'invalid_request']);
-    const self = await call('post', `/users/${ids.owner}/reassign-reports`, ids.owner, { mode: 'all_to_one', targetManagerId: ids.owner });
+    const self = await call('post', `/users/${ids.owner}/reassign-reports`, ids.owner, { mode: 'all_to_one', target_manager_id: ids.owner });
     expect([self.status, code(self.body)]).toEqual([400, 'invalid_request']);
 
-    const moved = await call('post', `/users/${ids.owner}/reassign-reports`, ids.owner, { mode: 'all_to_one', targetManagerId: ids.third });
+    const moved = await call('post', `/users/${ids.owner}/reassign-reports`, ids.owner, { mode: 'all_to_one', target_manager_id: ids.third });
     expect(moved.status).toBe(200);
     expect(keys(moved.body)).toEqual(['data']);
-    expect(moved.body.data).toMatchObject({ totalReports: 1, reassignedCount: 1 });
+    expect(moved.body.data).toMatchObject({ total_reports: 1, reassigned_count: 1 });
     expect(typeof moved.body.data.message).toBe('string');
   });
 
@@ -296,7 +296,7 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
     const sent = await call('post', `/users/${ids.second}/reset-password`, ids.owner);
     if (sent.status < 300) {
       expect(keys(sent.body)).toEqual(['data']);
-      expect(['sent', 'queued']).toContain(sent.body.data.emailState);
+      expect(['sent', 'queued']).toContain(sent.body.data.email_state);
     } else {
       expect(code(sent.body)).toMatch(/^[a-z_]+$/);
     }
@@ -308,7 +308,7 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
     for (const [method, path] of [
       ['get', `/users/${ids.second}/google-license`],
       ['put', `/users/${ids.second}/google-license`],
-      ['delete', `/users/${ids.second}/google-license?skuId=1010020020`],
+      ['delete', `/users/${ids.second}/google-license?sku_id=1010020020`],
       ['post', `/users/${ids.second}/block`],
     ] as const) {
       const res = await call(method, path, ids.owner, method === 'get' || method === 'delete' ? undefined : {});
@@ -317,7 +317,7 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
 
     const transfer = await call('post', `/users/${ids.second}/transfer`, ids.owner, {});
     expect([transfer.status, code(transfer.body)]).toEqual([400, 'invalid_request']);
-    const noSource = await call('post', `/users/${randomUUID()}/transfer`, ids.owner, { toUserId: ids.owner, applications: ['drive'] });
+    const noSource = await call('post', `/users/${randomUUID()}/transfer`, ids.owner, { to_person_id: ids.owner, applications: ['drive'] });
     expect([noSource.status, noSource.body]).toEqual([404, TARGET_UNKNOWN]);
 
     const mail = await call('get', `/users/${ids.second}/email-settings`, ids.owner);

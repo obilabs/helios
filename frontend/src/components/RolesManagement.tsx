@@ -1,14 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Users, Loader2 } from 'lucide-react';
-import { loadUserStats } from '../lib/userActions';
+import { loadUserStats, type UserStats } from '../lib/userActions';
 import { BUILT_IN_ROLES } from '../lib/userRoles';
 import './RolesManagement.css';
-
-interface UserStats {
-  total: number;
-  /** People holding each built-in role (lib/userRoles.ts BUILT_IN_ROLES). */
-  byRole: Record<string, number>;
-}
 
 /**
  * The roles Helios has, and how many people hold each. A role is changed on
@@ -23,7 +17,7 @@ export function RolesManagement() {
     const fetchUserStats = async () => {
       try {
         setLoading(true);
-        setUserStats(await loadUserStats<UserStats>());
+        setUserStats(await loadUserStats());
       } catch (error) {
         console.error('Failed to fetch user stats:', error);
         setFailed(true);
@@ -51,7 +45,7 @@ export function RolesManagement() {
       ) : (
         <div className="roles-grid">
           {BUILT_IN_ROLES.map((role) => {
-            const count = userStats?.byRole?.[role.value];
+            const count = userStats?.by_role?.[role.value];
             return (
               <div key={role.value} className="role-card">
                 <div className="role-header">

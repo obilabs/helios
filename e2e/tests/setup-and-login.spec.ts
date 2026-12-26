@@ -295,10 +295,10 @@ test.describe('First-run: setup wizard and login form', () => {
       headers: { 'X-CSRF-Token': csrf!.value },
       data: {
         email: member.email,
-        firstName: 'Mem',
-        lastName: 'Ber',
+        first_name: 'Mem',
+        last_name: 'Ber',
         role: 'user',
-        passwordSetupMethod: 'admin_set',
+        password_setup_method: 'admin_set',
         password: member.password,
       },
     });
@@ -309,10 +309,10 @@ test.describe('First-run: setup wizard and login form', () => {
       headers: { 'X-CSRF-Token': csrf!.value },
       data: {
         email: 'e2e-second-admin@e2e-firstrun.test',
-        firstName: 'Sec',
-        lastName: 'Ond',
+        first_name: 'Sec',
+        last_name: 'Ond',
         role: 'admin',
-        passwordSetupMethod: 'admin_set',
+        password_setup_method: 'admin_set',
         password: member.password,
       },
     });

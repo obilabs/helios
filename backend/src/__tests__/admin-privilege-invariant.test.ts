@@ -235,12 +235,12 @@ describe('bootstrap: POST /organization/setup', () => {
     const res = await request(buildApp())
       .post('/organization/setup')
       .send({
-        organizationName: 'Evil Corp',
-        organizationDomain: 'evil.test',
-        adminEmail: 'attacker@evil.test',
-        adminPassword: 'password123',
-        adminFirstName: 'A',
-        adminLastName: 'B',
+        organization_name: 'Evil Corp',
+        organization_domain: 'evil.test',
+        admin_email: 'attacker@evil.test',
+        admin_password: 'password123',
+        admin_first_name: 'A',
+        admin_last_name: 'B',
       });
 
     expect(res.status).toBe(409);
@@ -258,8 +258,8 @@ describe('bootstrap: POST /organization/setup', () => {
 describe('creation: POST /organization/users', () => {
   const validBody = {
     email: 'new@corp.test',
-    firstName: 'New',
-    lastName: 'User',
+    first_name: 'New',
+    last_name: 'User',
     password: 'password123',
   };
 
@@ -553,7 +553,7 @@ describe('last-admin guard', () => {
     const res = await request(buildApp())
       .put('/organization/users/admin-2')
       .set('Cookie', ADMIN_TOKEN)
-      .send({ isActive: false });
+      .send({ is_active: false });
 
     expect(res.status).toBe(409);
     expect(res.body.error.message).toMatch(/last administrator/i);

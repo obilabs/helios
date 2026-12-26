@@ -29,6 +29,7 @@ import { microsoftStatus as loadMicrosoftStatus, startMicrosoftSync } from '../l
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
 import { errorText } from '../lib/errorText';
+import type { DeletionDefault, FieldOwnership, SyncSettings } from '../lib/organizationSettings';
 
 interface SettingsProps {
   organizationName: string;
@@ -94,19 +95,19 @@ export function Settings({ organizationName, domain, organizationId, currentUser
   const [savingOrg, setSavingOrg] = useState(false);
 
   // Sync settings state
-  const DEFAULT_OWNERSHIP: Record<string, 'google' | 'helios'> = {
-    jobTitle: 'google', department: 'google', manager: 'google', mobilePhone: 'google', workPhone: 'google', location: 'google',
+  const DEFAULT_OWNERSHIP: FieldOwnership = {
+    job_title: 'google', department: 'google', manager: 'google', mobile_phone: 'google', work_phone: 'google', location: 'google', // vocabulary-allow: job_title is the ownership field's own name
   };
   const [syncSettings, setSyncSettings] = useState({
     syncInterval: '900',
     autoSyncEnabled: true,
-    deletionPolicy: 'delete',
+    deletionPolicy: 'delete' as DeletionDefault,
     fieldOwnership: DEFAULT_OWNERSHIP,
   });
   const [originalSyncSettings, setOriginalSyncSettings] = useState({
     syncInterval: '900',
     autoSyncEnabled: true,
-    deletionPolicy: 'delete',
+    deletionPolicy: 'delete' as DeletionDefault,
     fieldOwnership: DEFAULT_OWNERSHIP,
   });
 
@@ -118,11 +119,12 @@ export function Settings({ organizationName, domain, organizationId, currentUser
         const res = await authFetch('/api/v1/organization/sync-settings');
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.data) {
+          const saved: SyncSettings = data.data;
           const loaded = {
-            syncInterval: String(data.data.intervalSeconds),
-            autoSyncEnabled: !!data.data.autoSyncEnabled,
-            deletionPolicy: data.data.deletionDefault,
-            fieldOwnership: { ...DEFAULT_OWNERSHIP, ...(data.data.fieldOwnership || {}) },
+            syncInterval: String(saved.interval_seconds),
+            autoSyncEnabled: !!saved.auto_sync_enabled,
+            deletionPolicy: saved.deletion_default,
+            fieldOwnership: { ...DEFAULT_OWNERSHIP, ...(saved.field_ownership || {}) },
           };
           setSyncSettings(loaded);
           setOriginalSyncSettings(loaded);
@@ -272,11 +274,11 @@ export function Settings({ organizationName, domain, organizationId, currentUser
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          intervalSeconds: Number(syncSettings.syncInterval),
-          autoSyncEnabled: syncSettings.autoSyncEnabled,
-          deletionDefault: syncSettings.deletionPolicy,
-          fieldOwnership: syncSettings.fieldOwnership,
-        })
+          interval_seconds: Number(syncSettings.syncInterval),
+          auto_sync_enabled: syncSettings.autoSyncEnabled,
+          deletion_default: syncSettings.deletionPolicy,
+          field_ownership: syncSettings.fieldOwnership,
+        } satisfies SyncSettings)
       });
       const data = await response.json().catch(() => ({}));
 
@@ -1034,7 +1036,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                       <select
                         className="form-select"
                         value={syncSettings.deletionPolicy}
-                        onChange={(e) => setSyncSettings(prev => ({ ...prev, deletionPolicy: e.target.value }))}
+                        onChange={(e) => setSyncSettings(prev => ({ ...prev, deletionPolicy: e.target.value as DeletionDefault }))}
                       >
                         <option value="keep">Keep active in Google (no changes)</option>
                         <option value="suspend">Suspend in Google (still billed)</option>
@@ -1060,8 +1062,8 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                     <table className="field-ownership-table" style={{ width: '100%', maxWidth: 460, borderCollapse: 'collapse', fontSize: 13 }}>
                       <tbody>
                         {([
-                          ['jobTitle', 'Job title'], ['department', 'Department'], ['manager', 'Manager'],
-                          ['mobilePhone', 'Mobile phone'], ['workPhone', 'Work phone'], ['location', 'Location'],
+                          ['job_title', 'Job title'], ['department', 'Department'], ['manager', 'Manager'],
+                          ['mobile_phone', 'Mobile phone'], ['work_phone', 'Work phone'], ['location', 'Location'],
                         ] as const).map(([key, label]) => (
                           <tr key={key}>
                             <td style={{ padding: '6px 0' }}>{label}</td>

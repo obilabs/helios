@@ -22,7 +22,7 @@ import './DeveloperConsole.css';
 import { stripHtmlTags } from '../lib/html-text';
 import { generateStrongPassword, generatePin } from '../lib/password-generator';
 import { createPersonFromConsole } from '../lib/consoleCreatePerson';
-import { loadPeople } from '../lib/people';
+import { loadPeople, type PersonUpdateBody } from '../lib/people';
 import { formatLoginLine, loginEventsFromResponse } from '../lib/consoleLogins';
 import { startDataTransfer, startFullDataTransfer } from '../lib/consoleDataTransfer';
 import {
@@ -944,13 +944,13 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', '');
         addOutput('info', `User: ${user.email}`);
         addOutput('info', '='.repeat(60));
-        addOutput('info', `  Name: ${user.firstName || ''} ${user.lastName || ''}`);
+        addOutput('info', `  Name: ${user.first_name || ''} ${user.last_name || ''}`);
         addOutput('info', `  Role: ${user.role || 'user'}`);
         addOutput('info', `  Status: ${user.status || 'active'}`);
         addOutput('info', `  Department: ${user.department || '-'}`);
         addOutput('info', `  Job Title: ${user.job_title_name || '-'}`);
         addOutput('info', `  Platforms: ${(user.platforms || ['Local']).join(', ')}`);
-        addOutput('info', `  Created: ${user.createdAt ? new Date(user.createdAt).toLocaleString() : '-'}`);
+        addOutput('info', `  Created: ${user.created_at ? new Date(user.created_at).toLocaleString() : '-'}`);
         addOutput('info', '='.repeat(60));
       } else {
         addOutput('error', `User not found: ${email}`);
@@ -976,9 +976,9 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     const email = args[0];
     const params = parseArgs(args.slice(1));
 
-    const body: any = {};
-    if (params.firstName) body.firstName = params.firstName;
-    if (params.lastName) body.lastName = params.lastName;
+    const body: PersonUpdateBody = {};
+    if (params.firstName) body.first_name = params.firstName;
+    if (params.lastName) body.last_name = params.lastName;
     if (params.department) body.department = params.department;
     if (params['job-title']) body.job_title_name = params['job-title'];
     if (params.role) body.role = params.role;
@@ -5633,13 +5633,13 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
             addOutput('info', '');
             addOutput('info', `User: ${user.email}`);
             addOutput('info', '='.repeat(60));
-            addOutput('info', `  Name: ${user.firstName || ''} ${user.lastName || ''}`);
+            addOutput('info', `  Name: ${user.first_name || ''} ${user.last_name || ''}`);
             addOutput('info', `  Role: ${user.role || 'user'}`);
             addOutput('info', `  Status: ${user.status || 'active'}`);
             addOutput('info', `  Department: ${user.department || '-'}`);
             addOutput('info', `  Job Title: ${user.job_title_name || '-'}`);
             addOutput('info', `  Platforms: ${(user.platforms || ['Local']).join(', ')}`);
-            addOutput('info', `  Created: ${user.createdAt ? new Date(user.createdAt).toLocaleString() : '-'}`);
+            addOutput('info', `  Created: ${user.created_at ? new Date(user.created_at).toLocaleString() : '-'}`);
             addOutput('info', '='.repeat(60));
           } else {
             addOutput('error', `User not found: ${email}`);

@@ -69,11 +69,11 @@ export class SyncSchedulerService {
   async scheduleFromSettings(organizationId: string): Promise<void> {
     this.stopOrganizationSync(organizationId);
     const settings = await loadSyncSettings(organizationId);
-    if (!settings.autoSyncEnabled) {
+    if (!settings.auto_sync_enabled) {
       logger.info('Automatic sync is off for organization', { organizationId });
       return;
     }
-    const seconds = Math.max(this.config.minInterval, Math.min(settings.intervalSeconds, this.config.maxInterval));
+    const seconds = Math.max(this.config.minInterval, Math.min(settings.interval_seconds, this.config.maxInterval));
     const intervalMs = seconds * 1000;
     this.nextSyncAt.set(organizationId, new Date(Date.now() + intervalMs));
     const timeout = setInterval(() => {
@@ -124,9 +124,9 @@ export class SyncSchedulerService {
   }
 
   /** For the header stamp: the schedule as it actually is, not as a setting says it should be. */
-  getSchedule(organizationId: string): { scheduled: boolean; nextSyncAt: string | null } {
+  getSchedule(organizationId: string): { scheduled: boolean; next_sync_at: string | null } {
     const next = this.nextSyncAt.get(organizationId);
-    return { scheduled: this.syncIntervals.has(organizationId), nextSyncAt: next ? next.toISOString() : null };
+    return { scheduled: this.syncIntervals.has(organizationId), next_sync_at: next ? next.toISOString() : null };
   }
 
   /**
@@ -289,7 +289,7 @@ export class SyncSchedulerService {
       }
 
       const users = usersResult.users;
-      const { fieldOwnership } = await loadSyncSettings(organizationId);
+      const { field_ownership: fieldOwnership } = await loadSyncSettings(organizationId);
       const ownershipTotals = { pulled: 0, drifted: 0, converged: 0 };
 
       // Clear existing synced users for this organization

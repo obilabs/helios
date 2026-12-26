@@ -366,6 +366,47 @@ export function isPartiallyApplied(err: unknown): { personId: string | null; mes
   return { personId: typeof id === 'string' ? id : null, message: err.message };
 }
 
+/** What PUT /organization/users/:id takes. A name the server does not know is refused or not read, so it is typed here. */
+export interface PersonUpdateBody {
+  email?: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  role?: string | null;
+  department?: string | null;
+  job_title_name?: string | null;
+  organizational_unit?: string | null;
+  location?: string | null;
+  employment_type_name?: string | null;
+  reports_to_id?: string | null;
+  mobile_phone?: string | null;
+  work_phone?: string | null;
+  github_username?: string | null;
+  slack_user_id?: string | null;
+  jumpcloud_user_id?: string | null;
+  associate_id?: string | null;
+  account_purpose?: string | null;
+}
+
+/** What POST /organization/users takes on top. */
+export interface PersonCreateBody extends PersonUpdateBody {
+  email: string;
+  password?: string;
+  password_setup_method?: 'admin_set' | 'email_link';
+  alternate_email?: string;
+  expiry_hours?: number;
+  create_in_google?: boolean;
+  create_in_microsoft?: boolean;
+  change_password_at_next_login?: boolean;
+  license_id?: string;
+  secondary_emails?: string[];
+  groups?: string[];
+}
+
+/** What DELETE /organization/users/:id takes. Without an action the organization's default is used. */
+export interface PersonDeleteBody {
+  google_action?: 'keep' | 'suspend' | 'delete';
+}
+
 export interface CreatedPerson {
   person: Person;
   /** The password setup email is waiting in the outgoing queue (Settings > Email). */
@@ -377,7 +418,7 @@ export interface CreatedPerson {
  * still in the outgoing queue. A partially_applied error means the person was
  * created and a step the caller asked for was not done (isPartiallyApplied).
  */
-export async function createPerson(body: Record<string, unknown>): Promise<CreatedPerson> {
+export async function createPerson(body: PersonCreateBody): Promise<CreatedPerson> {
   const response = await authFetch(`${API_BASE_URL}${PEOPLE_PATH}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -405,12 +446,12 @@ export async function createPerson(body: Record<string, unknown>): Promise<Creat
 }
 
 /** PUT /organization/users/:id. A partially_applied error means it was saved in Helios only. */
-export function updatePerson(id: string, body: Record<string, unknown>): Promise<Person> {
+export function updatePerson(id: string, body: PersonUpdateBody): Promise<Person> {
   return api<Person>(one(id), { method: 'PUT', json: body });
 }
 
 /** DELETE /organization/users/:id (soft delete; restorable). */
-export function deletePerson(id: string, body: Record<string, unknown> = {}): Promise<Person> {
+export function deletePerson(id: string, body: PersonDeleteBody = {}): Promise<Person> {
   return api<Person>(one(id), { method: 'DELETE', json: body });
 }
 
@@ -430,13 +471,13 @@ export interface CreateOutcome {
  * Creates a person and says what happened in words for the screen. Only a
  * refusal (nothing created) throws.
  */
-export async function createPersonWithOutcome(body: Record<string, unknown>): Promise<CreateOutcome> {
-  const name = `${String(body.firstName ?? '')} ${String(body.lastName ?? '')}`.trim() || String(body.email ?? '');
+export async function createPersonWithOutcome(body: PersonCreateBody): Promise<CreateOutcome> {
+  const name = `${body.first_name ?? ''} ${body.last_name ?? ''}`.trim() || body.email;
   try {
     const { person, setupEmailQueued } = await createPerson(body);
     const notices = await loadNotices(person.id, 'create');
-    const parts = [`${name} created${body.createInGoogle ? ' in Helios and Google Workspace' : ''}${body.createInMicrosoft ? (body.createInGoogle ? ' and Microsoft 365' : ' in Helios and Microsoft 365') : ''}`];
-    if (body.createInGoogle && body.passwordSetupMethod === 'admin_set') {
+    const parts = [`${name} created${body.create_in_google ? ' in Helios and Google Workspace' : ''}${body.create_in_microsoft ? (body.create_in_google ? ' and Microsoft 365' : ' in Helios and Microsoft 365') : ''}`];
+    if (body.create_in_google && body.password_setup_method === 'admin_set') {
       parts.push('Google has the password you set; they must change it at first sign-in');
     }
     if (setupEmailQueued) {

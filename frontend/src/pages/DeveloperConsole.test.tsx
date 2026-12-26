@@ -226,3 +226,25 @@ describe('Developer console: Microsoft 365 users', () => {
     });
   });
 });
+
+describe('Developer console: people', () => {
+  const PERSON = { id: 'p1', email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', created_at: '2026-12-01T12:00:00Z' };
+
+  it.each(['get user', 'helios users get'])('%s shows the name and when the person was added', async (command) => {
+    fakeApi({ ...AUDIT, 'GET /api/v1/organization/users': page([PERSON]) });
+    const { user } = renderPage(<DeveloperConsole organizationId="org-1" />, { permissions: ['admin:full'] });
+
+    await run(user, `${command} pat@example.com`);
+    expect(await screen.findByText('Name: Pat Lee')).toBeInTheDocument();
+    expect(screen.getByText(`Created: ${new Date(PERSON.created_at).toLocaleString()}`)).toBeInTheDocument();
+  });
+
+  it('update user sends the name under the names the API takes', async () => {
+    const api = fakeApi({ ...AUDIT, 'GET /api/v1/organization/users': page([PERSON]), 'PUT /api/v1/organization/users/p1': ok(PERSON) });
+    const { user } = renderPage(<DeveloperConsole organizationId="org-1" />, { permissions: ['admin:full'] });
+
+    await run(user, 'update user pat@example.com --firstName=Ada --lastName=Byron');
+    expect(await screen.findByText('User updated: pat@example.com')).toBeInTheDocument();
+    expect(api.calls.find((call) => call.method === 'PUT')?.body).toEqual({ first_name: 'Ada', last_name: 'Byron' });
+  });
+});

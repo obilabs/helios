@@ -148,7 +148,7 @@ describe('the setup link sets the Google password too', () => {
     flag = true;
     const res = await request(app()).post('/api/v1/auth/setup-password').send({ token: 'tok', password: CHOSEN });
     expect(res.status).toBe(200);
-    expect(res.body.data.googlePasswordSet).toBe(true);
+    expect(res.body.data.google_password_set).toBe(true);
     expect(setUserPassword).toHaveBeenCalledWith('org-1', 'g-123', CHOSEN);
     const cleared = mockQuery.mock.calls.find(([t]) => String(t).includes('UPDATE user_initial_passwords'));
     expect(cleared?.[1]).toEqual(['org-1', 'new.hire@example.com', USER]);
@@ -172,7 +172,7 @@ describe('the setup link sets the Google password too', () => {
     account(null);
     const res = await request(app()).post('/api/v1/auth/setup-password').send({ token: 'tok', password: CHOSEN });
     expect(res.status).toBe(200);
-    expect(res.body.data.googlePasswordSet).toBe(false);
+    expect(res.body.data.google_password_set).toBe(false);
     expect(setUserPassword).not.toHaveBeenCalled();
   });
 });

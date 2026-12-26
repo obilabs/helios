@@ -39,8 +39,8 @@ describe('reads', () => {
     await expect(loadUserCount('guests')).resolves.toBe(7);
     expect(calls[0].url).toBe(`${BASE}/count?person_type=contact&has_guest_account=true`);
 
-    stub({ body: { data: { total: 3, byRole: { owner: 1 } } } });
-    await expect(loadUserStats()).resolves.toEqual({ total: 3, byRole: { owner: 1 } });
+    stub({ body: { data: { total: 3, by_role: { owner: 1 } } } });
+    await expect(loadUserStats()).resolves.toEqual({ total: 3, by_role: { owner: 1 } });
   });
 
   it('a count the server refuses is 0, except a lapsed session', async () => {
@@ -64,11 +64,11 @@ describe('reads', () => {
   });
 
   it('email settings and Google licences come from { data }', async () => {
-    stub({ body: { data: { userId: ID, forwarding: null, delegates: [{ email: 'a@x.test' }] } } });
+    stub({ body: { data: { person_id: ID, forwarding: null, delegates: [{ email: 'a@x.test' }] } } });
     await expect(loadEmailSettings(ID)).resolves.toMatchObject({ delegates: [{ email: 'a@x.test' }] });
 
-    stub({ body: { data: { email: 'p@x.test', licenses: [{ productId: 'Google-Apps', skuId: '1', skuName: 'S' }] } } });
-    await expect(loadGoogleLicenses(ID)).resolves.toEqual([{ productId: 'Google-Apps', skuId: '1', skuName: 'S' }]);
+    stub({ body: { data: { email: 'p@x.test', licenses: [{ product_id: 'Google-Apps', sku_id: '1', sku_name: 'S' }] } } });
+    await expect(loadGoogleLicenses(ID)).resolves.toEqual([{ product_id: 'Google-Apps', sku_id: '1', sku_name: 'S' }]);
   });
 });
 
@@ -80,26 +80,26 @@ describe('changes', () => {
 
     const lic = stub({ body: { data: { action: 'unchanged' } } });
     await expect(assignGoogleLicense(ID, '1010020020')).resolves.toMatchObject({ action: 'unchanged' });
-    expect(lic[0]).toMatchObject({ method: 'PUT', body: JSON.stringify({ skuId: '1010020020' }) });
+    expect(lic[0]).toMatchObject({ method: 'PUT', body: JSON.stringify({ sku_id: '1010020020' }) });
 
     const del = stub({ body: { data: { action: 'removed' } } });
-    await removeGoogleLicense(ID, { productId: 'Google-Apps', skuId: 'a b' });
-    expect(del[0]).toMatchObject({ url: `${BASE}/${ID}/google-license?skuId=a%20b&productId=Google-Apps`, method: 'DELETE' });
+    await removeGoogleLicense(ID, { product_id: 'Google-Apps', sku_id: 'a b' });
+    expect(del[0]).toMatchObject({ url: `${BASE}/${ID}/google-license?sku_id=a%20b&product_id=Google-Apps`, method: 'DELETE' });
 
-    stub({ body: { data: { totalReports: 2, reassignedCount: 2, results: [], message: 'Done' } } });
-    await expect(reassignReports(ID, { mode: 'all_to_one', targetManagerId: ID })).resolves.toMatchObject({ reassignedCount: 2 });
+    stub({ body: { data: { total_reports: 2, reassigned_count: 2, results: [], message: 'Done' } } });
+    await expect(reassignReports(ID, { mode: 'all_to_one', target_manager_id: ID })).resolves.toMatchObject({ reassigned_count: 2 });
   });
 
   it('email settings return the per-part results', async () => {
-    stub({ body: { data: { userId: ID, email: 'p@x.test', results: { delegatesAdded: [{ email: 'd@x.test', success: false, error: 'No' }] } } } });
-    await expect(saveEmailSettings(ID, { addDelegates: ['d@x.test'] })).resolves.toEqual({
-      delegatesAdded: [{ email: 'd@x.test', success: false, error: 'No' }],
+    stub({ body: { data: { person_id: ID, email: 'p@x.test', results: { delegates_added: [{ email: 'd@x.test', success: false, error: 'No' }] } } } });
+    await expect(saveEmailSettings(ID, { add_delegates: ['d@x.test'] })).resolves.toEqual({
+      delegates_added: [{ email: 'd@x.test', success: false, error: 'No' }],
     });
   });
 
   it('a reset link answers sent or queued, each with its message', async () => {
-    stub({ body: { data: { emailState: 'queued', message: 'Not sent yet' } }, status: 202 });
-    await expect(sendPasswordReset(ID)).resolves.toEqual({ emailState: 'queued', message: 'Not sent yet' });
+    stub({ body: { data: { email_state: 'queued', message: 'Not sent yet' } }, status: 202 });
+    await expect(sendPasswordReset(ID)).resolves.toEqual({ email_state: 'queued', message: 'Not sent yet' });
   });
 
   it('a status refusal carries its code; a guard refusal its words', async () => {
@@ -109,7 +109,7 @@ describe('changes', () => {
     expect([blocked.status, blocked.code, blocked.message]).toEqual([409, 'account_blocked', 'This account is blocked.']);
     expect(calls[0]).toMatchObject({ method: 'PATCH', body: JSON.stringify({ status: 'active' }) });
 
-    const again = stub({ body: { data: { userId: ID, status: 'active', isActive: true } } });
+    const again = stub({ body: { data: { person_id: ID, status: 'active', is_active: true } } });
     await changeUserStatus(ID, 'active', { unblock: true });
     expect(again[0].body).toBe(JSON.stringify({ status: 'active', unblock: true }));
 

@@ -9,6 +9,7 @@ import { googleWorkspaceService } from './google-workspace.service.js';
 import { updatePerson, type PersonFields } from '../lib/person-store.js';
 import {
   HELIOS_COLUMN,
+  OWNED_FIELDS,
   decideAll,
   googleFieldValues,
   heliosFieldValues,
@@ -111,9 +112,9 @@ class FieldDriftService {
 
   async listOpen(organizationId: string): Promise<any[]> {
     const res = await db.query(
-      `SELECT d.id, d.user_id AS "userId", u.email, u.first_name AS "firstName", u.last_name AS "lastName",
-              d.platform, d.field, d.helios_value AS "heliosValue", d.platform_value AS "platformValue",
-              d.owner, d.detected_at AS "detectedAt", d.last_seen_at AS "lastSeenAt"
+      `SELECT d.id, d.user_id AS person_id, u.email, u.first_name, u.last_name,
+              d.platform, d.field, d.helios_value, d.platform_value,
+              d.owner, d.detected_at, d.last_seen_at
          FROM user_field_drift d
          JOIN person_directory u ON u.id = d.user_id
         WHERE d.organization_id = $1 AND d.resolved_at IS NULL AND u.deleted_at IS NULL
@@ -136,7 +137,9 @@ class FieldDriftService {
       )
     ).rows[0];
     if (!d) throw new Error('No open difference with that id');
-    const field = d.field as OwnedField;
+    const field = OWNED_FIELDS.find((f) => f === d.field);
+    // A difference an older build recorded under another field name: neither side can be written.
+    if (!field) throw new Error(`This difference is about an unknown field (${d.field}); nothing was changed`);
 
     if (keep === 'google') {
       const ok = await this.writeHeliosValue(organizationId, d.user_id, field, d.platform_value || '');
@@ -145,11 +148,11 @@ class FieldDriftService {
       if (!d.google_workspace_id) throw new Error('This person has no Google account to update');
       const value: string = d.helios_value || '';
       const updates: Parameters<typeof googleWorkspaceService.updateUser>[2] = {};
-      if (field === 'jobTitle') updates.job_title_name = value;
+      if (field === 'job_title') updates.job_title_name = value; // vocabulary-allow: the ownership list's own name
       if (field === 'department') updates.department = value;
       if (field === 'location') updates.location = value;
-      if (field === 'mobilePhone') updates.phones = [{ type: 'mobile', value }];
-      if (field === 'workPhone') updates.phones = [{ type: 'work', value }];
+      if (field === 'mobile_phone') updates.phones = [{ type: 'mobile', value }];
+      if (field === 'work_phone') updates.phones = [{ type: 'work', value }];
       if (field === 'manager') updates.managerEmail = value || null;
       const r = await googleWorkspaceService.updateUser(organizationId, d.google_workspace_id, updates);
       if (!r.success) throw new Error(`Google refused the change: ${r.error}`);
