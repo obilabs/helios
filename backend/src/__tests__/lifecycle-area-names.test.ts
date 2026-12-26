@@ -232,7 +232,8 @@ describe('lifecycle requests: each field reaches its column', () => {
     await request(app).post('/l/offboard').send({ person_id: 'p1', template_id: 't2', last_day: AT, config_overrides: { reset_password: true } });
     expect(offTemplate).toHaveBeenCalledWith(ORG, 't2', 'p1', expect.objectContaining({ lastDay: new Date(AT), configOverrides: { reset_password: true } }));
     await request(app).post('/l/offboard').send({ config: { person_email: 'pat@example.test', drive_action: 'keep' } });
-    expect(offConfig.mock.calls[0][1]).toEqual({ person_email: 'pat@example.test', drive_action: 'keep' });
+    // The person the target rule found goes with the address (the stand-in rule's id is the address).
+    expect(offConfig.mock.calls[0][1]).toEqual({ person_id: 'pat@example.test', person_email: 'pat@example.test', drive_action: 'keep' });
   });
 
   it('the refusals name the new fields', async () => {

@@ -21,7 +21,7 @@ import { lifecycleTaskService, TaskStatus, AssigneeType } from '../services/life
 import { timelineGeneratorService } from '../services/timeline-generator.service.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { sessionHolds } from '../utils/roles.js';
-import { checkTarget } from '../lib/account-guard.js';
+import { checkActionTarget, resolveOffboardingTarget } from '../lib/offboarding-target.js';
 import { refuseTarget } from '../lib/refusals.js';
 import { enrichAuditLog } from '../lib/audit-enrichment.js';
 import { logger } from '../utils/logger.js';
@@ -742,40 +742,29 @@ router.post('/offboard', requirePermission('people:offboard'), refuseRetiredName
       config_overrides: configOverrides,
       config,
     } = req.body;
-    if (refusedOldOffboardingConfig(res, [config, configOverrides])) return;
 
     // The target rule: an owner is offboarded only by an owner, an
     // administrator only by an owner or admin, and never the last of either.
-    // The rule is asked of every person the request names: the user id and,
-    // with a raw config, the address the offboarding actually runs on. When
-    // both are sent they must be the same person.
-    const configObject = config && typeof config === 'object' && !Array.isArray(config);
-    const named = [personId, configObject ? (config.person_email || config.email) : undefined]
-      .filter((t) => t !== undefined && t !== null && String(t).trim() !== '')
-      .map((t) => String(t));
-    const people = new Set<string>();
-    for (const target of named) {
-      const d = await checkTarget(req.user!.userId, target, { removesAccess: true });
-      if (!d.ok) return refuseTarget(res, d);
-      people.add(String(d.personId));
-    }
-    if (people.size > 1) {
-      return fail(res, 400, 'target_mismatch', 'person_id and config.person_email name different people. Send one of them.');
-    }
+    // It is asked of every field that names the person, and they must all be
+    // the same one (lib/offboarding-target.ts). It comes before anything else
+    // is said about the settings.
+    const target = await resolveOffboardingTarget(req.user!.userId, personId, { config, config_overrides: configOverrides });
+    if (!target.ok) return refuseTarget(res, target);
+    if (refusedOldOffboardingConfig(res, [config, configOverrides])) return;
 
     // Raw-config path (developer console `gw offboard`): a config assembled from
     // flags, run through the SAME audited + guarded orchestrator as the template
     // path. Suspend stays the default and deletion stays opt-in + guarded inside
     // executeOffboardingFromConfig / executeOffboarding. Org-policy defaults are
     // resolved and merged there (per-offboard override wins).
-    if (configObject) {
-      const personEmail = config.person_email || config.email;
+    if (config && typeof config === 'object' && !Array.isArray(config)) {
+      const personEmail = (config.person_email || config.email)?.trim();
       if (!personEmail) return badRequest(res, 'config.person_email is required.');
 
       enrichAuditLog(req, { targetIdentifier: personEmail });
       const result = await userOffboardingService.executeOffboardingFromConfig(
         organizationId,
-        { ...config, person_email: personEmail },
+        { ...config, person_id: target.person_id ?? undefined, person_email: personEmail },
         {
           triggeredBy: 'user',
           triggeredByUserId: req.user?.userId,
@@ -787,10 +776,11 @@ router.post('/offboard', requirePermission('people:offboard'), refuseRetiredName
 
     // Validate required fields
     if (!personId) return badRequest(res, 'person_id is required.');
+    const targetId = target.person_id ?? personId;
 
     // The audit row names the person by address: the URL carries no id and
     // the request body only a user id, which nobody searches for.
-    const personEmail = await userOffboardingService.emailOfUser(organizationId, personId);
+    const personEmail = await userOffboardingService.emailOfUser(organizationId, targetId);
     if (personEmail) enrichAuditLog(req, { targetIdentifier: personEmail });
 
     // If scheduled_for is provided, schedule the action
@@ -802,7 +792,7 @@ router.post('/offboard', requirePermission('people:offboard'), refuseRetiredName
         organizationId,
         {
           action_type: 'offboard',
-          person_id: personId,
+          person_id: targetId,
           offboarding_template_id: templateId,
           scheduled_for: scheduledFor,
           config_overrides: configOverrides,
@@ -818,7 +808,7 @@ router.post('/offboard', requirePermission('people:offboard'), refuseRetiredName
     const result = await userOffboardingService.executeFromTemplate(
       organizationId,
       templateId,
-      personId,
+      targetId,
       {
         triggeredBy: 'user',
         triggeredByUserId: req.user?.userId,
@@ -982,6 +972,16 @@ router.put('/scheduled-actions/:id', requirePermission('admin:full'), refuseReti
     if (retired) return badRequest(res, retiredReportsToMessage(retired));
     const retiredTitle = retiredJobTitleOverride(overrides);
     if (retiredTitle) return badRequest(res, retiredJobTitleMessage(retiredTitle));
+    // The action as it would be stored: changing it is acting on its person.
+    const current = await scheduledActionService.getAction(req.params.id, organizationId);
+    if (current) {
+      const d = await checkActionTarget(req.user!.userId, {
+        ...current,
+        config_overrides: overrides ?? current.config_overrides,
+        action_config: { ...current.action_config, ...overrides },
+      });
+      if (!d.ok) return refuseTarget(res, d);
+    }
     const action = await scheduledActionService.updateAction(req.params.id, req.body, organizationId);
     if (!action) return notFound(res, 'Action not found.');
     return ok(res, action);
@@ -1017,6 +1017,13 @@ router.post('/scheduled-actions/:id/approve', requirePermission('admin:full'), a
     const organizationId = req.user?.organizationId;
     if (!organizationId) return noOrganization(res);
     const { notes } = req.body;
+
+    // An approved action runs: approving it is acting on its person.
+    const current = await scheduledActionService.getAction(req.params.id, organizationId);
+    if (current) {
+      const d = await checkActionTarget(req.user!.userId, current);
+      if (!d.ok) return refuseTarget(res, d);
+    }
 
     const action = await scheduledActionService.approveAction(
       req.params.id,

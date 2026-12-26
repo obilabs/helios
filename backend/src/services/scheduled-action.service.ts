@@ -10,7 +10,7 @@ import { logger } from '../utils/logger.js';
 import { deletePerson, restorePerson } from '../lib/person-store.js';
 import { suspendAccount, reinstateAccount } from '../lib/accounts.js';
 import { endSessions } from '../lib/session-gate.js';
-import { checkTarget } from '../lib/account-guard.js';
+import { checkActionTarget } from '../lib/offboarding-target.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { OFFBOARDING_CONFIG_NAMES, ONBOARDING_CONFIG_NAMES, retiredStoredName } from '../lib/lifecycle-names.js';
 import { LifecycleStepStateError } from '../lib/lifecycle-step-error.js';
@@ -524,6 +524,9 @@ class ScheduledActionService {
         await this.recordOutcome(action, execResult);
         if (execResult.success) result.succeeded++;
         else result.failed++;
+        // A refused action stays failed, with its reason: the next run of a
+        // recurring one would be refused too.
+        if (execResult.refused) continue;
 
         // Handle recurring actions
         if (action.is_recurring && action.recurrence_interval) {
@@ -562,10 +565,31 @@ class ScheduledActionService {
       return;
     }
     // A refusal is final: retrying would not change it.
-    if (!execResult.refused && action.retry_count < action.max_retries) {
+    if (execResult.refused) {
+      await this.recordRefusal(action, execResult.error ?? 'Refused');
+      return;
+    }
+    if (action.retry_count < action.max_retries) {
       await this.scheduleRetry(action);
     } else {
       await this.updateStatus(action.id, 'failed', execResult.error);
+    }
+  }
+
+  /** A refused action: failed with its reason, and a line in the lifecycle log. */
+  private async recordRefusal(action: ScheduledUserAction, reason: string): Promise<void> {
+    await this.updateStatus(action.id, 'failed', reason);
+    logger.warn('Scheduled action refused', { actionId: action.id, actionType: action.action_type, reason });
+    try {
+      await lifecycleLogService.logFailure(action.organization_id, action.action_type, 'validate_config', reason, {
+        actionId: action.id,
+        userId: action.person_id ?? undefined,
+        userEmail: action.target_email ?? undefined,
+        triggeredBy: 'system',
+      });
+    } catch (error: any) {
+      // The action already says why; a missing log line must not run it again.
+      logger.error('Could not log a refused action', { actionId: action.id, error: error?.message });
     }
   }
 
@@ -576,13 +600,13 @@ class ScheduledActionService {
     action: ScheduledUserAction
   ): Promise<ExecOutcome> {
     // The target rule again, as the person who scheduled it: who the target
-    // is (an owner, the last administrator) may have changed since.
+    // is (an owner, the last administrator) may have changed since, and the
+    // stored settings may name someone else than the action does.
     if (action.person_id && action.action_type !== 'onboard') {
       if (!action.created_by) {
         return { success: false, refused: true, error: 'Nobody scheduled this action, so there is no one to act as.' };
       }
-      const removesAccess = ['offboard', 'suspend', 'delete'].includes(action.action_type);
-      const d = await checkTarget(action.created_by, action.person_id, { removesAccess });
+      const d = await checkActionTarget(action.created_by, action);
       if (!d.ok) return { success: false, refused: true, error: d.error };
     }
 

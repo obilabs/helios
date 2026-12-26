@@ -1410,8 +1410,8 @@ class UserOffboardingService {
 
     // Get user details
     const userResult = await db.query(
-      `SELECT email, reports_to_id, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1`,
-      [userId]
+      `SELECT email, reports_to_id, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1 AND organization_id = $2`,
+      [userId, organizationId]
     );
 
     if (userResult.rows.length === 0) {
@@ -1438,8 +1438,6 @@ class UserOffboardingService {
 
     // Build config from template + user details
     const config: OffboardingConfig = {
-      person_id: userId,
-      person_email: user.email,
       platform_hint: { google: !!user.google_workspace_id, microsoft: !!user.microsoft_365_id },
       reports_to_id: user.reports_to_id,
       manager_email: managerEmail,
@@ -1500,6 +1498,10 @@ class UserOffboardingService {
       notification_message: template.notification_message || undefined,
 
       ...options.configOverrides,
+
+      // Last, so no setting decides who is offboarded.
+      person_id: userId,
+      person_email: user.email,
     };
 
     // Two-tier knobs: resolve the org policy (unless the caller pre-resolved it)
@@ -1565,14 +1567,15 @@ class UserOffboardingService {
       };
     }
 
-    // Resolve the Helios user id from the email when the caller didn't supply one.
+    // The Helios person behind the email. A caller that knows the person (the
+    // route does) names them, since the address may be one of their aliases.
     let userId = input.person_id;
     let platformHint = input.platform_hint;
     if (!userId || !platformHint) {
       try {
         const r = await db.query(
-          'SELECT id, google_workspace_id, microsoft_365_id FROM person_directory WHERE email = $1 AND organization_id = $2',
-          [input.person_email, organizationId]
+          `SELECT id, google_workspace_id, microsoft_365_id FROM person_directory WHERE ${userId ? 'id' : 'email'} = $1 AND organization_id = $2`,
+          [userId || input.person_email, organizationId]
         );
         const row = r.rows[0];
         if (row) {
