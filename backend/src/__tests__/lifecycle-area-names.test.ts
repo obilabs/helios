@@ -394,7 +394,7 @@ describe('settings an earlier build stored under the old names', () => {
         () => userOffboardingService.executeFromTemplate(ORG, 't2', 'p1'),
       ]) {
         const res = await start();
-        expect(res).toMatchObject({ success: false, stepsCompleted: [], errors: [expect.stringContaining(camel(name))] });
+        expect(res).toMatchObject({ success: false, stepsCompleted: [], errors: [expect.stringContaining(`uses ${camel(name)}, which is no longer read; use ${name}.`)] });
       }
     }
   });

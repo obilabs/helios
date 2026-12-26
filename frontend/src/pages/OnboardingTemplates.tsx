@@ -33,13 +33,10 @@ interface OnboardingTemplate {
   name: string;
   description?: string;
   department_id?: string;
-  department_name?: string;
-  google_org_unit_path?: string;
   group_ids: string[];
   send_welcome_email: boolean;
   is_active: boolean;
   is_default: boolean;
-  created_at: string;
   updated_at: string;
 }
 

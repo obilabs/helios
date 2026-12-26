@@ -47,7 +47,6 @@ interface OffboardingTemplate {
   notify_manager: boolean;
   is_active: boolean;
   is_default: boolean;
-  created_at: string;
   updated_at: string;
 }
 

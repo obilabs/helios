@@ -15,6 +15,7 @@ import ManagerDashboard from './ManagerDashboard';
 import LifecycleAnalytics from './LifecycleAnalytics';
 import OnboardingTemplateEditor from '../components/lifecycle/OnboardingTemplateEditor';
 import OffboardingTemplateEditor from '../components/lifecycle/OffboardingTemplateEditor';
+import type { RunResult } from '../lib/lifecycleApi';
 import type { OffboardingTemplateFields, OnboardingTemplateFields } from '../lib/lifecycleTemplates';
 import { fakeApi, ok, page, renderPage, type FakeApi } from '../test/renderPage';
 
@@ -161,11 +162,17 @@ describe('template lists', () => {
 });
 
 describe('the wizards', () => {
+  /** What the server answers to an onboarding that saved the person and failed a step. */
+  const RAN: RunResult = {
+    succeeded: false, person_id: 'p9', google_workspace_id: '1001', errors: ['Licence failed'], steps_completed: [], steps_failed: ['x'], steps_skipped: [],
+    welcome_email: { outcome: 'sent', message: 'Sent to new@home.example.' },
+  };
+
   it('onboarding sends the person, the template and the choices, and reads the run', async () => {
     const api = fakeApi({
       ...PEOPLE,
       [`GET ${L}/onboarding-templates`]: page([{ ...ONBOARDING, is_default: true }]),
-      [`POST ${L}/onboard`]: ok({ succeeded: false, person_id: 'p9', errors: ['Licence failed'], steps_completed: [], steps_failed: ['x'], steps_skipped: [], welcome_email: { outcome: 'sent', message: 'Sent to new@home.example.' } }, 207),
+      [`POST ${L}/onboard`]: ok(RAN, 207),
     });
     const { user } = renderPage(<NewUserOnboarding organizationId="org-1" />, ADMIN);
     await screen.findByText('Work Email *');

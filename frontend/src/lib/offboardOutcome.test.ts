@@ -7,6 +7,7 @@ describe('reading the offboarding answer', () => {
     expect(o.refused).toBe(false);
     expect(o.clean).toBe(true);
     expect(o.run.completed).toHaveLength(2);
+    expect(o.run.skipped).toEqual(['wipe_devices']);
     expect(o.reasons).toEqual([]);
   });
 
