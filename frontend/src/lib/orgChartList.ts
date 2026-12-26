@@ -2,7 +2,7 @@
 //
 // The org-chart API returns a tree. When the organisation has more than one
 // person at the top, the tree is wrapped in a placeholder root
-// (userId 'root', name 'Organization') that is not a person. These helpers
+// (person_id 'root', name 'Organization') that is not a person. These helpers
 // flatten the tree into people, skip that placeholder, record who each person
 // reports to, and group people by manager so the list shows real reporting
 // lines instead of depth names.
@@ -11,10 +11,10 @@
 export const PLACEHOLDER_ROOT_ID = 'root';
 
 export interface OrgTreeNode<T extends OrgTreeNode<T>> {
-  userId: string;
+  person_id: string;
   name: string;
   email: string;
-  directReports: T[];
+  direct_reports: T[];
 }
 
 export interface ListPerson<T> {
@@ -35,8 +35,8 @@ export interface ReportingGroup<T> {
 export const NO_MANAGER_KEY = '__no-manager__';
 export const NO_MANAGER_LABEL = 'No manager set';
 
-export function isPlaceholderRoot(node: { userId: string }): boolean {
-  return node.userId === PLACEHOLDER_ROOT_ID;
+export function isPlaceholderRoot(node: { person_id: string }): boolean {
+  return node.person_id === PLACEHOLDER_ROOT_ID;
 }
 
 /**
@@ -48,19 +48,19 @@ export function flattenPeople<T extends OrgTreeNode<T>>(root: T | null | undefin
   const seen = new Set<string>();
   const walk = (node: T, manager: T | null) => {
     // Guard against a cycle or a person listed twice.
-    if (seen.has(node.userId)) return;
-    seen.add(node.userId);
+    if (seen.has(node.person_id)) return;
+    seen.add(node.person_id);
     const placeholder = isPlaceholderRoot(node);
     if (!placeholder) {
       out.push({
         node,
-        reports_to_id: manager ? manager.userId : null,
+        reports_to_id: manager ? manager.person_id : null,
         managerName: manager ? manager.name : null,
         managerEmail: manager ? manager.email : null,
       });
     }
     const nextManager = placeholder ? null : node;
-    for (const child of node.directReports) walk(child, nextManager);
+    for (const child of node.direct_reports) walk(child, nextManager);
   };
   if (root) walk(root, null);
   return out;

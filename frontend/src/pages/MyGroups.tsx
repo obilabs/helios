@@ -88,7 +88,7 @@ export function MyGroups({ organizationId: _organizationId, onViewGroup }: MyGro
           <div className="group-meta">
             <span className="group-member-count">
               <Users size={12} />
-              {group.memberCount} {group.memberCount === 1 ? 'member' : 'members'}
+              {group.member_count} {group.member_count === 1 ? 'member' : 'members'}
             </span>
             <span
               className="group-platform"
@@ -96,7 +96,7 @@ export function MyGroups({ organizationId: _organizationId, onViewGroup }: MyGro
             >
               {platformConfig.label}
             </span>
-            {group.membershipSource === 'dynamic' && (
+            {group.membership_source === 'dynamic' && (
               <span className="group-type dynamic">Dynamic</span>
             )}
           </div>
@@ -112,9 +112,9 @@ export function MyGroups({ organizationId: _organizationId, onViewGroup }: MyGro
               <Mail size={16} />
             </a>
           )}
-          {group.externalUrl && (
+          {group.external_url && (
             <a
-              href={group.externalUrl}
+              href={group.external_url}
               className="group-action-btn"
               target="_blank"
               rel="noopener noreferrer"

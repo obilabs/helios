@@ -3,7 +3,7 @@ import * as d3 from 'd3';
 import './OrgChartTree.css';
 
 interface OrgNode {
-  userId: string;
+  person_id: string;
   name: string;
   email: string;
   job_title_name: string;
@@ -11,8 +11,8 @@ interface OrgNode {
   photo_url?: string;
   reports_to_id?: string | null;
   level: number;
-  directReports: OrgNode[];
-  totalReports: number;
+  direct_reports: OrgNode[];
+  total_reports: number;
 }
 
 type TreeOrientation = 'horizontal' | 'vertical';
@@ -97,12 +97,12 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
 
     // Convert data to hierarchy with expansion control
     const processNode = (node: OrgNode): any => {
-      const isExpanded = expandedNodes.has(node.userId);
+      const isExpanded = expandedNodes.has(node.person_id);
       return {
         ...node,
-        children: isExpanded ? node.directReports.map(processNode) : [],
-        _children: node.directReports.map(processNode),
-        hasChildren: node.directReports.length > 0
+        children: isExpanded ? node.direct_reports.map(processNode) : [],
+        _children: node.direct_reports.map(processNode),
+        hasChildren: node.direct_reports.length > 0
       };
     };
 
@@ -158,17 +158,17 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
       .attr('rx', 8)
       .attr('filter', 'url(#card-shadow)')
       .style('fill', (d: any) => {
-        if (selectedNode === d.data.userId) return '#ede9fe';
+        if (selectedNode === d.data.person_id) return '#ede9fe';
         if (searchTerm && matchesSearch(d.data)) return '#fef3c7';
         return 'white';
       })
       .style('stroke', (d: any) => {
-        if (selectedNode === d.data.userId) return 'var(--theme-primary)';
+        if (selectedNode === d.data.person_id) return 'var(--theme-primary)';
         if (searchTerm && matchesSearch(d.data)) return '#f59e0b';
         return '#d1d5db';
       })
       .style('stroke-width', (d: any) => {
-        if (selectedNode === d.data.userId) return 2;
+        if (selectedNode === d.data.person_id) return 2;
         if (searchTerm && matchesSearch(d.data)) return 2;
         return 1;
       })
@@ -179,7 +179,7 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
           // Shift+click opens user details
           onNodeOpen(d.data);
         } else {
-          onNodeClick(d.data.userId);
+          onNodeClick(d.data.person_id);
         }
       })
       .on('dblclick', (event, d: any) => {
@@ -203,7 +203,7 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
       .style('cursor', 'pointer')
       .on('click', (event, d: any) => {
         event.stopPropagation();
-        onNodeToggle(d.data.userId);
+        onNodeToggle(d.data.person_id);
       });
 
     node.filter((d: any) => d.data.hasChildren)
@@ -214,7 +214,7 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
       .style('font-size', '12px')
       .style('fill', '#6b7280')
       .style('pointer-events', 'none')
-      .text((d: any) => expandedNodes.has(d.data.userId) ? '−' : '+');
+      .text((d: any) => expandedNodes.has(d.data.person_id) ? '−' : '+');
 
     // Add user photo or icon
     const photoSize = 32;
@@ -282,7 +282,7 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
       .text((d: any) => truncateText(d.data.department || '', 22));
 
     // Add direct reports count
-    node.filter((d: any) => d.data.directReports.length > 0)
+    node.filter((d: any) => d.data.direct_reports.length > 0)
       .append('text')
       .attr('x', nodeWidth / 2 - 10)
       .attr('y', -nodeHeight / 2 + 12)
@@ -290,7 +290,7 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
       .style('font-size', '10px')
       .style('fill', 'var(--theme-primary)')
       .style('font-weight', '500')
-      .text((d: any) => `${d.data.directReports.length} reports`);
+      .text((d: any) => `${d.data.direct_reports.length} reports`);
 
     // The name, title, photo and counts sit on top of the card. Let clicks
     // pass through them to the card, which opens or selects the person.

@@ -204,8 +204,8 @@ function AppContent() {
     let cancelled = false;
     authFetch('/api/v1/user/password-status')
       .then((r) => r.json())
-      // `{ data: { mustChangePassword } }`
-      .then((d) => { if (!cancelled && d?.data?.mustChangePassword) setPasswordChangeRequired(true); })
+      // `{ data: { must_change_password } }`
+      .then((d: { data?: { must_change_password: boolean } } | null) => { if (!cancelled && d?.data?.must_change_password) setPasswordChangeRequired(true); })
       .catch(() => { /* the refused requests still open the form */ });
     return () => { cancelled = true; };
   }, [step]);

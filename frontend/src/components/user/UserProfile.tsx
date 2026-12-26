@@ -8,14 +8,14 @@ import { errorText } from '../../lib/errorText';
 interface UserData {
   id: string;
   email: string;
-  firstName: string;
-  lastName: string;
+  first_name: string;
+  last_name: string;
   department?: string;
   role: string;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
   last_sign_in_at?: Date;
-  createdAt: Date;
+  created_at: Date;
 }
 
 interface UserProfileProps {
@@ -65,11 +65,11 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
       const response = await authFetch('/api/v1/user/me');
 
       if (response.ok) {
-        const { data } = await response.json();
+        const { data }: { data: { user: UserData } } = await response.json();
         setUserData(data.user);
         setFormData({
-          firstName: data.user.firstName,
-          lastName: data.user.lastName,
+          firstName: data.user.first_name,
+          lastName: data.user.last_name,
           department: data.user.department || ''
         });
       }
@@ -405,8 +405,8 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
                         onClick={() => {
                           setIsEditing(false);
                           setFormData({
-                            firstName: userData.firstName,
-                            lastName: userData.lastName,
+                            firstName: userData.first_name,
+                            lastName: userData.last_name,
                             department: userData.department || ''
                           });
                         }}

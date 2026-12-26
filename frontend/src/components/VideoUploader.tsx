@@ -156,7 +156,7 @@ export function VideoUploader({
       const result = await profileService.uploadMedia('video_intro', file, duration);
 
       if (result) {
-        setPreviewUrl(result.presignedUrl);
+        setPreviewUrl(result.presigned_url);
         setState('success');
         setFile(null);
         onUploadSuccess?.();

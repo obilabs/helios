@@ -11,17 +11,17 @@ import {
 } from './orgChartList';
 
 interface Node {
-  userId: string;
+  person_id: string;
   name: string;
   email: string;
-  directReports: Node[];
+  direct_reports: Node[];
 }
 
 const p = (userId: string, name: string, directReports: Node[] = []): Node => ({
-  userId,
+  person_id: userId,
   name,
   email: `${userId}@example.test`,
-  directReports,
+  direct_reports: directReports,
 });
 
 // Shaped like the trial tenant: several people with no manager, so the API
@@ -41,19 +41,19 @@ const tree = (): Node =>
 describe('flattenPeople', () => {
   it('leaves out the placeholder root', () => {
     const people = flattenPeople(tree());
-    expect(people.map((x) => x.node.userId)).not.toContain(PLACEHOLDER_ROOT_ID);
+    expect(people.map((x) => x.node.person_id)).not.toContain(PLACEHOLDER_ROOT_ID);
     expect(people.map((x) => x.node.name)).not.toContain('Organization');
   });
 
   it('records who each person reports to from the tree', () => {
-    const byId = new Map(flattenPeople(tree()).map((x) => [x.node.userId, x]));
+    const byId = new Map(flattenPeople(tree()).map((x) => [x.node.person_id, x]));
     expect(byId.get('leah')).toMatchObject({ reports_to_id: 'marcus', managerName: 'Marcus Chen' });
     expect(byId.get('ava')).toMatchObject({ reports_to_id: 'priya', managerName: 'Priya Raman' });
     expect(byId.get('marcus')).toMatchObject({ reports_to_id: 'mike', managerName: 'Michael Agu' });
   });
 
   it('treats children of the placeholder root as having no manager', () => {
-    const byId = new Map(flattenPeople(tree()).map((x) => [x.node.userId, x]));
+    const byId = new Map(flattenPeople(tree()).map((x) => [x.node.person_id, x]));
     for (const id of ['mike', 'admin', 'newhire']) {
       expect(byId.get(id)).toMatchObject({ reports_to_id: null, managerName: null });
     }
@@ -82,8 +82,8 @@ describe('countPeople', () => {
 
 describe('isPlaceholderRoot', () => {
   it('matches only the placeholder id', () => {
-    expect(isPlaceholderRoot({ userId: PLACEHOLDER_ROOT_ID })).toBe(true);
-    expect(isPlaceholderRoot({ userId: 'mike' })).toBe(false);
+    expect(isPlaceholderRoot({ person_id: PLACEHOLDER_ROOT_ID })).toBe(true);
+    expect(isPlaceholderRoot({ person_id: 'mike' })).toBe(false);
   });
 });
 
@@ -127,7 +127,7 @@ describe('groupByManager', () => {
   });
 
   it('works on a filtered subset (search or department filter)', () => {
-    const subset = flattenPeople(tree()).filter((x) => x.node.userId === 'leah');
+    const subset = flattenPeople(tree()).filter((x) => x.node.person_id === 'leah');
     const groups = groupByManager(subset);
     expect(groups).toHaveLength(1);
     expect(groups[0].label).toBe('Reports to Marcus Chen');

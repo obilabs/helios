@@ -8,7 +8,7 @@ export interface PersonListOptions {
   location?: string;
   limit?: number;
   offset?: number;
-  sortBy?: 'name' | 'department' | 'startDate';
+  sortBy?: 'name' | 'department' | 'start_date';
   sortOrder?: 'asc' | 'desc';
   newJoinersOnly?: boolean;
   hasMedia?: boolean;
@@ -17,32 +17,32 @@ export interface PersonListOptions {
 export interface PersonProfile {
   id: string;
   email: string;
-  firstName: string;
-  lastName: string;
-  fullName: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
   job_title_name?: string;
   department?: string;
   location?: string;
   photo_url?: string;
   pronouns?: string;
   bio?: string;
-  currentStatus?: string;
-  startDate?: string;
+  current_status?: string;
+  start_date?: string;
   mobile_phone?: string;
   work_phone?: string;
   timezone?: string;
-  organizationalUnit?: string;
+  organizational_unit?: string;
   employment_type_name?: string;
   /** The person this person reports to. */
   reports_to_id?: string;
   manager?: {
     id: string;
-    firstName: string;
-    lastName: string;
+    first_name: string;
+    last_name: string;
     email: string;
     job_title_name?: string;
   };
-  funFacts?: Array<{
+  fun_facts?: Array<{
     id: string;
     emoji?: string;
     content: string;
@@ -52,36 +52,36 @@ export interface PersonProfile {
     interest: string;
     category?: string;
   }>;
-  expertiseTopics?: Array<{
+  expertise_topics?: Array<{
     id: string;
     topic: string;
-    skillLevel?: string;
+    skill_level?: string;
   }>;
   media?: {
-    hasVoiceIntro: boolean;
-    hasVideoIntro: boolean;
-    hasNamePronunciation: boolean;
+    has_voice_intro: boolean;
+    has_video_intro: boolean;
+    has_name_pronunciation: boolean;
   };
-  profileCompleteness?: number;
-  isNewJoiner?: boolean;
+  profile_completeness?: number;
+  is_new_joiner?: boolean;
 }
 
 export interface PersonCard {
   id: string;
   email: string;
-  firstName: string;
-  lastName: string;
-  fullName: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
   job_title_name?: string;
   department?: string;
   location?: string;
   photo_url?: string;
-  hasMedia: boolean;
-  hasVoiceIntro: boolean;
-  hasVideoIntro: boolean;
-  interestCount: number;
-  expertiseCount: number;
-  isNewJoiner: boolean;
+  has_media: boolean;
+  has_voice_intro: boolean;
+  has_video_intro: boolean;
+  interest_count: number;
+  expertise_count: number;
+  is_new_joiner: boolean;
 }
 
 class PeopleService {
@@ -151,7 +151,7 @@ class PeopleService {
         case 'department':
           orderBy = `ou.department ${order} NULLS LAST, ou.first_name ${order}, ou.id ${order}`;
           break;
-        case 'startDate':
+        case 'start_date':
           orderBy = `ou.start_date ${order} NULLS LAST, ou.id ${order}`;
           break;
         case 'name':
@@ -191,19 +191,19 @@ class PeopleService {
       const people: PersonCard[] = result.rows.map((row: any) => ({
         id: row.id,
         email: row.email,
-        firstName: row.first_name,
-        lastName: row.last_name,
-        fullName: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
+        first_name: row.first_name,
+        last_name: row.last_name,
+        full_name: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
         job_title_name: row.job_title_name,
         department: row.department,
         location: row.location,
         photo_url: row.photo_url,
-        hasMedia: row.has_voice_intro || row.has_video_intro,
-        hasVoiceIntro: row.has_voice_intro,
-        hasVideoIntro: row.has_video_intro,
-        interestCount: parseInt(row.interest_count, 10),
-        expertiseCount: parseInt(row.expertise_count, 10),
-        isNewJoiner: row.is_new_joiner,
+        has_media: row.has_voice_intro || row.has_video_intro,
+        has_voice_intro: row.has_voice_intro,
+        has_video_intro: row.has_video_intro,
+        interest_count: parseInt(row.interest_count, 10),
+        expertise_count: parseInt(row.expertise_count, 10),
+        is_new_joiner: row.is_new_joiner,
       }));
 
       return { people };
@@ -268,8 +268,8 @@ class PeopleService {
           const m = managerResult.rows[0];
           manager = {
             id: m.id,
-            firstName: m.first_name,
-            lastName: m.last_name,
+            first_name: m.first_name,
+            last_name: m.last_name,
             email: m.email,
             job_title_name: m.job_title_name,
           };
@@ -315,7 +315,7 @@ class PeopleService {
       const expertiseTopics = expertiseResult.rows.map((row: any) => ({
         id: row.id,
         topic: row.topic,
-        skillLevel: row.skill_level,
+        skill_level: row.skill_level,
       }));
 
       // Get media flags
@@ -329,34 +329,34 @@ class PeopleService {
       const profile: PersonProfile = {
         id: user.id,
         email: user.email,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        fullName: `${user.first_name || ''} ${user.last_name || ''}`.trim(),
+        first_name: user.first_name,
+        last_name: user.last_name,
+        full_name: `${user.first_name || ''} ${user.last_name || ''}`.trim(),
         job_title_name: user.job_title_name,
         department: user.department,
         location: user.location,
         photo_url: user.photo_url,
         pronouns: user.pronouns,
         bio: this.canViewField(visibility.bio, relationship) ? user.bio : undefined,
-        currentStatus: user.current_status,
-        startDate: user.start_date,
+        current_status: user.current_status,
+        start_date: user.start_date,
         timezone: user.timezone,
-        organizationalUnit: user.organizational_unit,
+        organizational_unit: user.organizational_unit,
         employment_type_name: user.employment_type_name,
         reports_to_id: user.reports_to_id,
         manager,
-        funFacts,
+        fun_facts: funFacts,
         interests,
-        expertiseTopics,
+        expertise_topics: expertiseTopics,
         media: {
-          hasVoiceIntro: mediaTypes.includes('voice_intro') &&
+          has_voice_intro: mediaTypes.includes('voice_intro') &&
             this.canViewField(visibility.voice_intro, relationship),
-          hasVideoIntro: mediaTypes.includes('video_intro') &&
+          has_video_intro: mediaTypes.includes('video_intro') &&
             this.canViewField(visibility.video_intro, relationship),
-          hasNamePronunciation: mediaTypes.includes('name_pronunciation'),
+          has_name_pronunciation: mediaTypes.includes('name_pronunciation'),
         },
-        profileCompleteness: user.profile_completeness,
-        isNewJoiner: user.is_new_joiner,
+        profile_completeness: user.profile_completeness,
+        is_new_joiner: user.is_new_joiner,
       };
 
       // Apply phone visibility
@@ -435,19 +435,19 @@ class PeopleService {
       return result.rows.map((row: any) => ({
         id: row.id,
         email: row.email,
-        firstName: row.first_name,
-        lastName: row.last_name,
-        fullName: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
+        first_name: row.first_name,
+        last_name: row.last_name,
+        full_name: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
         job_title_name: row.job_title_name,
         department: row.department,
         location: row.location,
         photo_url: row.photo_url,
-        hasMedia: row.has_voice_intro || row.has_video_intro,
-        hasVoiceIntro: row.has_voice_intro,
-        hasVideoIntro: row.has_video_intro,
-        interestCount: parseInt(row.interest_count, 10),
-        expertiseCount: parseInt(row.expertise_count, 10),
-        isNewJoiner: row.is_new_joiner,
+        has_media: row.has_voice_intro || row.has_video_intro,
+        has_voice_intro: row.has_voice_intro,
+        has_video_intro: row.has_video_intro,
+        interest_count: parseInt(row.interest_count, 10),
+        expertise_count: parseInt(row.expertise_count, 10),
+        is_new_joiner: row.is_new_joiner,
       }));
     } catch (error: any) {
       logger.error('Error searching people:', error);
@@ -464,7 +464,7 @@ class PeopleService {
       newJoinersOnly: true,
       limit,
       offset,
-      sortBy: 'startDate',
+      sortBy: 'start_date',
       sortOrder: 'desc',
     }).then((result) => result.people);
   }
@@ -550,19 +550,19 @@ class PeopleService {
       return result.rows.map((row: any) => ({
         id: row.id,
         email: row.email,
-        firstName: row.first_name,
-        lastName: row.last_name,
-        fullName: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
+        first_name: row.first_name,
+        last_name: row.last_name,
+        full_name: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
         job_title_name: row.job_title_name,
         department: row.department,
         location: row.location,
         photo_url: row.photo_url,
-        hasMedia: row.has_voice_intro || row.has_video_intro,
-        hasVoiceIntro: row.has_voice_intro,
-        hasVideoIntro: row.has_video_intro,
-        interestCount: parseInt(row.interest_count, 10),
-        expertiseCount: parseInt(row.expertise_count, 10),
-        isNewJoiner: row.is_new_joiner,
+        has_media: row.has_voice_intro || row.has_video_intro,
+        has_voice_intro: row.has_voice_intro,
+        has_video_intro: row.has_video_intro,
+        interest_count: parseInt(row.interest_count, 10),
+        expertise_count: parseInt(row.expertise_count, 10),
+        is_new_joiner: row.is_new_joiner,
       }));
     } catch (error: any) {
       logger.error('Error finding people by expertise:', error);
@@ -574,7 +574,7 @@ class PeopleService {
    * Whether the viewer may play this person's media. The person must be an
    * active member of the organization; voice and video intros also follow the
    * person's visibility setting for them, exactly as getPersonProfile applies
-   * it to hasVoiceIntro / hasVideoIntro (the person always sees their own).
+   * it to has_voice_intro / has_video_intro (the person always sees their own).
    * Name pronunciation has no setting: the profile always shows it.
    */
   async canViewPersonMedia(

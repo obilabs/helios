@@ -181,7 +181,7 @@ describe('My profile answers and takes mobile_phone, work_phone and photo_url', 
       /department, photo_url\s+FROM person_directory/.test(text) ? { rows: [{ id: 'p', first_name: 'A', photo_url: PHOTO }] } : { rows: [] });
     const res = await request(app()).get('/api/v1/me/team');
     expect(res.status).toBe(200);
-    expect(res.body.data.directReports[0].photo_url).toBe(PHOTO);
+    expect(res.body.data.direct_reports[0].photo_url).toBe(PHOTO);
     hasNoOldName(res.body);
   });
 });

@@ -58,6 +58,12 @@ const CONVERTED = [
   'security.routes.ts',
   // Lifecycle
   'lifecycle.routes.ts',
+  // People and the signed-in person
+  'me.routes.ts',
+  'org-chart.routes.ts',
+  'people.routes.ts',
+  'user-preferences.routes.ts',
+  'user.routes.ts',
 ];
 
 const NOT_YET = [
@@ -67,18 +73,13 @@ const NOT_YET = [
   'google-workspace.routes.ts',
   'licenses.routes.ts',
   'mcp.routes.ts',
-  'me.routes.ts',
   'microsoft.routes.ts',
   'modules.routes.ts',
   'mtp.routes.ts',
-  'org-chart.routes.ts',
   'organization.routes.ts',
-  'people.routes.ts',
   'relay.routes.ts',
   'training-contract.routes.ts',
   'two-factor-status.ts',
-  'user-preferences.routes.ts',
-  'user.routes.ts',
   'workspaces.routes.ts',
 ];
 

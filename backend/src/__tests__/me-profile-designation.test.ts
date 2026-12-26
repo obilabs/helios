@@ -49,9 +49,9 @@ beforeEach(() => {
   refreshProfileCompleteness.mockClear();
 });
 
-describe('PUT /me/profile professionalDesignation', () => {
+describe('PUT /me/profile professional_designation', () => {
   it('saves the designation, trimmed', async () => {
-    const res = await request(app()).put('/api/v1/me/profile').send({ professionalDesignation: '  PhD ' });
+    const res = await request(app()).put('/api/v1/me/profile').send({ professional_designation: '  PhD ' });
     expect(res.status).toBe(200);
     const [id, fields] = updateCall()!;
     expect(id).toBe('u1');
@@ -60,13 +60,13 @@ describe('PUT /me/profile professionalDesignation', () => {
   });
 
   it('clears it when emptied', async () => {
-    await request(app()).put('/api/v1/me/profile').send({ professionalDesignation: '' });
+    await request(app()).put('/api/v1/me/profile').send({ professional_designation: '' });
     const [, fields] = updateCall()!;
     expect(fields.professional_designation).toBeNull();
   });
 
   it('refuses more than 50 characters and writes nothing', async () => {
-    const res = await request(app()).put('/api/v1/me/profile').send({ professionalDesignation: 'X'.repeat(51) });
+    const res = await request(app()).put('/api/v1/me/profile').send({ professional_designation: 'X'.repeat(51) });
     expect(res.status).toBe(400);
     expect(updateCall()).toBeUndefined();
   });
@@ -95,6 +95,6 @@ describe('GET /me/profile', () => {
     });
     const res = await request(app()).get('/api/v1/me/profile');
     expect(res.status).toBe(200);
-    expect(res.body.data.profile.professionalDesignation).toBe('PhD');
+    expect(res.body.data.profile.professional_designation).toBe('PhD');
   });
 });

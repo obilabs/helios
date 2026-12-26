@@ -174,16 +174,16 @@ run('A person\'s job title is job_title_name (real database)', () => {
       expect(res.status).toBe(200);
       hasNoOldName(res.body);
       const nodes: Row[] = [];
-      const walk = (n: Row) => { nodes.push(n); for (const c of (n.directReports as Row[]) ?? []) walk(c); };
+      const walk = (n: Row) => { nodes.push(n); for (const c of (n.direct_reports as Row[]) ?? []) walk(c); };
       walk(res.body.data.root);
       for (const o of res.body.data.orphans as Row[]) walk(o);
-      const ben = nodes.find((n) => n.userId === ids.ben);
+      const ben = nodes.find((n) => n.person_id === ids.ben);
       expect(ben).toMatchObject({ job_title_name: 'Engineer' });
       expect(ben).not.toHaveProperty('title');
 
       const reports = await request(app).get(`/api/v1/organization/users/${ids.owner}/direct-reports`).set(as(ids.owner));
       expect(reports.status).toBe(200);
-      const row = (reports.body.data as Row[]).find((r) => r.userId === ids.ben);
+      const row = (reports.body.data as Row[]).find((r) => r.person_id === ids.ben);
       expect(row).toMatchObject({ job_title_name: 'Engineer' });
       expect(row).not.toHaveProperty('title');
     });
