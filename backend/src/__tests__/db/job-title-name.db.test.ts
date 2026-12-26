@@ -7,7 +7,7 @@
  * none, or with the template's, and say nothing.
  *
  * A scheduled onboarding takes the job title as one that runs now does: the
- * body's value, else the template's default, and `configOverrides` wins. Before,
+ * body's value, else the template's default, and `config_overrides` wins. Before,
  * the executor read only the template's default, so the title typed in the
  * wizard was lost (and so was a top-level department).
  *
@@ -289,7 +289,7 @@ run('A person\'s job title is job_title_name (real database)', () => {
     beforeAll(async () => {
       const { userOnboardingService } = await import('../../services/user-onboarding.service.js');
       const template = await userOnboardingService.createTemplate(org, {
-        name: `Job title ${tag}`, defaultJobTitle: 'Template Title', sendWelcomeEmail: false,
+        name: `Job title ${tag}`, default_job_title: 'Template Title', send_welcome_email: false,
       });
       templateId = template.id;
     });
@@ -310,7 +310,7 @@ run('A person\'s job title is job_title_name (real database)', () => {
     async function schedule(local: string, body: Row): Promise<{ stored: Row; email: string }> {
       const email = `${local}@${domain}`;
       const res = await request(app).post(ON).set(as(ids.owner)).send({
-        email, firstName: local, lastName: 'Test', scheduledFor: LATER, ...body,
+        email, first_name: local, last_name: 'Test', scheduled_for: LATER, ...body,
       });
       expect(res.status).toBe(201);
       const stored = (await db.query('SELECT action_config FROM scheduled_user_actions WHERE id = $1', [res.body.data.id])).rows[0].action_config;
@@ -320,38 +320,38 @@ run('A person\'s job title is job_title_name (real database)', () => {
     }
 
     it("a scheduled onboarding stores the template's default as job_title_name and the person gets it", async () => {
-      const { stored, email } = await schedule('ida', { templateId });
+      const { stored, email } = await schedule('ida', { template_id: templateId });
       expect(stored.job_title_name).toBe('Template Title');
       expect((await byEmail(email)).job_title_name).toBe('Template Title');
     });
 
     it('a scheduled onboarding takes job_title_name from the body, over the template and with no template', async () => {
       for (const [local, withTemplate] of [['mia', true], ['noa', false]] as const) {
-        const { stored, email } = await schedule(local, { ...(withTemplate ? { templateId } : {}), job_title_name: 'Body Title' });
+        const { stored, email } = await schedule(local, { ...(withTemplate ? { template_id: templateId } : {}), job_title_name: 'Body Title' });
         expect(stored.job_title_name).toBe('Body Title');
         expect((await byEmail(email)).job_title_name).toBe('Body Title');
       }
     });
 
     it("an empty body job_title_name falls back to the template's, as it does for an onboarding run now", async () => {
-      const { email } = await schedule('ola', { templateId, job_title_name: '' });
+      const { email } = await schedule('ola', { template_id: templateId, job_title_name: '' });
       expect((await byEmail(email)).job_title_name).toBe('Template Title');
 
       const now = `ora@${domain}`;
       const res = await request(app).post(ON).set(as(ids.owner)).send({
-        templateId, email: now, firstName: 'Ora', lastName: 'Test', job_title_name: '',
+        template_id: templateId, email: now, first_name: 'Ora', last_name: 'Test', job_title_name: '',
       });
       expect(res.status).toBeLessThan(300);
       expect((await byEmail(now)).job_title_name).toBe('Template Title');
     });
 
-    it('configOverrides.job_title_name wins over the body and the template, scheduled or run now', async () => {
-      const { email } = await schedule('pia', { templateId, job_title_name: 'Body Title', configOverrides: { job_title_name: 'Override Title' } });
+    it('config_overrides.job_title_name wins over the body and the template, scheduled or run now', async () => {
+      const { email } = await schedule('pia', { template_id: templateId, job_title_name: 'Body Title', config_overrides: { job_title_name: 'Override Title' } });
       expect((await byEmail(email)).job_title_name).toBe('Override Title');
 
       const now = `quy@${domain}`;
       const res = await request(app).post(ON).set(as(ids.owner)).send({
-        templateId, email: now, firstName: 'Quy', lastName: 'Test', job_title_name: 'Body Title', configOverrides: { job_title_name: 'Override Title' },
+        template_id: templateId, email: now, first_name: 'Quy', last_name: 'Test', job_title_name: 'Body Title', config_overrides: { job_title_name: 'Override Title' },
       });
       expect(res.status).toBeLessThan(300);
       expect((await byEmail(now)).job_title_name).toBe('Override Title');
@@ -360,53 +360,53 @@ run('A person\'s job title is job_title_name (real database)', () => {
     it('an onboarding run now takes job_title_name', async () => {
       const email = `kim@${domain}`;
       const res = await request(app).post(ON).set(as(ids.owner)).send({
-        templateId, email, firstName: 'Kim', lastName: 'Test', job_title_name: 'Body Title',
+        template_id: templateId, email, first_name: 'Kim', last_name: 'Test', job_title_name: 'Body Title',
       });
       expect(res.status).toBeLessThan(300);
       expect((await byEmail(email)).job_title_name).toBe('Body Title');
     });
 
     it('a scheduled onboarding takes the body\'s top-level department, as one run now does', async () => {
-      const { stored, email } = await schedule('ray', { templateId, departmentId: operations });
-      expect(stored.departmentId).toBe(operations);
+      const { stored, email } = await schedule('ray', { template_id: templateId, department_id: operations });
+      expect(stored.department_id).toBe(operations);
       expect((await byEmail(email)).department_id).toBe(operations);
     });
 
-    it('an old name in the body or in configOverrides is refused and nothing is scheduled', async () => {
-      const body = { templateId, email: `lea@${domain}`, firstName: 'Lea', lastName: 'Test', scheduledFor: LATER };
+    it('an old name in the body or in config_overrides is refused and nothing is scheduled', async () => {
+      const body = { template_id: templateId, email: `lea@${domain}`, first_name: 'Lea', last_name: 'Test', scheduled_for: LATER };
       for (const name of OLD_NAMES) {
         refusedOldName(await request(app).post(ON).set(as(ids.owner)).send({ ...body, [name]: 'Body Title' }), name);
-        refusedOldName(await request(app).post(ON).set(as(ids.owner)).send({ ...body, configOverrides: { [name]: 'Body Title' } }), name);
+        refusedOldName(await request(app).post(ON).set(as(ids.owner)).send({ ...body, config_overrides: { [name]: 'Body Title' } }), name);
       }
-      // The template's own field name set a scheduled title once; in configOverrides it is refused too.
+      // The template's own field name set a scheduled title once; in config_overrides it is refused too.
       refusedOldName(
-        await request(app).post(ON).set(as(ids.owner)).send({ ...body, configOverrides: { defaultJobTitle: 'Body Title' } }),
-        'defaultJobTitle',
+        await request(app).post(ON).set(as(ids.owner)).send({ ...body, config_overrides: { default_job_title: 'Body Title' } }),
+        'default_job_title',
       );
       const none = await db.query('SELECT 1 FROM scheduled_user_actions WHERE organization_id = $1 AND target_email = $2', [org, `lea@${domain}`]);
       expect(none.rows).toHaveLength(0);
     });
 
-    it('a change to a scheduled onboarding takes configOverrides.job_title_name; an old name is refused and nothing changes', async () => {
+    it('a change to a scheduled onboarding takes config_overrides.job_title_name; an old name is refused and nothing changes', async () => {
       const email = `uma@${domain}`;
       const made = await request(app).post(ON).set(as(ids.owner)).send({
-        templateId, email, firstName: 'Uma', lastName: 'Test', scheduledFor: LATER,
+        template_id: templateId, email, first_name: 'Uma', last_name: 'Test', scheduled_for: LATER,
       });
       expect(made.status).toBe(201);
       const put = `/api/v1/lifecycle/scheduled-actions/${made.body.data.id}`;
       const stored = async (): Promise<Row> =>
         (await db.query('SELECT action_config FROM scheduled_user_actions WHERE id = $1', [made.body.data.id])).rows[0].action_config;
 
-      for (const name of [...OLD_NAMES, 'defaultJobTitle']) {
-        refusedOldName(await request(app).put(put).set(as(ids.owner)).send({ configOverrides: { [name]: 'Old Title' } }), name);
+      for (const name of [...OLD_NAMES, 'default_job_title']) {
+        refusedOldName(await request(app).put(put).set(as(ids.owner)).send({ config_overrides: { [name]: 'Old Title' } }), name);
       }
-      const manager = await request(app).put(put).set(as(ids.owner)).send({ configOverrides: { managerId: ids.owner } }); // vocabulary-allow: the old name, refused
+      const manager = await request(app).put(put).set(as(ids.owner)).send({ config_overrides: { managerId: ids.owner } }); // vocabulary-allow: the old name, refused
       expect(manager.status).toBe(400);
       expect(manager.body.error.message).toBe('managerId is no longer accepted; use reports_to_id.'); // vocabulary-allow: the old name, quoted
       expect((await stored()).job_title_name).toBe('Template Title');
       hasNoOldName(await stored());
 
-      const set = await request(app).put(put).set(as(ids.owner)).send({ configOverrides: { job_title_name: 'Changed Title' } });
+      const set = await request(app).put(put).set(as(ids.owner)).send({ config_overrides: { job_title_name: 'Changed Title' } });
       expect(set.status).toBe(200);
       expect((await stored()).job_title_name).toBe('Changed Title');
       expectOnlyGoogleMissing(await runScheduled(String(made.body.data.id)));

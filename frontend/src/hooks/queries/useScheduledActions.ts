@@ -13,42 +13,42 @@ import {
 
 export interface ScheduledAction {
   id: string;
-  userId?: string;
-  targetEmail?: string;
-  targetFirstName?: string;
-  targetLastName?: string;
-  actionType: 'onboard' | 'offboard' | 'suspend' | 'unsuspend' | 'delete' | 'restore' | 'manual';
-  onboardingTemplateId?: string;
-  offboardingTemplateId?: string;
-  templateName?: string;
-  scheduledFor: string;
-  isRecurring: boolean;
-  recurrenceInterval?: 'daily' | 'weekly' | 'monthly';
+  person_id?: string;
+  target_email?: string;
+  target_first_name?: string;
+  target_last_name?: string;
+  action_type: 'onboard' | 'offboard' | 'suspend' | 'unsuspend' | 'delete' | 'restore' | 'manual';
+  onboarding_template_id?: string;
+  offboarding_template_id?: string;
+  template_name?: string;
+  scheduled_for: string;
+  is_recurring: boolean;
+  recurrence_interval?: 'daily' | 'weekly' | 'monthly';
   status: 'pending' | 'in_progress' | 'completed' | 'failed' | 'cancelled';
-  totalSteps: number;
-  completedSteps: number;
-  currentStep?: string;
-  errorMessage?: string;
-  requiresApproval: boolean;
-  approvedBy?: string;
-  approvedAt?: string;
-  rejectedBy?: string;
-  rejectedAt?: string;
-  rejectionReason?: string;
-  createdBy?: string;
-  createdAt: string;
-  updatedAt: string;
+  total_steps: number;
+  completed_steps: number;
+  current_step?: string;
+  error_message?: string;
+  requires_approval: boolean;
+  approved_by?: string;
+  approved_at?: string;
+  rejected_by?: string;
+  rejected_at?: string;
+  rejection_reason?: string;
+  created_by?: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ActionLog {
   id: string;
-  actionStep: string;
-  stepDescription?: string;
-  stepOrder: number;
+  action_step: string;
+  step_description?: string;
+  step_order: number;
   status: 'success' | 'failed' | 'pending' | 'skipped' | 'warning';
-  durationMs?: number;
-  errorMessage?: string;
-  executedAt?: string;
+  duration_ms?: number;
+  error_message?: string;
+  executed_at?: string;
   details?: Record<string, unknown>;
 }
 
@@ -66,7 +66,7 @@ const SCHEDULED_ACTIONS_KEY = 'scheduledActions';
 function fetchScheduledActions(filters: ScheduledActionsFilters): Promise<ScheduledAction[]> {
   return listScheduledActions<ScheduledAction>({
     status: filters.status && filters.status !== 'all' ? filters.status : undefined,
-    actionType: filters.actionType && filters.actionType !== 'all' ? filters.actionType : undefined,
+    action_type: filters.actionType && filters.actionType !== 'all' ? filters.actionType : undefined,
   });
 }
 
@@ -98,8 +98,8 @@ export function useScheduledActions(filters: ScheduledActionsFilters = {}) {
       if (!filters.search) return data;
       const query = filters.search.toLowerCase();
       return data.filter((action) => {
-        const targetName = `${action.targetFirstName || ''} ${action.targetLastName || ''}`.toLowerCase();
-        return targetName.includes(query) || action.targetEmail?.toLowerCase().includes(query);
+        const targetName = `${action.target_first_name || ''} ${action.target_last_name || ''}`.toLowerCase();
+        return targetName.includes(query) || action.target_email?.toLowerCase().includes(query);
       });
     },
     staleTime: 30 * 1000, // 30 seconds

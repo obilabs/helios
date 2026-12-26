@@ -56,6 +56,8 @@ const CONVERTED = [
   'login-activity.routes.ts',
   'security-events.routes.ts',
   'security.routes.ts',
+  // Lifecycle
+  'lifecycle.routes.ts',
 ];
 
 const NOT_YET = [
@@ -64,7 +66,6 @@ const NOT_YET = [
   'automation.routes.ts',
   'google-workspace.routes.ts',
   'licenses.routes.ts',
-  'lifecycle.routes.ts',
   'mcp.routes.ts',
   'me.routes.ts',
   'microsoft.routes.ts',

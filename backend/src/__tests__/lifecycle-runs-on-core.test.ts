@@ -90,7 +90,7 @@ beforeEach(() => {
   logs.getLogsForUser.mockResolvedValue({ logs: [LOG], total: 1 });
   logs.getActivityFeed.mockResolvedValue({ items: [LOG], total: 1 });
   logs.getRecentErrors.mockResolvedValue([LOG]);
-  logs.getActionSummary.mockResolvedValue({ actionId: 'a1', totalSteps: 3 });
+  logs.getActionSummary.mockResolvedValue({ action_id: 'a1', total_steps: 3 });
   tasks.listTasks.mockResolvedValue({ tasks: [TASK], total: 1 });
   tasks.getMyTasks.mockResolvedValue({ tasks: [TASK], total: 1 });
   tasks.getTaskCounts.mockResolvedValue({ pending: 1, in_progress: 0, completed: 0 });
@@ -104,8 +104,8 @@ beforeEach(() => {
 type Call = () => request.Test;
 interface Case { name: string; status: number; code?: string; call: Call }
 
-const ONBOARD = { email: 'new@example.com', firstName: 'New', lastName: 'Person', templateId: 't1' };
-const OFFBOARD = { userId: 'u-2', templateId: 't1' };
+const ONBOARD = { email: 'new@example.com', first_name: 'New', last_name: 'Person', template_id: 't1' };
+const OFFBOARD = { person_id: 'u-2', template_id: 't1' };
 
 /** [verb, path, permission ('none' = any signed-in person), body] */
 const ROUTES: Array<[string, string, string, object?]> = [
@@ -114,7 +114,7 @@ const ROUTES: Array<[string, string, string, object?]> = [
   ['get', `${L}/scheduled-actions`, 'lifecycle:read'],
   ['get', `${L}/scheduled-actions/pending-approval`, 'lifecycle:read'],
   ['get', `${L}/scheduled-actions/a1`, 'lifecycle:read'],
-  ['put', `${L}/scheduled-actions/a1`, 'write', { scheduledFor: '2027-01-04T09:00:00Z' }],
+  ['put', `${L}/scheduled-actions/a1`, 'write', { scheduled_for: '2027-01-04T09:00:00Z' }],
   ['post', `${L}/scheduled-actions/a1/approve`, 'write', {}],
   ['post', `${L}/scheduled-actions/a1/reject`, 'write', { reason: 'No.' }],
   ['delete', `${L}/scheduled-actions/a1`, 'write', {}],
@@ -164,22 +164,22 @@ const stateError = (code: 'task_not_found' | 'invalid_state', message: string, s
 const OUTCOMES: Case[] = [
   // Runs
   { name: 'onboard from a template', status: 201, call: () => send('post', `${L}/onboard`, 'admin', ONBOARD) },
-  { name: 'onboard without a template', status: 201, call: () => send('post', `${L}/onboard`, 'admin', { ...ONBOARD, templateId: undefined }) },
+  { name: 'onboard without a template', status: 201, call: () => send('post', `${L}/onboard`, 'admin', { ...ONBOARD, template_id: undefined }) },
   { name: 'onboard, a step failed', status: 207, call: () => { on.executeFromTemplate.mockResolvedValue(PARTIAL); return send('post', `${L}/onboard`, 'admin', ONBOARD); } },
   { name: 'onboard, fields missing', status: 400, code: 'invalid_request', call: () => send('post', `${L}/onboard`, 'admin', { email: 'x@example.com' }) },
-  { name: 'onboard, bad date', status: 400, code: 'invalid_request', call: () => send('post', `${L}/onboard`, 'admin', { ...ONBOARD, scheduledFor: 'soon' }) },
-  { name: 'onboard, scheduled', status: 201, call: () => send('post', `${L}/onboard`, 'admin', { ...ONBOARD, scheduledFor: '2027-01-04T09:00:00Z' }) },
+  { name: 'onboard, bad date', status: 400, code: 'invalid_request', call: () => send('post', `${L}/onboard`, 'admin', { ...ONBOARD, scheduled_for: 'soon' }) },
+  { name: 'onboard, scheduled', status: 201, call: () => send('post', `${L}/onboard`, 'admin', { ...ONBOARD, scheduled_for: '2027-01-04T09:00:00Z' }) },
   { name: 'onboard, no organization', status: 401, code: 'unauthorized', call: () => send('post', `${L}/onboard`, 'noorg', ONBOARD) },
   { name: 'onboard fails', status: 500, code: 'internal_error', call: () => { on.executeFromTemplate.mockRejectedValue(new Error('relation "x" does not exist')); return send('post', `${L}/onboard`, 'admin', ONBOARD); } },
   { name: 'offboard from a template', status: 200, call: () => send('post', `${L}/offboard`, 'admin', OFFBOARD) },
   { name: 'offboard, a step failed', status: 207, call: () => { off.executeFromTemplate.mockResolvedValue(PARTIAL); return send('post', `${L}/offboard`, 'admin', OFFBOARD); } },
-  { name: 'offboard, raw config', status: 200, call: () => send('post', `${L}/offboard`, 'admin', { config: { userEmail: 'pat@example.com' } }) },
-  { name: 'offboard, raw config without an address', status: 400, code: 'invalid_request', call: () => send('post', `${L}/offboard`, 'admin', { config: { driveAction: 'keep' } }) },
-  { name: 'offboard, no user', status: 400, code: 'invalid_request', call: () => send('post', `${L}/offboard`, 'admin', { templateId: 't1' }) },
-  { name: 'offboard, no template', status: 400, code: 'invalid_request', call: () => send('post', `${L}/offboard`, 'admin', { userId: 'u-2' }) },
-  { name: 'offboard, bad date', status: 400, code: 'invalid_request', call: () => send('post', `${L}/offboard`, 'admin', { ...OFFBOARD, scheduledFor: 'soon' }) },
-  { name: 'offboard, scheduled', status: 201, call: () => send('post', `${L}/offboard`, 'admin', { ...OFFBOARD, scheduledFor: '2027-01-04T09:00:00Z' }) },
-  { name: 'offboard, two different people named', status: 400, code: 'target_mismatch', call: () => send('post', `${L}/offboard`, 'admin', { userId: 'u-2', config: { userEmail: 'sam@example.com' } }) },
+  { name: 'offboard, raw config', status: 200, call: () => send('post', `${L}/offboard`, 'admin', { config: { person_email: 'pat@example.com' } }) },
+  { name: 'offboard, raw config without an address', status: 400, code: 'invalid_request', call: () => send('post', `${L}/offboard`, 'admin', { config: { drive_action: 'keep' } }) },
+  { name: 'offboard, no user', status: 400, code: 'invalid_request', call: () => send('post', `${L}/offboard`, 'admin', { template_id: 't1' }) },
+  { name: 'offboard, no template', status: 400, code: 'invalid_request', call: () => send('post', `${L}/offboard`, 'admin', { person_id: 'u-2' }) },
+  { name: 'offboard, bad date', status: 400, code: 'invalid_request', call: () => send('post', `${L}/offboard`, 'admin', { ...OFFBOARD, scheduled_for: 'soon' }) },
+  { name: 'offboard, scheduled', status: 201, call: () => send('post', `${L}/offboard`, 'admin', { ...OFFBOARD, scheduled_for: '2027-01-04T09:00:00Z' }) },
+  { name: 'offboard, two different people named', status: 400, code: 'target_mismatch', call: () => send('post', `${L}/offboard`, 'admin', { person_id: 'u-2', config: { person_email: 'sam@example.com' } }) },
   { name: 'offboard, target rule: owner only', status: 403, code: 'owner_only', call: () => { checkTarget.mockResolvedValue({ ok: false, status: 403, code: 'owner_only', error: 'Only an owner can do this to an owner.' }); return send('post', `${L}/offboard`, 'admin', OFFBOARD); } },
   { name: 'offboard, target rule: last admin', status: 409, code: 'last_admin', call: () => { checkTarget.mockResolvedValue({ ok: false, status: 409, code: 'last_admin', error: 'This is the last administrator.' }); return send('post', `${L}/offboard`, 'admin', OFFBOARD); } },
   { name: 'offboard, target rule: not found', status: 404, code: 'not_found', call: () => { checkTarget.mockResolvedValue({ ok: false, status: 404, code: 'not_found', error: 'No such person.' }); return send('post', `${L}/offboard`, 'admin', OFFBOARD); } },
@@ -209,8 +209,8 @@ const OUTCOMES: Case[] = [
   { name: 'cancel scheduled action, not pending', status: 400, code: 'invalid_state', call: () => { sched.cancelAction.mockRejectedValue(stateError('invalid_state', 'Can only cancel pending actions', 'completed')); return send('delete', `${L}/scheduled-actions/a1`, 'admin', {}); } },
   // Logs and the summary
   { name: 'activity feed', status: 200, call: () => send('get', `${L}/logs`, 'reader') },
-  { name: 'logs of an action', status: 200, call: () => send('get', `${L}/logs?actionId=a1`, 'reader') },
-  { name: 'logs of a person', status: 200, call: () => send('get', `${L}/logs?userId=u-2`, 'reader') },
+  { name: 'logs of an action', status: 200, call: () => send('get', `${L}/logs?action_id=a1`, 'reader') },
+  { name: 'logs of a person', status: 200, call: () => send('get', `${L}/logs?person_id=u-2`, 'reader') },
   { name: 'logs, no organization', status: 401, code: 'unauthorized', call: () => send('get', `${L}/logs`, 'noorg') },
   { name: 'logs fail', status: 500, code: 'internal_error', call: () => { logs.getActivityFeed.mockRejectedValue(new Error('relation "x" does not exist')); return send('get', `${L}/logs`, 'reader'); } },
   { name: 'recent errors', status: 200, call: () => send('get', `${L}/logs/errors`, 'reader') },
@@ -277,16 +277,16 @@ describe('lifecycle runs, scheduled actions, logs, tasks and dashboards: core re
     const clean = await send('post', `${L}/onboard`, 'admin', ONBOARD);
     expect(clean.body).toEqual({
       data: {
-        succeeded: true, userId: 'p1', googleUserId: 'g1', welcomeEmail: CLEAN.welcomeEmail,
-        stepsCompleted: ['create_account'], stepsFailed: [], stepsSkipped: [], errors: [],
+        succeeded: true, person_id: 'p1', google_workspace_id: 'g1', welcome_email: CLEAN.welcomeEmail,
+        steps_completed: ['create_account'], steps_failed: [], steps_skipped: [], errors: [],
       },
     });
     off.executeFromTemplate.mockResolvedValue(PARTIAL);
     const partial = await send('post', `${L}/offboard`, 'admin', OFFBOARD);
     expect([partial.status, partial.body]).toEqual([207, {
-      data: { succeeded: false, stepsCompleted: ['suspend_account'], stepsFailed: ['transfer_drive'], stepsSkipped: [], errors: ['Drive transfer failed'] },
+      data: { succeeded: false, steps_completed: ['suspend_account'], steps_failed: ['transfer_drive'], steps_skipped: [], errors: ['Drive transfer failed'] },
     }]);
-    const scheduled = await send('post', `${L}/offboard`, 'admin', { ...OFFBOARD, scheduledFor: '2027-01-04T09:00:00Z' });
+    const scheduled = await send('post', `${L}/offboard`, 'admin', { ...OFFBOARD, scheduled_for: '2027-01-04T09:00:00Z' });
     expect(scheduled.body).toEqual({ data: ACTION });
   });
 
@@ -297,7 +297,7 @@ describe('lifecycle runs, scheduled actions, logs, tasks and dashboards: core re
     expect(off.executeFromTemplate).not.toHaveBeenCalled();
 
     checkTarget.mockReset().mockImplementation(async (_a: string, t: string) => ({ ok: true, personId: `p:${t}` }));
-    await send('post', `${L}/offboard`, 'admin', { userId: 'u-2', config: { userEmail: 'sam@example.com' } });
+    await send('post', `${L}/offboard`, 'admin', { person_id: 'u-2', config: { person_email: 'sam@example.com' } });
     expect(checkTarget.mock.calls.map((c) => c[1])).toEqual(['u-2', 'sam@example.com']);
     expect(off.executeOffboardingFromConfig).not.toHaveBeenCalled();
   });
@@ -305,7 +305,7 @@ describe('lifecycle runs, scheduled actions, logs, tasks and dashboards: core re
   it('lists are pages: { data, next_cursor }, one row more asked of the database, cursor followed', async () => {
     const paged: Array<[string, any, string, (rows: any[]) => void, number]> = [
       [`${L}/scheduled-actions`, sched.getActions, 'reader', (r) => sched.getActions.mockResolvedValue({ actions: r, total: 99 }), 50],
-      [`${L}/logs?userId=u-2`, logs.getLogsForUser, 'reader', (r) => logs.getLogsForUser.mockResolvedValue({ logs: r, total: 99 }), 50],
+      [`${L}/logs?person_id=u-2`, logs.getLogsForUser, 'reader', (r) => logs.getLogsForUser.mockResolvedValue({ logs: r, total: 99 }), 50],
       [`${L}/logs`, logs.getActivityFeed, 'reader', (r) => logs.getActivityFeed.mockResolvedValue({ items: r, total: 99 }), 50],
       [`${L}/tasks`, tasks.listTasks, 'reader', (r) => tasks.listTasks.mockResolvedValue({ tasks: r, total: 99 }), 50],
       [`${L}/tasks/my`, tasks.getMyTasks, 'member', (r) => tasks.getMyTasks.mockResolvedValue({ tasks: r, total: 99 }), 50],
@@ -340,7 +340,7 @@ describe('lifecycle runs, scheduled actions, logs, tasks and dashboards: core re
     sched.getActionsPendingApproval.mockResolvedValue([ACTION, { ...ACTION, id: 'a2' }]);
     tasks.getOverdueTasks.mockResolvedValue([TASK, { ...TASK, id: 'k2' }]);
     logs.getLogsForAction.mockResolvedValue([LOG, { id: 'l2' }]);
-    for (const path of [`${L}/scheduled-actions/pending-approval?limit=1`, `${L}/tasks/overdue?limit=1`, `${L}/logs?actionId=a1&limit=1`]) {
+    for (const path of [`${L}/scheduled-actions/pending-approval?limit=1`, `${L}/tasks/overdue?limit=1`, `${L}/logs?action_id=a1&limit=1`]) {
       const first = await send('get', path, 'reader');
       expect([path, first.body.data.length, typeof first.body.next_cursor]).toEqual([path, 1, 'string']);
       const second = await send('get', `${path}&cursor=${first.body.next_cursor}`, 'reader');
@@ -409,7 +409,7 @@ describe('lifecycle runs, scheduled actions, logs, tasks and dashboards: core re
     expect(sched.rejectAction).toHaveBeenLastCalledWith('a1', 'u-admin', 'No.', 'org-1');
     await send('delete', `${L}/scheduled-actions/a1`, 'admin', {});
     expect(sched.cancelAction).toHaveBeenLastCalledWith('a1', 'u-admin', undefined, 'org-1');
-    await send('get', `${L}/logs?actionId=a1`, 'reader');
+    await send('get', `${L}/logs?action_id=a1`, 'reader');
     expect(logs.getLogsForAction).toHaveBeenLastCalledWith('a1', 'org-1');
     await send('get', `${L}/actions/a1/summary`, 'reader');
     expect(logs.getActionSummary).toHaveBeenLastCalledWith('a1', 'org-1');

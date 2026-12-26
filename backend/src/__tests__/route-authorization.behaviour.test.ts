@@ -109,7 +109,7 @@ type Case = { name: string; app: Express; method: 'get' | 'post' | 'put' | 'patc
 const ADMIN_ONLY: Case[] = [
   { name: 'bulk execute', app: apps.bulk, method: 'post', url: '/bulk/execute', body: { operation_type: 'user_update', items: [] } },
   { name: 'bulk sync/suspend', app: apps.bulk, method: 'post', url: '/bulk/sync/suspend', body: {} },
-  { name: 'lifecycle offboard', app: apps.lifecycle, method: 'post', url: '/lifecycle/offboard', body: { userId: 'u-2' } },
+  { name: 'lifecycle offboard', app: apps.lifecycle, method: 'post', url: '/lifecycle/offboard', body: { person_id: 'u-2' } },
   { name: 'lifecycle approve scheduled action', app: apps.lifecycle, method: 'post', url: '/lifecycle/scheduled-actions/a-1/approve', body: {} },
   { name: 'security revoke oauth app', app: apps.security, method: 'delete', url: '/organization/security/oauth-apps/client-1' },
   { name: 'audit log read', app: apps.audit, method: 'get', url: '/organization/audit-logs' },

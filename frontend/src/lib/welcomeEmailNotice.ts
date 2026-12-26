@@ -2,7 +2,7 @@
  * What the onboarding screens say about the welcome email.
  *
  * The server reports what happened to it (POST /lifecycle/onboard answers
- * `data.welcomeEmail`: sent, queued, failed or skipped, with a sentence;
+ * `data.welcome_email`: sent, queued, failed or skipped, with a sentence;
  * queued means it has not gone yet and the outgoing queue keeps trying). These helpers
  * decide what to show; they never claim more than the server reported. Until
  * 2026-12-06 the result screen always said "Helios does not send email yet",
@@ -14,7 +14,7 @@ export interface WelcomeEmailOutcome {
   message: string;
 }
 
-/** Reads `data.welcomeEmail` from the onboard answer; null when it is absent or malformed. */
+/** Reads `data.welcome_email` from the onboard answer; null when it is absent or malformed. */
 export function readWelcomeEmailOutcome(value: unknown): WelcomeEmailOutcome | null {
   if (!value || typeof value !== 'object') return null;
   const { outcome, message } = value as { outcome?: unknown; message?: unknown };

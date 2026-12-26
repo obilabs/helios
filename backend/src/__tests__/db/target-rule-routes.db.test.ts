@@ -96,16 +96,16 @@ run('The target rule through the routes (real database)', () => {
   });
 
   describe('offboarding names the person it acts on', () => {
-    it('an admin naming a member as userId and the owner in config.userEmail is refused; the owner stays active', async () => {
+    it('an admin naming a member as person_id and the owner in config.person_email is refused; the owner stays active', async () => {
       const res = await request(await app('lifecycle.routes.js')).post('/r/offboard').set(as(ids.admin))
-        .send({ userId: ids.member, config: { userEmail: email('owner') } });
+        .send({ person_id: ids.member, config: { person_email: email('owner') } });
       expect([res.status, res.body.error?.code]).toEqual([403, 'owner_only']);
       expect(await statusOf(ids.owner)).toBe('active');
     });
 
-    it('userId and config.userEmail naming two different people is refused', async () => {
+    it('person_id and config.person_email naming two different people is refused', async () => {
       const res = await request(await app('lifecycle.routes.js')).post('/r/offboard').set(as(ids.admin))
-        .send({ userId: ids.member, config: { userEmail: email('second') } });
+        .send({ person_id: ids.member, config: { person_email: email('second') } });
       expect([res.status, res.body.error?.code]).toEqual([400, 'target_mismatch']);
       expect(await statusOf(ids.member)).toBe('active');
       expect(await statusOf(ids.second)).toBe('active');
@@ -172,7 +172,7 @@ run('The target rule through the routes (real database)', () => {
       const a = await app('lifecycle.routes.js');
       const calls = [
         request(a).post('/r/offboarding-templates').set(as(ids.tech)).send({ name: 'Mine' }),
-        request(a).put(`/r/offboarding-templates/${id}`).set(as(ids.tech)).send({ emailForwardToUserId: ids.tech }),
+        request(a).put(`/r/offboarding-templates/${id}`).set(as(ids.tech)).send({ email_forward_to_person_id: ids.tech }),
         request(a).delete(`/r/offboarding-templates/${id}`).set(as(ids.tech)),
         request(a).post('/r/onboarding-templates').set(as(ids.tech)).send({ name: 'Mine' }),
       ];

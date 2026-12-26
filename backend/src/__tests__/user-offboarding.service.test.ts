@@ -22,9 +22,10 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 const mockLogSuccess = jest.fn<(...args: any[]) => Promise<any>>();
 const mockLogFailure = jest.fn<(...args: any[]) => Promise<any>>();
 const mockLogSkipped = jest.fn<(...args: any[]) => Promise<any>>();
+const mockResolveLocalUser = jest.fn<(...args: any[]) => Promise<any>>(async () => null);
 jest.unstable_mockModule('../services/org-policy.service.js', () => ({
   orgPolicyService: {
-    resolveLocalUser: jest.fn(async () => null),
+    resolveLocalUser: mockResolveLocalUser,
     checkNoOrphans: jest.fn(async () => ({ ok: true, reports: [] })),
     describeOrphans: jest.fn(() => ''),
   },
@@ -120,6 +121,7 @@ const mockCancelFutureEvents = jest.fn<(...args: any[]) => Promise<any>>();
 const mockAddUserToGroup = jest.fn<(...args: any[]) => Promise<any>>();
 const mockSetOrgUnit = jest.fn<(...args: any[]) => Promise<any>>();
 const mockDeleteUser = jest.fn<(...args: any[]) => Promise<any>>();
+const mockPreserveUserWithVault = jest.fn<(...args: any[]) => Promise<any>>();
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: {
     setVacationResponder: mockSetVacationResponder,
@@ -127,6 +129,7 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
     addUserToGroup: mockAddUserToGroup,
     setOrgUnit: mockSetOrgUnit,
     deleteUser: mockDeleteUser,
+    preserveUserWithVault: mockPreserveUserWithVault,
   },
 }));
 
@@ -217,8 +220,8 @@ describe('UserOffboardingService', () => {
         expect(mockQuery).toHaveBeenCalledTimes(1);
         expect(templates).toHaveLength(1);
         expect(templates[0].name).toBe('Standard Offboarding');
-        expect(templates[0].driveAction).toBe('transfer_manager');
-        expect(templates[0].isDefault).toBe(true);
+        expect(templates[0].drive_action).toBe('transfer_manager');
+        expect(templates[0].is_default).toBe(true);
       });
 
       it('should filter by isActive when provided', async () => {
@@ -276,7 +279,7 @@ describe('UserOffboardingService', () => {
 
         expect(template).not.toBeNull();
         expect(template?.name).toBe('Quick Offboarding');
-        expect(template?.driveAction).toBe('keep');
+        expect(template?.drive_action).toBe('keep');
       });
 
       it('should return null if template not found', async () => {
@@ -337,17 +340,17 @@ describe('UserOffboardingService', () => {
 
         expect(mockQuery).toHaveBeenCalledTimes(1);
         expect(template.name).toBe('New Offboarding Template');
-        expect(template.organizationId).toBe(testOrgId);
-        expect(template.removeFromAllGroups).toBe(true);
+        expect(template.organization_id).toBe(testOrgId);
+        expect(template.remove_from_all_groups).toBe(true);
       });
 
       it('should create a template with custom notification settings', async () => {
         const dto: CreateOffboardingTemplateDTO = {
           name: 'HR Notified Template',
-          notifyManager: true,
-          notifyItAdmin: true,
-          notifyHr: true,
-          notificationEmailAddresses: ['hr@obilabs.dev', 'security@obilabs.dev'],
+          notify_manager: true,
+          notify_it_admin: true,
+          notify_hr: true,
+          notification_email_addresses: ['hr@obilabs.dev', 'security@obilabs.dev'],
         };
 
         const createdTemplate = {
@@ -389,8 +392,8 @@ describe('UserOffboardingService', () => {
 
         const template = await userOffboardingService.createTemplate(testOrgId, dto);
 
-        expect(template.notifyHr).toBe(true);
-        expect(template.notificationEmailAddresses).toHaveLength(2);
+        expect(template.notify_hr).toBe(true);
+        expect(template.notification_email_addresses).toHaveLength(2);
       });
     });
 
@@ -419,37 +422,37 @@ describe('UserOffboardingService', () => {
 
   describe('Offboarding Execution', () => {
     const baseConfig: OffboardingConfig = {
-      userId: 'user-to-offboard',
-      userEmail: 'departing@obilabs.dev',
+      person_id: 'user-to-offboard',
+      person_email: 'departing@obilabs.dev',
       reports_to_id: 'manager-id',
-      managerEmail: 'manager@obilabs.dev',
-      driveAction: 'keep',
-      emailAction: 'keep',
-      emailForwardDurationDays: 30,
-      calendarDeclineFutureMeetings: false,
-      calendarTransferMeetingOwnership: false,
-      removeFromAllGroups: false,
-      removeFromSharedDrives: false,
-      revokeOauthTokens: false,
-      revokeAppPasswords: false,
-      signOutAllDevices: false,
-      resetPassword: false,
-      removeSignature: false,
-      setOffboardingSignature: false,
-      wipeMobileDevices: false,
-      accountAction: 'keep_active',
-      deleteAccount: false,
-      deleteAfterDays: 90,
-      licenseAction: 'keep',
-      notifyManager: false,
-      notifyItAdmin: false,
-      notifyHr: false,
-      notificationEmailAddresses: [],
+      manager_email: 'manager@obilabs.dev',
+      drive_action: 'keep',
+      email_action: 'keep',
+      email_forward_duration_days: 30,
+      calendar_decline_future_meetings: false,
+      calendar_transfer_meeting_ownership: false,
+      remove_from_all_groups: false,
+      remove_from_shared_drives: false,
+      revoke_oauth_tokens: false,
+      revoke_app_passwords: false,
+      sign_out_all_devices: false,
+      reset_password: false,
+      remove_signature: false,
+      set_offboarding_signature: false,
+      wipe_mobile_devices: false,
+      account_action: 'keep_active',
+      delete_account: false,
+      delete_after_days: 90,
+      license_action: 'keep',
+      notify_manager: false,
+      notify_it_admin: false,
+      notify_hr: false,
+      notification_email_addresses: [],
     };
 
     describe('validateConfig', () => {
       it('should fail validation when userId is missing', async () => {
-        const config = { ...baseConfig, userId: '' };
+        const config = { ...baseConfig, person_id: '' };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
@@ -465,7 +468,7 @@ describe('UserOffboardingService', () => {
       });
 
       it('should fail validation when userEmail is missing', async () => {
-        const config = { ...baseConfig, userEmail: '' };
+        const config = { ...baseConfig, person_email: '' };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
@@ -485,9 +488,9 @@ describe('UserOffboardingService', () => {
       it('refuses to offboard the Google Workspace admin Helios impersonates, before any step runs', async () => {
         const config: OffboardingConfig = {
           ...baseConfig,
-          userEmail: 'admin@obilabs.dev', // same as the impersonation admin below
-          accountAction: 'suspend_immediately',
-          removeFromAllGroups: true,
+          person_email: 'admin@obilabs.dev', // same as the impersonation admin below
+          account_action: 'suspend_immediately',
+          remove_from_all_groups: true,
         };
 
         // The guard reads the admin email: target === admin, so it must refuse.
@@ -508,7 +511,7 @@ describe('UserOffboardingService', () => {
       it('should remove user from all groups when enabled', async () => {
         const config: OffboardingConfig = {
           ...baseConfig,
-          removeFromAllGroups: true,
+          remove_from_all_groups: true,
         };
 
         // Self-lockout guard reads the admin email first (departing != admin -> allowed)
@@ -549,7 +552,7 @@ describe('UserOffboardingService', () => {
 
         expect(result.stepsCompleted).toContain('remove_from_groups');
         expect(mockGroupsList).toHaveBeenCalledWith(expect.objectContaining({
-          userKey: config.userEmail,
+          userKey: config.person_email,
         }));
         expect(mockMembersDelete).toHaveBeenCalledTimes(2);
       });
@@ -568,7 +571,7 @@ describe('UserOffboardingService', () => {
           }],
         });
         mockQuery.mockResolvedValueOnce({ rows: [{ admin_email: 'admin@obilabs.dev' }] });
-        return { ...baseConfig, removeFromAllGroups: true } as OffboardingConfig;
+        return { ...baseConfig, remove_from_all_groups: true } as OffboardingConfig;
       };
 
       it('removes the user from the groups on every page', async () => {
@@ -581,7 +584,7 @@ describe('UserOffboardingService', () => {
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
         expect(mockGroupsList).toHaveBeenCalledTimes(2);
-        expect(mockGroupsList.mock.calls[1][0]).toMatchObject({ userKey: config.userEmail, pageToken: 'p2' });
+        expect(mockGroupsList.mock.calls[1][0]).toMatchObject({ userKey: config.person_email, pageToken: 'p2' });
         expect(mockMembersDelete.mock.calls.map((c: any[]) => c[0].groupKey)).toEqual(['group-1', 'group-2', 'group-3']);
         expect(result.stepsCompleted).toContain('remove_from_groups');
       });
@@ -622,7 +625,7 @@ describe('UserOffboardingService', () => {
       it('should skip group removal when disabled', async () => {
         const config: OffboardingConfig = {
           ...baseConfig,
-          removeFromAllGroups: false,
+          remove_from_all_groups: false,
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -636,7 +639,7 @@ describe('UserOffboardingService', () => {
       it('should revoke OAuth tokens when enabled', async () => {
         const config: OffboardingConfig = {
           ...baseConfig,
-          revokeOauthTokens: true,
+          revoke_oauth_tokens: true,
         };
 
         // Self-lockout guard reads the admin email first (departing != admin -> allowed)
@@ -684,7 +687,7 @@ describe('UserOffboardingService', () => {
       it('should sign out all devices when enabled', async () => {
         const config: OffboardingConfig = {
           ...baseConfig,
-          signOutAllDevices: true,
+          sign_out_all_devices: true,
         };
 
         // Self-lockout guard reads the admin email first (departing != admin -> allowed)
@@ -715,7 +718,7 @@ describe('UserOffboardingService', () => {
 
         expect(result.stepsCompleted).toContain('sign_out_devices');
         expect(mockUsersSignOut).toHaveBeenCalledWith({
-          userKey: config.userEmail,
+          userKey: config.person_email,
         });
       });
     });
@@ -724,7 +727,7 @@ describe('UserOffboardingService', () => {
       it('should reset password when enabled', async () => {
         const config: OffboardingConfig = {
           ...baseConfig,
-          resetPassword: true,
+          reset_password: true,
         };
 
         // Self-lockout guard reads the admin email first (departing != admin -> allowed)
@@ -755,7 +758,7 @@ describe('UserOffboardingService', () => {
 
         expect(result.stepsCompleted).toContain('reset_password');
         expect(mockUsersUpdate).toHaveBeenCalledWith({
-          userKey: config.userEmail,
+          userKey: config.person_email,
           requestBody: expect.objectContaining({
             password: expect.any(String),
             changePasswordAtNextLogin: true,
@@ -766,8 +769,8 @@ describe('UserOffboardingService', () => {
       it('does not force a password change when the template grants delegation (delegates would get a 401)', async () => {
         const config: OffboardingConfig = {
           ...baseConfig,
-          resetPassword: true,
-          emailDelegateEnabled: true,
+          reset_password: true,
+          email_delegate_enabled: true,
         };
 
         // Self-lockout guard reads the admin email first (departing != admin -> allowed)
@@ -798,7 +801,7 @@ describe('UserOffboardingService', () => {
 
         expect(result.stepsCompleted).toContain('reset_password');
         expect(mockUsersUpdate).toHaveBeenCalledWith({
-          userKey: config.userEmail,
+          userKey: config.person_email,
           requestBody: expect.objectContaining({
             password: expect.any(String),
             changePasswordAtNextLogin: false,
@@ -811,7 +814,7 @@ describe('UserOffboardingService', () => {
       it('should suspend account immediately when configured', async () => {
         const config: OffboardingConfig = {
           ...baseConfig,
-          accountAction: 'suspend_immediately',
+          account_action: 'suspend_immediately',
         };
 
         // Self-lockout guard reads the admin email first (departing != admin -> allowed)
@@ -845,7 +848,7 @@ describe('UserOffboardingService', () => {
 
         expect(result.stepsCompleted).toContain('suspend_account');
         expect(mockUsersUpdate).toHaveBeenCalledWith({
-          userKey: config.userEmail,
+          userKey: config.person_email,
           requestBody: {
             suspended: true,
           },
@@ -853,9 +856,9 @@ describe('UserOffboardingService', () => {
         // The person is signed out of Helios as well: their sessions are removed.
         expect(mockQuery).toHaveBeenCalledWith(
           expect.stringContaining('helios_suspend_account'),
-          [config.userId, 'deactivated', 'offboarding', null]
+          [config.person_id, 'deactivated', 'offboarding', null]
         );
-        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), [config.userId]);
+        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), [config.person_id]);
         // A suspension does not cancel setup links; the link itself is refused while suspended.
         expect(mockQuery).not.toHaveBeenCalledWith(expect.stringContaining('DELETE FROM password_setup_tokens'), expect.anything());
       });
@@ -863,7 +866,7 @@ describe('UserOffboardingService', () => {
       it('should skip suspension when set to suspend_on_last_day', async () => {
         const config: OffboardingConfig = {
           ...baseConfig,
-          accountAction: 'suspend_on_last_day',
+          account_action: 'suspend_on_last_day',
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -919,9 +922,9 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          driveAction: 'transfer_manager',
-          calendarTransferMeetingOwnership: true,
-          managerEmail: 'manager@obilabs.dev',
+          drive_action: 'transfer_manager',
+          calendar_transfer_meeting_ownership: true,
+          manager_email: 'manager@obilabs.dev',
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -955,9 +958,9 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          driveAction: 'transfer_user',
-          driveTransferToUserId: 'successor-user-id',
-          calendarTransferMeetingOwnership: false,
+          drive_action: 'transfer_user',
+          drive_transfer_to_person_id: 'successor-user-id',
+          calendar_transfer_meeting_ownership: false,
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -976,8 +979,8 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          driveAction: 'transfer_manager',
-          managerEmail: 'manager@obilabs.dev',
+          drive_action: 'transfer_manager',
+          manager_email: 'manager@obilabs.dev',
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1002,7 +1005,7 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          driveAction: 'archive',
+          drive_action: 'archive',
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1022,7 +1025,7 @@ describe('UserOffboardingService', () => {
         primeGoogleDb();
         primeUserIds();
 
-        const config: OffboardingConfig = { ...baseConfig, driveAction: 'delete' };
+        const config: OffboardingConfig = { ...baseConfig, drive_action: 'delete' };
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
         expect(result.stepsCompleted).not.toContain('transfer_drive_files');
@@ -1035,7 +1038,7 @@ describe('UserOffboardingService', () => {
         primeGoogleDb();
         primeUserIds();
 
-        const config: OffboardingConfig = { ...baseConfig, driveAction: 'keep', removeFromSharedDrives: true };
+        const config: OffboardingConfig = { ...baseConfig, drive_action: 'keep', remove_from_shared_drives: true };
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
         expect(result.stepsCompleted).not.toContain('remove_from_shared_drives');
@@ -1053,8 +1056,8 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          emailAction: 'forward_manager',
-          managerEmail: 'manager@obilabs.dev',
+          email_action: 'forward_manager',
+          manager_email: 'manager@obilabs.dev',
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1092,8 +1095,8 @@ describe('UserOffboardingService', () => {
 
         await userOffboardingService.executeOffboarding(testOrgId, {
           ...baseConfig,
-          emailAction: 'forward_manager',
-          managerEmail: 'manager@obilabs.dev',
+          email_action: 'forward_manager',
+          manager_email: 'manager@obilabs.dev',
         });
 
         const mailbox = (MockJWT as unknown as jest.Mock).mock.calls
@@ -1117,8 +1120,8 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          emailAction: 'forward_user',
-          emailForwardToUserId: 'successor-user-id',
+          email_action: 'forward_user',
+          email_forward_to_person_id: 'successor-user-id',
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1141,8 +1144,8 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          emailAction: 'forward_manager',
-          managerEmail: 'manager@obilabs.dev',
+          email_action: 'forward_manager',
+          manager_email: 'manager@obilabs.dev',
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1182,6 +1185,38 @@ describe('UserOffboardingService', () => {
     // without aborting the offboard.
     // ---------------------------------------------------------------------
 
+    describe('what each step records in the log', () => {
+      it('writes snake_case details, field by field', async () => {
+        primeGoogleDb();
+        primeUserIds();
+        mockResolveLocalUser.mockResolvedValueOnce({ id: 'user-to-offboard', email: 'departing@obilabs.dev', google_workspace_id: '1001' });
+        mockTransfersInsert.mockResolvedValue({ data: { id: 'transfer-1' } });
+        mockForwardingAddressesCreate.mockResolvedValue({ data: { verificationStatus: 'accepted' } });
+        mockUpdateAutoForwarding.mockResolvedValue({});
+        mockDelegatesCreate.mockResolvedValue({ data: { verificationStatus: 'accepted' } });
+        mockCancelFutureEvents.mockResolvedValue({ success: true, cancelledCount: 2, declinedCount: 3 });
+        mockPreserveUserWithVault.mockResolvedValue({ success: true, matterId: 'm1', holdIds: ['h1'] });
+
+        await userOffboardingService.executeOffboarding(testOrgId, {
+          ...baseConfig, drive_action: 'transfer_manager', email_action: 'forward_manager', email_delegate_enabled: true, cancel_future_events: true,
+          offboarded_group_email: 'left@obilabs.dev', org_unit_path: '/Left', preserve_with_vault: true, delete_account: true, delete_after_days: 30,
+        });
+
+        const details = Object.fromEntries(mockLogSuccess.mock.calls.map((c) => [c[2], c[3].details]));
+        const keys = (step: string) => Object.keys(details[step] ?? {}).sort();
+        expect(details.snapshot_account).toEqual({ snapshot_id: 'snap', partial: [] });
+        expect(details.transfer_drive_files).toMatchObject({ transfer_id: 'transfer-1', transfer_confirmed: true, transfer_status: 'completed', application_statuses: [{ application_id: '55656082996', status: 'completed' }] });
+        expect(keys('transfer_drive_files')).toEqual(['action', 'application_ids', 'application_statuses', 'new_owner_email', 'transfer_confirmed', 'transfer_id', 'transfer_status', 'transferred']);
+        expect(keys('setup_email_forwarding')).toEqual(['duration_days', 'forward_to', 'from']);
+        expect(keys('setup_mailbox_delegation')).toEqual(['delegate', 'mailbox']);
+        expect(details.cancel_future_events).toEqual({ cancelled_count: 2, declined_count: 3 });
+        expect(details.move_to_org_unit).toEqual({ org_unit_path: '/Left' });
+        expect(details.preserve_vault).toEqual({ matter_id: 'm1', hold_ids: ['h1'] });
+        expect(details.schedule_account_deletion).toEqual({ deleted: false, deferred: true, delete_after_days: 30, scheduled_for: expect.any(String) });
+        expect(details.finalize).toEqual({ steps_completed: expect.any(Number), steps_failed: expect.any(Number), steps_skipped: expect.any(Number) });
+      });
+    });
+
     describe('setAutoReply (vacation responder wiring)', () => {
       it('sets the vacation responder via googleWorkspaceService, impersonating the departing user', async () => {
         primeGoogleDb();
@@ -1189,9 +1224,9 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          emailAction: 'auto_reply',
-          emailAutoReplyMessage: 'I have left the company. Please contact my manager.',
-          emailAutoReplySubject: 'No longer with the company',
+          email_action: 'auto_reply',
+          email_auto_reply_message: 'I have left the company. Please contact my manager.',
+          email_auto_reply_subject: 'No longer with the company',
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1213,9 +1248,9 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          emailAction: 'auto_reply',
-          emailAutoReplyMessage: 'Gone.',
-          emailAutoReplySubject: 'Gone',
+          email_action: 'auto_reply',
+          email_auto_reply_message: 'Gone.',
+          email_auto_reply_subject: 'Gone',
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1242,7 +1277,7 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          cancelFutureEvents: true,
+          cancel_future_events: true,
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1257,7 +1292,7 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          calendarDeclineFutureMeetings: true,
+          calendar_decline_future_meetings: true,
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1279,7 +1314,7 @@ describe('UserOffboardingService', () => {
         primeGoogleDb();
         mockCancelFutureEvents.mockResolvedValue({ success: true, cancelledCount: 0, declinedCount: 0, noCalendar: true });
 
-        const config: OffboardingConfig = { ...baseConfig, cancelFutureEvents: true };
+        const config: OffboardingConfig = { ...baseConfig, cancel_future_events: true };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
@@ -1300,7 +1335,7 @@ describe('UserOffboardingService', () => {
         primeGoogleDb();
         mockCancelFutureEvents.mockResolvedValue({ success: false, error: 'calendar api down' });
 
-        const config: OffboardingConfig = { ...baseConfig, cancelFutureEvents: true };
+        const config: OffboardingConfig = { ...baseConfig, cancel_future_events: true };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
@@ -1317,7 +1352,7 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          offboardedGroupEmail: 'offboarded@obilabs.dev',
+          offboarded_group_email: 'offboarded@obilabs.dev',
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1347,7 +1382,7 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          orgUnitPath: '/Offboarded',
+          org_unit_path: '/Offboarded',
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1372,8 +1407,8 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          deleteAccount: true,
-          deleteAfterDays: 30,
+          delete_account: true,
+          delete_after_days: 30,
           // deleteImmediately not set -> deferral
         };
 
@@ -1388,7 +1423,7 @@ describe('UserOffboardingService', () => {
           'offboard',
           'schedule_account_deletion',
           expect.objectContaining({
-            details: expect.objectContaining({ deferred: true, deleteAfterDays: 30 }),
+            details: expect.objectContaining({ deferred: true, delete_after_days: 30 }),
           })
         );
       });
@@ -1399,8 +1434,8 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          deleteAccount: true,
-          deleteImmediately: true,
+          delete_account: true,
+          delete_immediately: true,
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1408,12 +1443,12 @@ describe('UserOffboardingService', () => {
         expect(result.stepsCompleted).toContain('delete_account');
         expect(mockDeleteUser).toHaveBeenCalledWith(testOrgId, 'departing@obilabs.dev');
         // The person is signed out of Helios as well: their sessions are removed.
-        expect(mockQuery).toHaveBeenCalledWith('SELECT helios_delete_person($1, $2, $3) AS done', [config.userId, null, 'offboarding']);
-        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), [config.userId]);
+        expect(mockQuery).toHaveBeenCalledWith('SELECT helios_delete_person($1, $2, $3) AS done', [config.person_id, null, 'offboarding']);
+        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), [config.person_id]);
         // ...and the password setup links they have not used are cancelled.
         expect(mockQuery).toHaveBeenCalledWith(
           expect.stringContaining('DELETE FROM password_setup_tokens'),
-          [config.userId, null]
+          [config.person_id, null]
         );
       });
 
@@ -1432,8 +1467,8 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          deleteAccount: true,
-          deleteImmediately: true,
+          delete_account: true,
+          delete_immediately: true,
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1583,23 +1618,23 @@ describe('UserOffboardingService', () => {
 
         const policy = await userOffboardingService.resolveOffboardingPolicy(testOrgId);
 
-        expect(policy.deleteAfterDays).toBe(90);
-        expect(policy.cancelFutureEvents).toBe(false);
-        expect(policy.targetOrgUnitPath).toBeUndefined();
-        expect(policy.offboardedGroupEmail).toBeUndefined();
+        expect(policy.delete_after_days).toBe(90);
+        expect(policy.cancel_future_events).toBe(false);
+        expect(policy.target_org_unit_path).toBeUndefined();
+        expect(policy.offboarded_group_email).toBeUndefined();
       });
 
       it('merges a stored policy over the defaults', async () => {
         mockQuery.mockResolvedValueOnce({
-          rows: [{ value: JSON.stringify({ targetOrgUnitPath: '/Gone', deleteAfterDays: 7 }) }],
+          rows: [{ value: JSON.stringify({ target_org_unit_path: '/Gone', delete_after_days: 7 }) }],
         });
 
         const policy = await userOffboardingService.resolveOffboardingPolicy(testOrgId);
 
-        expect(policy.targetOrgUnitPath).toBe('/Gone');
-        expect(policy.deleteAfterDays).toBe(7);
+        expect(policy.target_org_unit_path).toBe('/Gone');
+        expect(policy.delete_after_days).toBe(7);
         // Fields the stored policy did not set keep their defaults.
-        expect(policy.cancelFutureEvents).toBe(false);
+        expect(policy.cancel_future_events).toBe(false);
       });
 
       it('falls back to defaults when the settings read throws', async () => {
@@ -1607,19 +1642,19 @@ describe('UserOffboardingService', () => {
 
         const policy = await userOffboardingService.resolveOffboardingPolicy(testOrgId);
 
-        expect(policy.deleteAfterDays).toBe(90);
-        expect(policy.cancelFutureEvents).toBe(false);
+        expect(policy.delete_after_days).toBe(90);
+        expect(policy.cancel_future_events).toBe(false);
       });
     });
 
     describe('offboarding policy (two-tier knobs)', () => {
       const policy = {
-        targetOrgUnitPath: '/Offboarded',
-        offboardedGroupEmail: 'offboarded@obilabs.dev',
-        autoReplyTemplate: 'Policy auto-reply body',
-        autoReplySubject: 'Policy subject',
-        deleteAfterDays: 30,
-        cancelFutureEvents: true,
+        target_org_unit_path: '/Offboarded',
+        offboarded_group_email: 'offboarded@obilabs.dev',
+        auto_reply_template: 'Policy auto-reply body',
+        auto_reply_subject: 'Policy subject',
+        delete_after_days: 30,
+        cancel_future_events: true,
       };
 
       it('fills unset config fields from the policy and honors them (OU move, group, cancel-events)', async () => {
@@ -1645,7 +1680,7 @@ describe('UserOffboardingService', () => {
       it('uses the policy auto-reply template when the config leaves the message unset', async () => {
         primeGoogleDb();
 
-        const config: OffboardingConfig = { ...baseConfig, emailAction: 'auto_reply' };
+        const config: OffboardingConfig = { ...baseConfig, email_action: 'auto_reply' };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config, { policy });
 
@@ -1662,8 +1697,8 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          orgUnitPath: '/ExplicitOU', // beats policy.targetOrgUnitPath
-          cancelFutureEvents: false, // explicit false beats policy true
+          org_unit_path: '/ExplicitOU', // beats policy.targetOrgUnitPath
+          cancel_future_events: false, // explicit false beats policy true
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config, { policy });
@@ -1678,8 +1713,8 @@ describe('UserOffboardingService', () => {
 
         const config: OffboardingConfig = {
           ...baseConfig,
-          deleteAccount: true,
-          deleteAfterDays: undefined, // policy (30) fills it; deferred (no immediate flag)
+          delete_account: true,
+          delete_after_days: undefined, // policy (30) fills it; deferred (no immediate flag)
         };
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config, { policy });
@@ -1690,7 +1725,7 @@ describe('UserOffboardingService', () => {
           'offboard',
           'schedule_account_deletion',
           expect.objectContaining({
-            details: expect.objectContaining({ deferred: true, deleteAfterDays: 30 }),
+            details: expect.objectContaining({ deferred: true, delete_after_days: 30 }),
           })
         );
       });
@@ -1700,7 +1735,7 @@ describe('UserOffboardingService', () => {
       it('rejects input without a userEmail', async () => {
         const result = await userOffboardingService.executeOffboardingFromConfig(
           testOrgId,
-          { userEmail: '' } as any
+          { person_email: '' } as any
         );
 
         expect(result.success).toBe(false);
@@ -1715,7 +1750,7 @@ describe('UserOffboardingService', () => {
             return { rows: [{ id: 'resolved-user-id', google_workspace_id: 'gw-123', microsoft_365_id: null }] };
           }
           if (typeof text === 'string' && text.includes('FROM organization_settings')) {
-            return { rows: [{ value: JSON.stringify({ targetOrgUnitPath: '/Offboarded' }) }] };
+            return { rows: [{ value: JSON.stringify({ target_org_unit_path: '/Offboarded' }) }] };
           }
           if (typeof text === 'string' && text.includes('service_account_key')) {
             return { rows: [{ service_account_key: SA_KEY_JSON }] };
@@ -1728,7 +1763,7 @@ describe('UserOffboardingService', () => {
 
         const result = await userOffboardingService.executeOffboardingFromConfig(
           testOrgId,
-          { userEmail: 'departing@obilabs.dev', accountAction: 'suspend_immediately' },
+          { person_email: 'departing@obilabs.dev', account_action: 'suspend_immediately' },
           { triggeredBy: 'user' }
         );
 
@@ -1760,7 +1795,7 @@ describe('UserOffboardingService', () => {
 
         const result = await userOffboardingService.executeOffboardingFromConfig(
           testOrgId,
-          { userEmail: 'msonly@obilabs.dev', accountAction: 'suspend_immediately', deleteAccount: true, deleteImmediately: true },
+          { person_email: 'msonly@obilabs.dev', account_action: 'suspend_immediately', delete_account: true, delete_immediately: true },
           { triggeredBy: 'user' }
         );
 
@@ -1780,7 +1815,7 @@ describe('UserOffboardingService', () => {
 
         const result = await userOffboardingService.executeOffboardingFromConfig(
           testOrgId,
-          { userEmail: 'departing@obilabs.dev' },
+          { person_email: 'departing@obilabs.dev' },
           { triggeredBy: 'user' }
         );
 
@@ -1793,30 +1828,30 @@ describe('UserOffboardingService', () => {
   describe('Error Handling', () => {
     it('should handle Google API errors gracefully', async () => {
       const config: OffboardingConfig = {
-        userId: 'user-id',
-        userEmail: 'user@obilabs.dev',
-        driveAction: 'keep',
-        emailAction: 'keep',
-        emailForwardDurationDays: 30,
-        calendarDeclineFutureMeetings: false,
-        calendarTransferMeetingOwnership: false,
-        removeFromAllGroups: true,
-        removeFromSharedDrives: false,
-        revokeOauthTokens: false,
-        revokeAppPasswords: false,
-        signOutAllDevices: false,
-        resetPassword: false,
-        removeSignature: false,
-        setOffboardingSignature: false,
-        wipeMobileDevices: false,
-        accountAction: 'keep_active',
-        deleteAccount: false,
-        deleteAfterDays: 90,
-        licenseAction: 'keep',
-        notifyManager: false,
-        notifyItAdmin: false,
-        notifyHr: false,
-        notificationEmailAddresses: [],
+        person_id: 'user-id',
+        person_email: 'user@obilabs.dev',
+        drive_action: 'keep',
+        email_action: 'keep',
+        email_forward_duration_days: 30,
+        calendar_decline_future_meetings: false,
+        calendar_transfer_meeting_ownership: false,
+        remove_from_all_groups: true,
+        remove_from_shared_drives: false,
+        revoke_oauth_tokens: false,
+        revoke_app_passwords: false,
+        sign_out_all_devices: false,
+        reset_password: false,
+        remove_signature: false,
+        set_offboarding_signature: false,
+        wipe_mobile_devices: false,
+        account_action: 'keep_active',
+        delete_account: false,
+        delete_after_days: 90,
+        license_action: 'keep',
+        notify_manager: false,
+        notify_it_admin: false,
+        notify_hr: false,
+        notification_email_addresses: [],
       };
 
       // Mock GW credentials
@@ -1848,30 +1883,30 @@ describe('UserOffboardingService', () => {
 
     it('should handle missing Google Workspace credentials', async () => {
       const config: OffboardingConfig = {
-        userId: 'user-id',
-        userEmail: 'user@obilabs.dev',
-        driveAction: 'keep',
-        emailAction: 'keep',
-        emailForwardDurationDays: 30,
-        calendarDeclineFutureMeetings: false,
-        calendarTransferMeetingOwnership: false,
-        removeFromAllGroups: true,
-        removeFromSharedDrives: false,
-        revokeOauthTokens: false,
-        revokeAppPasswords: false,
-        signOutAllDevices: false,
-        resetPassword: false,
-        removeSignature: false,
-        setOffboardingSignature: false,
-        wipeMobileDevices: false,
-        accountAction: 'keep_active',
-        deleteAccount: false,
-        deleteAfterDays: 90,
-        licenseAction: 'keep',
-        notifyManager: false,
-        notifyItAdmin: false,
-        notifyHr: false,
-        notificationEmailAddresses: [],
+        person_id: 'user-id',
+        person_email: 'user@obilabs.dev',
+        drive_action: 'keep',
+        email_action: 'keep',
+        email_forward_duration_days: 30,
+        calendar_decline_future_meetings: false,
+        calendar_transfer_meeting_ownership: false,
+        remove_from_all_groups: true,
+        remove_from_shared_drives: false,
+        revoke_oauth_tokens: false,
+        revoke_app_passwords: false,
+        sign_out_all_devices: false,
+        reset_password: false,
+        remove_signature: false,
+        set_offboarding_signature: false,
+        wipe_mobile_devices: false,
+        account_action: 'keep_active',
+        delete_account: false,
+        delete_after_days: 90,
+        license_action: 'keep',
+        notify_manager: false,
+        notify_it_admin: false,
+        notify_hr: false,
+        notification_email_addresses: [],
       };
 
       // Mock GW credentials not found
@@ -1887,30 +1922,30 @@ describe('UserOffboardingService', () => {
   describe('Step Ordering', () => {
     it('should always include finalize step on completion', async () => {
       const config: OffboardingConfig = {
-        userId: 'user-id',
-        userEmail: 'user@obilabs.dev',
-        driveAction: 'keep',
-        emailAction: 'keep',
-        emailForwardDurationDays: 30,
-        calendarDeclineFutureMeetings: false,
-        calendarTransferMeetingOwnership: false,
-        removeFromAllGroups: false,
-        removeFromSharedDrives: false,
-        revokeOauthTokens: false,
-        revokeAppPasswords: false,
-        signOutAllDevices: false,
-        resetPassword: false,
-        removeSignature: false,
-        setOffboardingSignature: false,
-        wipeMobileDevices: false,
-        accountAction: 'keep_active',
-        deleteAccount: false,
-        deleteAfterDays: 90,
-        licenseAction: 'keep',
-        notifyManager: false,
-        notifyItAdmin: false,
-        notifyHr: false,
-        notificationEmailAddresses: [],
+        person_id: 'user-id',
+        person_email: 'user@obilabs.dev',
+        drive_action: 'keep',
+        email_action: 'keep',
+        email_forward_duration_days: 30,
+        calendar_decline_future_meetings: false,
+        calendar_transfer_meeting_ownership: false,
+        remove_from_all_groups: false,
+        remove_from_shared_drives: false,
+        revoke_oauth_tokens: false,
+        revoke_app_passwords: false,
+        sign_out_all_devices: false,
+        reset_password: false,
+        remove_signature: false,
+        set_offboarding_signature: false,
+        wipe_mobile_devices: false,
+        account_action: 'keep_active',
+        delete_account: false,
+        delete_after_days: 90,
+        license_action: 'keep',
+        notify_manager: false,
+        notify_it_admin: false,
+        notify_hr: false,
+        notification_email_addresses: [],
       };
 
       const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1923,30 +1958,30 @@ describe('UserOffboardingService', () => {
   describe('Notifications', () => {
     it('should send notifications when configured', async () => {
       const config: OffboardingConfig = {
-        userId: 'user-id',
-        userEmail: 'user@obilabs.dev',
-        driveAction: 'keep',
-        emailAction: 'keep',
-        emailForwardDurationDays: 30,
-        calendarDeclineFutureMeetings: false,
-        calendarTransferMeetingOwnership: false,
-        removeFromAllGroups: false,
-        removeFromSharedDrives: false,
-        revokeOauthTokens: false,
-        revokeAppPasswords: false,
-        signOutAllDevices: false,
-        resetPassword: false,
-        removeSignature: false,
-        setOffboardingSignature: false,
-        wipeMobileDevices: false,
-        accountAction: 'keep_active',
-        deleteAccount: false,
-        deleteAfterDays: 90,
-        licenseAction: 'keep',
-        notifyManager: true,
-        notifyItAdmin: true,
-        notifyHr: false,
-        notificationEmailAddresses: ['it@obilabs.dev'],
+        person_id: 'user-id',
+        person_email: 'user@obilabs.dev',
+        drive_action: 'keep',
+        email_action: 'keep',
+        email_forward_duration_days: 30,
+        calendar_decline_future_meetings: false,
+        calendar_transfer_meeting_ownership: false,
+        remove_from_all_groups: false,
+        remove_from_shared_drives: false,
+        revoke_oauth_tokens: false,
+        revoke_app_passwords: false,
+        sign_out_all_devices: false,
+        reset_password: false,
+        remove_signature: false,
+        set_offboarding_signature: false,
+        wipe_mobile_devices: false,
+        account_action: 'keep_active',
+        delete_account: false,
+        delete_after_days: 90,
+        license_action: 'keep',
+        notify_manager: true,
+        notify_it_admin: true,
+        notify_hr: false,
+        notification_email_addresses: ['it@obilabs.dev'],
       };
 
       const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1962,31 +1997,31 @@ describe('UserOffboardingService', () => {
     });
     const baseTransferConfig = (): OffboardingConfig =>
       ({
-        userId: 'user-to-offboard',
-        userEmail: 'departing@obilabs.dev',
+        person_id: 'user-to-offboard',
+        person_email: 'departing@obilabs.dev',
         reports_to_id: 'manager-id',
-        managerEmail: 'manager@obilabs.dev',
-        driveAction: 'transfer_manager',
-        emailAction: 'keep',
-        emailForwardDurationDays: 30,
-        calendarDeclineFutureMeetings: false,
-        calendarTransferMeetingOwnership: false,
-        removeFromAllGroups: false,
-        removeFromSharedDrives: false,
-        revokeOauthTokens: false,
-        signOutAllDevices: false,
-        resetPassword: false,
-        removeSignature: false,
-        setOffboardingSignature: false,
-        wipeMobileDevices: false,
-        wipeRequiresConfirmation: true,
-        accountAction: 'keep_active',
-        deleteAccount: false,
-        deleteAfterDays: 90,
-        notifyManager: false,
-        notifyItAdmin: false,
-        notifyHr: false,
-        notificationEmailAddresses: [],
+        manager_email: 'manager@obilabs.dev',
+        drive_action: 'transfer_manager',
+        email_action: 'keep',
+        email_forward_duration_days: 30,
+        calendar_decline_future_meetings: false,
+        calendar_transfer_meeting_ownership: false,
+        remove_from_all_groups: false,
+        remove_from_shared_drives: false,
+        revoke_oauth_tokens: false,
+        sign_out_all_devices: false,
+        reset_password: false,
+        remove_signature: false,
+        set_offboarding_signature: false,
+        wipe_mobile_devices: false,
+        wipe_requires_confirmation: true,
+        account_action: 'keep_active',
+        delete_account: false,
+        delete_after_days: 90,
+        notify_manager: false,
+        notify_it_admin: false,
+        notify_hr: false,
+        notification_email_addresses: [],
       }) as unknown as OffboardingConfig;
     const routeDb = () =>
       mockQuery.mockImplementation(async (text: string) => {
@@ -2007,8 +2042,8 @@ describe('UserOffboardingService', () => {
       const result = await userOffboardingService.executeOffboarding(testOrgId, baseTransferConfig());
       expect(result.stepsCompleted).toContain('transfer_drive_files');
       expect(mockTransfersGet).toHaveBeenCalledTimes(2);
-      expect(driveDetails().transferConfirmed).toBe(true);
-      expect(driveDetails().transferStatus).toBe('completed');
+      expect(driveDetails().transfer_confirmed).toBe(true);
+      expect(driveDetails().transfer_status).toBe('completed');
     });
 
     it('marks the step FAILED when Google reports the transfer failed (never an assumed success)', async () => {
@@ -2028,9 +2063,9 @@ describe('UserOffboardingService', () => {
       mockTransfersGet.mockResolvedValue({ data: { overallTransferStatusCode: 'inProgress', applicationDataTransfers: [] } });
       const result = await userOffboardingService.executeOffboarding(testOrgId, baseTransferConfig());
       expect(result.stepsCompleted).toContain('transfer_drive_files');
-      expect(driveDetails().transferConfirmed).toBe(false);
-      expect(driveDetails().transferStatus).toBe('inProgress');
-      expect(driveDetails().transferId).toBe('transfer-3');
+      expect(driveDetails().transfer_confirmed).toBe(false);
+      expect(driveDetails().transfer_status).toBe('inProgress');
+      expect(driveDetails().transfer_id).toBe('transfer-3');
     });
   });
 

@@ -129,12 +129,12 @@ run('Lifecycle filters and by-id reads (real database)', () => {
   it('a scheduled action, its logs and its summary are read only within the session organization', async () => {
     expect((await get(`/scheduled-actions/${actionB}`)).status).toBe(404);
     expect((await get(`/actions/${actionB}/summary`)).status).toBe(404);
-    const logs = await get(`/logs?actionId=${actionB}`);
+    const logs = await get(`/logs?action_id=${actionB}`);
     expect([logs.status, logs.body.data]).toEqual([200, []]);
 
     expect((await get(`/scheduled-actions/${actionB}`, 'B')).body.data.id).toBe(actionB);
-    expect((await get(`/actions/${actionB}/summary`, 'B')).body.data.actionId).toBe(actionB);
-    expect((await get(`/logs?actionId=${actionB}`, 'B')).body.data).toHaveLength(1);
-    expect((await get(`/actions/${actionA}/summary`)).body.data.totalSteps).toBe(1);
+    expect((await get(`/actions/${actionB}/summary`, 'B')).body.data.action_id).toBe(actionB);
+    expect((await get(`/logs?action_id=${actionB}`, 'B')).body.data).toHaveLength(1);
+    expect((await get(`/actions/${actionA}/summary`)).body.data.total_steps).toBe(1);
   });
 });

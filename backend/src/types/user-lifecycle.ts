@@ -46,8 +46,8 @@ export interface GoogleServices {
 }
 
 export interface SharedDriveAccess {
-  driveId: string;
-  driveName?: string;
+  drive_id: string;
+  drive_name?: string;
   role: 'reader' | 'commenter' | 'writer' | 'fileOrganizer' | 'organizer';
 }
 
@@ -57,7 +57,7 @@ export interface SharedDriveAccess {
 
 export interface OnboardingTemplate {
   id: string;
-  organizationId: string;
+  organization_id: string;
   timeline: unknown[];
 
   // Template identification
@@ -68,61 +68,61 @@ export interface OnboardingTemplate {
   department_id?: string | null;
 
   // Google Workspace settings
-  googleLicenseSku?: string | null;
-  googleOrgUnitPath?: string | null;
-  googleServices: GoogleServices;
+  google_license_sku?: string | null;
+  google_org_unit_path?: string | null;
+  google_services: GoogleServices;
 
   // Microsoft 365 settings
-  createInMicrosoft?: boolean;
-  microsoftLicenseSku?: string | null;
+  create_in_microsoft?: boolean;
+  microsoft_license_sku?: string | null;
 
   // Memberships
-  groupIds: string[];
-  sharedDriveAccess: SharedDriveAccess[];
-  calendarSubscriptions: string[];
+  group_ids: string[];
+  shared_drive_access: SharedDriveAccess[];
+  calendar_subscriptions: string[];
 
   // Signature
-  signatureTemplateId?: string | null;
+  signature_template_id?: string | null;
 
   // Defaults
-  defaultJobTitle?: string | null;
-  defaultManagerId?: string | null;
+  default_job_title?: string | null;
+  default_manager_id?: string | null;
 
   // Welcome email
-  sendWelcomeEmail: boolean;
-  welcomeEmailSubject: string;
-  welcomeEmailBody: string;
+  send_welcome_email: boolean;
+  welcome_email_subject: string;
+  welcome_email_body: string;
 
   // Status
-  isActive: boolean;
-  isDefault: boolean;
+  is_active: boolean;
+  is_default: boolean;
 
   // Audit
-  createdBy?: string | null;
-  createdAt: Date;
-  updatedAt: Date;
+  created_by?: string | null;
+  created_at: Date;
+  updated_at: Date;
 }
 
 export interface CreateOnboardingTemplateDTO {
   name: string;
   description?: string;
   department_id?: string;
-  googleLicenseSku?: string;
-  googleOrgUnitPath?: string;
-  googleServices?: GoogleServices;
-  createInMicrosoft?: boolean;
-  microsoftLicenseSku?: string;
-  groupIds?: string[];
-  sharedDriveAccess?: SharedDriveAccess[];
-  calendarSubscriptions?: string[];
-  signatureTemplateId?: string;
-  defaultJobTitle?: string;
-  defaultManagerId?: string;
-  sendWelcomeEmail?: boolean;
-  welcomeEmailSubject?: string;
-  welcomeEmailBody?: string;
-  isActive?: boolean;
-  isDefault?: boolean;
+  google_license_sku?: string;
+  google_org_unit_path?: string;
+  google_services?: GoogleServices;
+  create_in_microsoft?: boolean;
+  microsoft_license_sku?: string;
+  group_ids?: string[];
+  shared_drive_access?: SharedDriveAccess[];
+  calendar_subscriptions?: string[];
+  signature_template_id?: string;
+  default_job_title?: string;
+  default_manager_id?: string;
+  send_welcome_email?: boolean;
+  welcome_email_subject?: string;
+  welcome_email_body?: string;
+  is_active?: boolean;
+  is_default?: boolean;
   /** Trigger points and actions; see lib/template-timeline.ts. */
   timeline?: unknown[];
 }
@@ -135,7 +135,7 @@ export interface UpdateOnboardingTemplateDTO extends Partial<CreateOnboardingTem
 
 export interface OffboardingTemplate {
   id: string;
-  organizationId: string;
+  organization_id: string;
   timeline: unknown[];
 
   // Template identification
@@ -143,83 +143,83 @@ export interface OffboardingTemplate {
   description?: string | null;
 
   // Drive handling
-  driveAction: DriveAction;
-  driveTransferToUserId?: string | null;
-  driveArchiveSharedDriveId?: string | null;
-  driveDeleteAfterDays: number;
+  drive_action: DriveAction;
+  drive_transfer_to_person_id?: string | null;
+  drive_archive_shared_drive_id?: string | null;
+  drive_delete_after_days: number;
 
   // Email handling
-  emailAction: EmailAction;
-  emailForwardToUserId?: string | null;
-  emailForwardDurationDays: number;
-  emailAutoReplyMessage: string;
-  emailAutoReplySubject: string;
-  /** Send the auto-reply in ADDITION to forwarding / archiving (not only when emailAction is auto_reply). */
-  emailAutoReplyEnabled: boolean;
+  email_action: EmailAction;
+  email_forward_to_person_id?: string | null;
+  email_forward_duration_days: number;
+  email_auto_reply_message: string;
+  email_auto_reply_subject: string;
+  /** Send the auto-reply in ADDITION to forwarding / archiving (not only when email_action is auto_reply). */
+  email_auto_reply_enabled: boolean;
   /** Grant the forwarding target Gmail delegate access to the mailbox (default true). */
-  emailDelegateEnabled: boolean;
+  email_delegate_enabled: boolean;
   /**
    * Release the address: rename the account to <prefix>.<user>@domain, drop the
    * alias Google keeps on the old address, and (optionally) create a group on
    * the old address that delivers to the forwarding target. Gmail forwarding
    * dies with the account; the group survives it.
    */
-  emailReleaseAddress: boolean;
-  emailReleasePrefix: string;
-  emailReleaseGroupEnabled: boolean;
+  email_release_address: boolean;
+  email_release_prefix: string;
+  email_release_group_enabled: boolean;
   /**
    * Display name of the group left on the old address: a pattern with the
    * auto-reply's placeholders ({{full_name}}, {{first_name}}, {{last_name}}),
    * default "{{full_name}} (offboarded)".
    */
-  emailReleaseGroupName: string;
+  email_release_group_name: string;
 
   // Calendar handling
-  calendarDeclineFutureMeetings: boolean;
-  calendarTransferMeetingOwnership: boolean;
-  calendarTransferToManager: boolean;
-  calendarTransferToUserId?: string | null;
+  calendar_decline_future_meetings: boolean;
+  calendar_transfer_meeting_ownership: boolean;
+  calendar_transfer_to_manager: boolean;
+  calendar_transfer_to_person_id?: string | null;
 
   // Access revocation
-  removeFromAllGroups: boolean;
-  removeFromSharedDrives: boolean;
-  revokeOauthTokens: boolean;
-  revokeAppPasswords: boolean;
-  signOutAllDevices: boolean;
-  resetPassword: boolean;
+  remove_from_all_groups: boolean;
+  remove_from_shared_drives: boolean;
+  revoke_oauth_tokens: boolean;
+  revoke_app_passwords: boolean;
+  sign_out_all_devices: boolean;
+  reset_password: boolean;
 
   // Signature
-  removeSignature: boolean;
-  setOffboardingSignature: boolean;
-  offboardingSignatureText: string;
+  remove_signature: boolean;
+  set_offboarding_signature: boolean;
+  offboarding_signature_text: string;
 
   // Mobile devices
-  wipeMobileDevices: boolean;
-  wipeRequiresConfirmation: boolean;
+  wipe_mobile_devices: boolean;
+  wipe_requires_confirmation: boolean;
 
   // Account handling
-  accountAction: AccountAction;
-  deleteAccount: boolean;
-  deleteAfterDays: number;
+  account_action: AccountAction;
+  delete_account: boolean;
+  delete_after_days: number;
 
   // License handling
-  licenseAction: LicenseAction;
+  license_action: LicenseAction;
 
   // Notifications
-  notifyManager: boolean;
-  notifyItAdmin: boolean;
-  notifyHr: boolean;
-  notificationEmailAddresses: string[];
-  notificationMessage?: string | null;
+  notify_manager: boolean;
+  notify_it_admin: boolean;
+  notify_hr: boolean;
+  notification_email_addresses: string[];
+  notification_message?: string | null;
 
   // Status
-  isActive: boolean;
-  isDefault: boolean;
+  is_active: boolean;
+  is_default: boolean;
 
   // Audit
-  createdBy?: string | null;
-  createdAt: Date;
-  updatedAt: Date;
+  created_by?: string | null;
+  created_at: Date;
+  updated_at: Date;
 }
 
 export interface CreateOffboardingTemplateDTO {
@@ -229,65 +229,65 @@ export interface CreateOffboardingTemplateDTO {
   description?: string;
 
   // Drive handling
-  driveAction?: DriveAction;
-  driveTransferToUserId?: string;
-  driveArchiveSharedDriveId?: string;
-  driveDeleteAfterDays?: number;
+  drive_action?: DriveAction;
+  drive_transfer_to_person_id?: string;
+  drive_archive_shared_drive_id?: string;
+  drive_delete_after_days?: number;
 
   // Email handling
-  emailAction?: EmailAction;
-  emailForwardToUserId?: string;
-  emailForwardDurationDays?: number;
-  emailAutoReplyMessage?: string;
-  emailAutoReplySubject?: string;
-  emailAutoReplyEnabled?: boolean;
-  emailDelegateEnabled?: boolean;
-  emailReleaseAddress?: boolean;
-  emailReleasePrefix?: string;
-  emailReleaseGroupEnabled?: boolean;
-  emailReleaseGroupName?: string;
+  email_action?: EmailAction;
+  email_forward_to_person_id?: string;
+  email_forward_duration_days?: number;
+  email_auto_reply_message?: string;
+  email_auto_reply_subject?: string;
+  email_auto_reply_enabled?: boolean;
+  email_delegate_enabled?: boolean;
+  email_release_address?: boolean;
+  email_release_prefix?: string;
+  email_release_group_enabled?: boolean;
+  email_release_group_name?: string;
 
   // Calendar handling
-  calendarDeclineFutureMeetings?: boolean;
-  calendarTransferMeetingOwnership?: boolean;
-  calendarTransferToManager?: boolean;
-  calendarTransferToUserId?: string;
+  calendar_decline_future_meetings?: boolean;
+  calendar_transfer_meeting_ownership?: boolean;
+  calendar_transfer_to_manager?: boolean;
+  calendar_transfer_to_person_id?: string;
 
   // Access revocation
-  removeFromAllGroups?: boolean;
-  removeFromSharedDrives?: boolean;
-  revokeOauthTokens?: boolean;
-  revokeAppPasswords?: boolean;
-  signOutAllDevices?: boolean;
-  resetPassword?: boolean;
+  remove_from_all_groups?: boolean;
+  remove_from_shared_drives?: boolean;
+  revoke_oauth_tokens?: boolean;
+  revoke_app_passwords?: boolean;
+  sign_out_all_devices?: boolean;
+  reset_password?: boolean;
 
   // Signature
-  removeSignature?: boolean;
-  setOffboardingSignature?: boolean;
-  offboardingSignatureText?: string;
+  remove_signature?: boolean;
+  set_offboarding_signature?: boolean;
+  offboarding_signature_text?: string;
 
   // Mobile devices
-  wipeMobileDevices?: boolean;
-  wipeRequiresConfirmation?: boolean;
+  wipe_mobile_devices?: boolean;
+  wipe_requires_confirmation?: boolean;
 
   // Account handling
-  accountAction?: AccountAction;
-  deleteAccount?: boolean;
-  deleteAfterDays?: number;
+  account_action?: AccountAction;
+  delete_account?: boolean;
+  delete_after_days?: number;
 
   // License handling
-  licenseAction?: LicenseAction;
+  license_action?: LicenseAction;
 
   // Notifications
-  notifyManager?: boolean;
-  notifyItAdmin?: boolean;
-  notifyHr?: boolean;
-  notificationEmailAddresses?: string[];
-  notificationMessage?: string;
+  notify_manager?: boolean;
+  notify_it_admin?: boolean;
+  notify_hr?: boolean;
+  notification_email_addresses?: string[];
+  notification_message?: string;
 
   // Status
-  isActive?: boolean;
-  isDefault?: boolean;
+  is_active?: boolean;
+  is_default?: boolean;
 }
 
 export interface UpdateOffboardingTemplateDTO extends Partial<CreateOffboardingTemplateDTO> {}
@@ -298,97 +298,97 @@ export interface UpdateOffboardingTemplateDTO extends Partial<CreateOffboardingT
 
 export interface ScheduledUserAction {
   id: string;
-  organizationId: string;
+  organization_id: string;
 
   // Target user
-  userId?: string | null;
-  targetEmail?: string | null;
-  targetFirstName?: string | null;
-  targetLastName?: string | null;
-  targetPersonalEmail?: string | null;
+  person_id?: string | null;
+  target_email?: string | null;
+  target_first_name?: string | null;
+  target_last_name?: string | null;
+  target_personal_email?: string | null;
 
   // Action definition
-  actionType: ActionType;
-  onboardingTemplateId?: string | null;
-  offboardingTemplateId?: string | null;
-  actionConfig: Record<string, unknown>;
-  configOverrides: Record<string, unknown>;
+  action_type: ActionType;
+  onboarding_template_id?: string | null;
+  offboarding_template_id?: string | null;
+  action_config: Record<string, unknown>;
+  config_overrides: Record<string, unknown>;
 
   // Scheduling
-  scheduledFor: Date;
-  isRecurring: boolean;
-  recurrenceInterval?: RecurrenceInterval | null;
-  recurrenceUntil?: Date | null;
-  lastRecurrenceAt?: Date | null;
+  scheduled_for: Date;
+  is_recurring: boolean;
+  recurrence_interval?: RecurrenceInterval | null;
+  recurrence_until?: Date | null;
+  last_recurrence_at?: Date | null;
 
   // Status
   status: ActionStatus;
-  startedAt?: Date | null;
-  completedAt?: Date | null;
-  totalSteps: number;
-  completedSteps: number;
-  currentStep?: string | null;
+  started_at?: Date | null;
+  completed_at?: Date | null;
+  total_steps: number;
+  completed_steps: number;
+  current_step?: string | null;
 
   // Error handling
-  errorMessage?: string | null;
-  errorDetails?: Record<string, unknown> | null;
-  retryCount: number;
-  maxRetries: number;
-  nextRetryAt?: Date | null;
+  error_message?: string | null;
+  error_details?: Record<string, unknown> | null;
+  retry_count: number;
+  max_retries: number;
+  next_retry_at?: Date | null;
 
   // Approval
-  requiresApproval: boolean;
-  approvedBy?: string | null;
-  approvedAt?: Date | null;
-  approvalNotes?: string | null;
-  rejectedBy?: string | null;
-  rejectedAt?: Date | null;
-  rejectionReason?: string | null;
+  requires_approval: boolean;
+  approved_by?: string | null;
+  approved_at?: Date | null;
+  approval_notes?: string | null;
+  rejected_by?: string | null;
+  rejected_at?: Date | null;
+  rejection_reason?: string | null;
 
   // Dependencies
-  dependsOnActionId?: string | null;
+  depends_on_action_id?: string | null;
 
   // Audit
-  createdBy?: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  cancelledBy?: string | null;
-  cancelledAt?: Date | null;
-  cancellationReason?: string | null;
+  created_by?: string | null;
+  created_at: Date;
+  updated_at: Date;
+  cancelled_by?: string | null;
+  cancelled_at?: Date | null;
+  cancellation_reason?: string | null;
 }
 
 export interface CreateScheduledActionDTO {
-  // Target - either userId (for existing user) or new user details
-  userId?: string;
-  targetEmail?: string;
-  targetFirstName?: string;
-  targetLastName?: string;
-  targetPersonalEmail?: string;
+  // Target - either person_id (for existing user) or new user details
+  person_id?: string;
+  target_email?: string;
+  target_first_name?: string;
+  target_last_name?: string;
+  target_personal_email?: string;
 
   // Action definition
-  actionType: ActionType;
-  onboardingTemplateId?: string;
-  offboardingTemplateId?: string;
-  configOverrides?: Record<string, unknown>;
+  action_type: ActionType;
+  onboarding_template_id?: string;
+  offboarding_template_id?: string;
+  config_overrides?: Record<string, unknown>;
 
   // Scheduling
-  scheduledFor: string | Date; // ISO string or Date
-  isRecurring?: boolean;
-  recurrenceInterval?: RecurrenceInterval;
-  recurrenceUntil?: string | Date;
+  scheduled_for: string | Date; // ISO string or Date
+  is_recurring?: boolean;
+  recurrence_interval?: RecurrenceInterval;
+  recurrence_until?: string | Date;
 
   // Approval
-  requiresApproval?: boolean;
+  requires_approval?: boolean;
 
   // Dependencies
-  dependsOnActionId?: string;
+  depends_on_action_id?: string;
 }
 
 export interface UpdateScheduledActionDTO {
-  scheduledFor?: string | Date;
-  configOverrides?: Record<string, unknown>;
-  requiresApproval?: boolean;
-  approvalNotes?: string;
+  scheduled_for?: string | Date;
+  config_overrides?: Record<string, unknown>;
+  requires_approval?: boolean;
+  approval_notes?: string;
 }
 
 // ==========================================
@@ -397,53 +397,53 @@ export interface UpdateScheduledActionDTO {
 
 export interface UserLifecycleLog {
   id: string;
-  organizationId: string;
+  organization_id: string;
 
   // References
-  actionId?: string | null;
-  userId?: string | null;
-  userEmail?: string | null;
+  action_id?: string | null;
+  person_id?: string | null;
+  person_email?: string | null;
 
   // Action details
-  actionType: ActionType;
-  actionStep: string;
-  stepDescription?: string | null;
-  stepOrder: number;
+  action_type: ActionType;
+  action_step: string;
+  step_description?: string | null;
+  step_order: number;
 
   // Status
   status: LogStatus;
-  durationMs?: number | null;
+  duration_ms?: number | null;
 
   // Details
   details: Record<string, unknown>;
-  apiRequest?: {
+  api_request?: {
     method?: string;
     endpoint?: string;
     body?: Record<string, unknown>;
   } | null;
-  apiResponse?: {
+  api_response?: {
     status?: number;
     body?: Record<string, unknown>;
   } | null;
 
   // Target resource
-  targetResourceType?: string | null;
-  targetResourceId?: string | null;
-  targetResourceName?: string | null;
+  target_resource_type?: string | null;
+  target_resource_id?: string | null;
+  target_resource_name?: string | null;
 
   // Error handling
-  errorMessage?: string | null;
-  errorCode?: string | null;
-  errorDetails?: Record<string, unknown> | null;
-  isRetry: boolean;
-  retryAttempt: number;
+  error_message?: string | null;
+  error_code?: string | null;
+  error_details?: Record<string, unknown> | null;
+  is_retry: boolean;
+  retry_attempt: number;
 
   // Audit
-  triggeredBy: TriggeredBy;
-  triggeredByUserId?: string | null;
-  executedAt: Date;
-  ipAddress?: string | null;
-  userAgent?: string | null;
+  triggered_by: TriggeredBy;
+  triggered_by_person_id?: string | null;
+  executed_at: Date;
+  ip_address?: string | null;
+  user_agent?: string | null;
 }
 
 export interface CreateLifecycleLogDTO {
@@ -487,38 +487,38 @@ export interface CreateLifecycleLogDTO {
 export interface OnboardingConfig {
   // User info
   email: string;
-  firstName: string;
-  lastName: string;
-  personalEmail?: string;
+  first_name: string;
+  last_name: string;
+  personal_email?: string;
   job_title_name?: string;
   /** The person the new person reports to. */
   reports_to_id?: string;
-  departmentId?: string;
+  department_id?: string;
 
   // Google Workspace settings
-  googleLicenseSku?: string;
-  googleOrgUnitPath?: string;
-  googleServices?: GoogleServices;
+  google_license_sku?: string;
+  google_org_unit_path?: string;
+  google_services?: GoogleServices;
 
   // Microsoft 365 settings
-  createInMicrosoft?: boolean;
-  microsoftLicenseSku?: string;
+  create_in_microsoft?: boolean;
+  microsoft_license_sku?: string;
 
   // Memberships
-  groupIds: string[];
-  sharedDriveAccess: SharedDriveAccess[];
-  calendarSubscriptions: string[];
+  group_ids: string[];
+  shared_drive_access: SharedDriveAccess[];
+  calendar_subscriptions: string[];
 
   // Signature
-  signatureTemplateId?: string;
+  signature_template_id?: string;
 
   // Welcome email
-  sendWelcomeEmail: boolean;
-  welcomeEmailSubject?: string;
-  welcomeEmailBody?: string;
+  send_welcome_email: boolean;
+  welcome_email_subject?: string;
+  welcome_email_body?: string;
 
   // Generated
-  tempPassword?: string;
+  temp_password?: string;
 }
 
 // ==========================================
@@ -527,86 +527,86 @@ export interface OnboardingConfig {
 
 export interface OffboardingConfig {
   // User info
-  userId: string;
-  userEmail: string;
+  person_id: string;
+  person_email: string;
   /**
    * Which platforms the Helios row is linked to, resolved by the entrypoints
    * from person_directory (google_workspace_id / microsoft_365_id). Lets the
    * orchestrator SKIP Google steps for a Microsoft-only user instead of failing
    * them. Absent = unknown = run every step (fail open).
    */
-  platformHint?: { google: boolean; microsoft: boolean };
+  platform_hint?: { google: boolean; microsoft: boolean };
   /** The person the departing person reports to. */
   reports_to_id?: string;
-  managerEmail?: string;
-  lastDay?: Date;
+  manager_email?: string;
+  last_day?: Date;
 
   // Drive handling
-  driveAction: DriveAction;
-  driveTransferToUserId?: string;
-  driveArchiveSharedDriveId?: string;
+  drive_action: DriveAction;
+  drive_transfer_to_person_id?: string;
+  drive_archive_shared_drive_id?: string;
 
   // Email handling
-  emailAction: EmailAction;
-  emailForwardToUserId?: string;
-  emailForwardDurationDays: number;
-  emailAutoReplyMessage?: string;
-  emailAutoReplySubject?: string;
-  emailAutoReplyEnabled?: boolean;
-  emailDelegateEnabled?: boolean;
-  emailReleaseAddress?: boolean;
-  emailReleasePrefix?: string;
-  emailReleaseGroupEnabled?: boolean;
-  emailReleaseGroupName?: string;
+  email_action: EmailAction;
+  email_forward_to_person_id?: string;
+  email_forward_duration_days: number;
+  email_auto_reply_message?: string;
+  email_auto_reply_subject?: string;
+  email_auto_reply_enabled?: boolean;
+  email_delegate_enabled?: boolean;
+  email_release_address?: boolean;
+  email_release_prefix?: string;
+  email_release_group_enabled?: boolean;
+  email_release_group_name?: string;
   /**
    * Explicit forwarding target email. Overrides the manager / forward-user
    * resolution when set — lets the caller (e.g. the `gw offboard --forward=`
    * console flag) forward mail to an arbitrary address that is independent of
    * the drive-transfer manager target.
    */
-  emailForwardAddress?: string;
+  email_forward_address?: string;
   /**
    * Explicit Gmail delegate target email. Overrides the forward-target-derived
    * delegate when set (the `gw offboard --delegate=` console flag). Lets the
    * delegate differ from both the forwarding address and the manager.
    */
-  delegateEmail?: string;
+  delegate_email?: string;
 
   // Calendar handling
-  calendarDeclineFutureMeetings: boolean;
-  calendarTransferMeetingOwnership: boolean;
-  calendarTransferToUserId?: string;
+  calendar_decline_future_meetings: boolean;
+  calendar_transfer_meeting_ownership: boolean;
+  calendar_transfer_to_person_id?: string;
   /**
    * Cancel/decline the departing user's FUTURE calendar events (organizer events
    * are deleted; attendee events are declined). Also honored via the pre-existing
-   * `calendarDeclineFutureMeetings` flag — either one activates the calendar sweep.
+   * `calendar_decline_future_meetings` flag — either one activates the calendar sweep.
    */
-  cancelFutureEvents?: boolean;
+  cancel_future_events?: boolean;
 
   // Access revocation
-  removeFromAllGroups: boolean;
-  removeFromSharedDrives: boolean;
-  revokeOauthTokens: boolean;
-  revokeAppPasswords: boolean;
-  signOutAllDevices: boolean;
-  resetPassword: boolean;
+  remove_from_all_groups: boolean;
+  remove_from_shared_drives: boolean;
+  revoke_oauth_tokens: boolean;
+  revoke_app_passwords: boolean;
+  sign_out_all_devices: boolean;
+  reset_password: boolean;
   /**
    * Add the departing user to this group (e.g. an "offboarded users" group) — runs
-   * IN ADDITION to `removeFromAllGroups`. Accepts a group email or group id.
+   * IN ADDITION to `remove_from_all_groups`. Accepts a group email or group id.
    */
-  offboardedGroupEmail?: string;
+  offboarded_group_email?: string;
 
   // Signature
-  removeSignature: boolean;
-  setOffboardingSignature: boolean;
-  offboardingSignatureText?: string;
+  remove_signature: boolean;
+  set_offboarding_signature: boolean;
+  offboarding_signature_text?: string;
 
   // Mobile devices
-  wipeMobileDevices: boolean;
+  wipe_mobile_devices: boolean;
 
   // Org unit
   /** Move the departing user into this org unit (e.g. "/Offboarded"). */
-  orgUnitPath?: string;
+  org_unit_path?: string;
 
   // Data preservation
   /**
@@ -615,38 +615,38 @@ export interface OffboardingConfig {
    * above only — gated at runtime; on lower editions it is skipped with a reason
    * rather than failing the offboard.
    */
-  preserveWithVault?: boolean;
+  preserve_with_vault?: boolean;
   /** Optional Vault matter name for the preservation hold. */
-  vaultMatterName?: string;
+  vault_matter_name?: string;
 
   // Account handling
-  accountAction: AccountAction;
-  deleteAccount: boolean;
+  account_action: AccountAction;
+  delete_account: boolean;
   /**
    * Days after which a delete-flagged account is deleted (deferred deletion).
    * Optional so the org OFFBOARDING POLICY default can fill it when a per-offboard
    * config leaves it unset (two-tier resolution); the deferred-deletion step
    * falls back to 90 at the point of use.
    */
-  deleteAfterDays?: number;
+  delete_after_days?: number;
   /**
    * When true, the departing user is HARD-DELETED inline during offboarding
-   * (opt-in, on top of `deleteAccount`, and guarded by the admin self-lockout
+   * (opt-in, on top of `delete_account`, and guarded by the admin self-lockout
    * check). When false, deletion is DEFERRED: the intent and its scheduled date
-   * (now + `deleteAfterDays`) are recorded in the audit log, and suspension
+   * (now + `delete_after_days`) are recorded in the audit log, and suspension
    * remains the safe default.
    */
-  deleteImmediately?: boolean;
+  delete_immediately?: boolean;
 
   // License
-  licenseAction: LicenseAction;
+  license_action: LicenseAction;
 
   // Notifications
-  notifyManager: boolean;
-  notifyItAdmin: boolean;
-  notifyHr: boolean;
-  notificationEmailAddresses: string[];
-  notificationMessage?: string;
+  notify_manager: boolean;
+  notify_it_admin: boolean;
+  notify_hr: boolean;
+  notification_email_addresses: string[];
+  notification_message?: string;
 }
 
 // ==========================================
@@ -657,7 +657,7 @@ export interface OffboardingConfig {
  * Org-level offboarding policy: the DEFAULT knobs applied to every offboard,
  * overridable per-offboard (two-tier resolution — a per-offboard config value
  * always wins over the policy default). Persisted per organization in
- * `organization_settings.settings.offboardingPolicy`; organizations without a
+ * `organization_settings` (key `offboarding.policy`); organizations without a
  * stored policy fall back to DEFAULT_OFFBOARDING_POLICY.
  *
  * A dedicated Settings UI for editing this policy is an intentional follow-up;
@@ -666,20 +666,20 @@ export interface OffboardingConfig {
  */
 export interface OffboardingPolicy {
   /** Default org unit offboarded users are moved into (e.g. "/Offboarded"). */
-  targetOrgUnitPath?: string;
+  target_org_unit_path?: string;
   /** Default group offboarded users are added to (group email or id). */
-  offboardedGroupEmail?: string;
+  offboarded_group_email?: string;
   /** Default Gmail auto-reply (vacation responder) body for offboarded users. */
-  autoReplyTemplate?: string;
+  auto_reply_template?: string;
   /** Default Gmail auto-reply subject. */
-  autoReplySubject?: string;
+  auto_reply_subject?: string;
   /** Default number of days after which a delete-flagged account is deleted. */
-  deleteAfterDays: number;
+  delete_after_days: number;
   /**
    * Default handling for the departing user's FUTURE calendar events:
    * true = cancel/decline them, false = keep them (safer default).
    */
-  cancelFutureEvents: boolean;
+  cancel_future_events: boolean;
 }
 
 /**
@@ -688,22 +688,22 @@ export interface OffboardingPolicy {
  * events, and a 90-day deferred-deletion window.
  */
 export const DEFAULT_OFFBOARDING_POLICY: OffboardingPolicy = {
-  targetOrgUnitPath: undefined,
-  offboardedGroupEmail: undefined,
-  autoReplyTemplate: undefined,
-  autoReplySubject: undefined,
-  deleteAfterDays: 90,
-  cancelFutureEvents: false,
+  target_org_unit_path: undefined,
+  offboarded_group_email: undefined,
+  auto_reply_template: undefined,
+  auto_reply_subject: undefined,
+  delete_after_days: 90,
+  cancel_future_events: false,
 };
 
 /**
  * Loose offboarding input accepted by the console / API raw-config path (as
- * opposed to the template path): only `userEmail` is required. `userId` is
+ * opposed to the template path): only `person_email` is required. `person_id` is
  * resolved from the email when omitted, and every other field is defaulted (and
  * policy-filled) before the audited + guarded orchestrator runs.
  */
 export interface OffboardingConfigInput extends Partial<Omit<OffboardingConfig, 'userEmail'>> {
-  userEmail: string;
+  person_email: string;
 }
 
 // ==========================================
@@ -712,36 +712,36 @@ export interface OffboardingConfigInput extends Partial<Omit<OffboardingConfig, 
 
 export interface LifecycleActivityFeedItem {
   id: string;
-  organizationId: string;
-  actionId?: string;
-  userId?: string;
-  userEmail?: string;
-  userDisplayName: string;
-  actionType: ActionType;
-  actionStep: string;
-  stepDescription?: string;
+  organization_id: string;
+  action_id?: string;
+  person_id?: string;
+  person_email?: string;
+  person_display_name: string;
+  action_type: ActionType;
+  action_step: string;
+  step_description?: string;
   status: LogStatus;
-  executedAt: Date;
-  triggeredBy: TriggeredBy;
-  triggeredByName?: string;
+  executed_at: Date;
+  triggered_by: TriggeredBy;
+  triggered_by_name?: string;
 }
 
 export interface ActionSummary {
-  actionId: string;
-  organizationId: string;
-  userId?: string;
-  targetEmail?: string;
-  actionType: ActionType;
-  actionStatus: ActionStatus;
-  scheduledFor: Date;
-  startedAt?: Date;
-  completedAt?: Date;
-  totalSteps: number;
-  successfulSteps: number;
-  failedSteps: number;
-  skippedSteps: number;
-  totalDurationMs?: number;
-  lastError?: string;
+  action_id: string;
+  organization_id: string;
+  person_id?: string;
+  target_email?: string;
+  action_type: ActionType;
+  action_status: ActionStatus;
+  scheduled_for: Date;
+  started_at?: Date;
+  completed_at?: Date;
+  total_steps: number;
+  successful_steps: number;
+  failed_steps: number;
+  skipped_steps: number;
+  total_duration_ms?: number;
+  last_error?: string;
 }
 
 // ==========================================

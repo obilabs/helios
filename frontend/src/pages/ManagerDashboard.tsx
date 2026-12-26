@@ -55,23 +55,23 @@ interface UpcomingStart {
 }
 
 interface ManagerMetrics {
-  teamOnboardingsCount: number;
-  myPendingTasksCount: number;
-  myInProgressTasksCount: number;
-  overdueTasksCount: number;
-  upcomingStartsCount: number;
+  team_onboardings_count: number;
+  my_pending_tasks_count: number;
+  my_in_progress_tasks_count: number;
+  overdue_tasks_count: number;
+  upcoming_starts_count: number;
 }
 
 interface ManagerDashboardData {
-  teamOnboardings: {
+  team_onboardings: {
     items: TeamOnboarding[];
     total: number;
   };
-  myTasks: {
+  my_tasks: {
     items: MyTask[];
     total: number;
   };
-  upcomingStarts: UpcomingStart[];
+  upcoming_starts: UpcomingStart[];
   metrics: ManagerMetrics;
 }
 
@@ -163,7 +163,7 @@ export default function ManagerDashboard({ onNavigate }: ManagerDashboardProps) 
     return null;
   }
 
-  const { teamOnboardings, myTasks, upcomingStarts, metrics } = data;
+  const { team_onboardings: teamOnboardings, my_tasks: myTasks, upcoming_starts: upcomingStarts, metrics } = data;
 
   return (
     <div className="manager-dashboard">
@@ -190,7 +190,7 @@ export default function ManagerDashboard({ onNavigate }: ManagerDashboardProps) 
             <Users size={20} />
           </div>
           <div className="metric-content">
-            <span className="metric-value">{metrics.teamOnboardingsCount}</span>
+            <span className="metric-value">{metrics.team_onboardings_count}</span>
             <span className="metric-label">Team Onboardings</span>
           </div>
         </div>
@@ -200,7 +200,7 @@ export default function ManagerDashboard({ onNavigate }: ManagerDashboardProps) 
             <CheckSquare size={20} />
           </div>
           <div className="metric-content">
-            <span className="metric-value">{metrics.myPendingTasksCount + metrics.myInProgressTasksCount}</span>
+            <span className="metric-value">{metrics.my_pending_tasks_count + metrics.my_in_progress_tasks_count}</span>
             <span className="metric-label">My Pending Tasks</span>
           </div>
         </div>
@@ -210,17 +210,17 @@ export default function ManagerDashboard({ onNavigate }: ManagerDashboardProps) 
             <Calendar size={20} />
           </div>
           <div className="metric-content">
-            <span className="metric-value">{metrics.upcomingStartsCount}</span>
+            <span className="metric-value">{metrics.upcoming_starts_count}</span>
             <span className="metric-label">Upcoming Starts</span>
           </div>
         </div>
 
-        <div className={`metric-card ${metrics.overdueTasksCount > 0 ? 'warning' : ''}`}>
+        <div className={`metric-card ${metrics.overdue_tasks_count > 0 ? 'warning' : ''}`}>
           <div className="metric-icon overdue">
             <Clock size={20} />
           </div>
           <div className="metric-content">
-            <span className="metric-value">{metrics.overdueTasksCount}</span>
+            <span className="metric-value">{metrics.overdue_tasks_count}</span>
             <span className="metric-label">Overdue Tasks</span>
           </div>
         </div>

@@ -567,7 +567,7 @@ const NewRequestModal = ({
         const [departmentNames, mgrRes, tplRes] = await Promise.all([
           listNames('departments'),
           loadPersonItems(PEOPLE_PICKER_QUERY).catch(() => null),
-          listTemplates<{ id: string; name: string }>('onboarding', { isActive: true }).catch(() => null),
+          listTemplates<{ id: string; name: string }>('onboarding', { is_active: true }).catch(() => null),
         ]);
 
         setDepartments(departmentNames);

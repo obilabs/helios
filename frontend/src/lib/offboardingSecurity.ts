@@ -4,19 +4,19 @@
  * boxes the editor offers, so a template with five ticked said "3 security actions".
  */
 export interface SecurityActionFlags {
-  removeFromAllGroups?: boolean;
-  revokeOauthTokens?: boolean;
-  revokeAppPasswords?: boolean;
-  signOutAllDevices?: boolean;
-  resetPassword?: boolean;
+  remove_from_all_groups?: boolean;
+  revoke_oauth_tokens?: boolean;
+  revoke_app_passwords?: boolean;
+  sign_out_all_devices?: boolean;
+  reset_password?: boolean;
 }
 
 const FLAGS: Array<keyof SecurityActionFlags> = [
-  'removeFromAllGroups',
-  'revokeOauthTokens',
-  'revokeAppPasswords',
-  'signOutAllDevices',
-  'resetPassword',
+  'remove_from_all_groups',
+  'revoke_oauth_tokens',
+  'revoke_app_passwords',
+  'sign_out_all_devices',
+  'reset_password',
 ];
 
 export function countSecurityActions(template: SecurityActionFlags): number {

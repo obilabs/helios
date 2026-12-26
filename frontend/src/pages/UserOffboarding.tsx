@@ -30,7 +30,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { apiAll, messageOf } from '../config/api';
-import { listTemplates, runOffboarding } from '../lib/lifecycleApi';
+import { listTemplates, runOffboarding, type OffboardBody } from '../lib/lifecycleApi';
 import { reassignReports } from '../lib/userActions';
 import { loadPeople } from '../lib/people';
 import './UserOffboarding.css';
@@ -80,45 +80,45 @@ interface OffboardingTemplate {
   id: string;
   name: string;
   description?: string;
-  driveAction: string;
-  emailAction: string;
-  accountAction: string;
-  removeFromAllGroups: boolean;
-  revokeOauthTokens: boolean;
-  revokeAppPasswords?: boolean;
-  signOutAllDevices: boolean;
-  resetPassword?: boolean;
-  emailAutoReplyEnabled?: boolean;
-  emailDelegateEnabled?: boolean;
-  emailReleaseAddress?: boolean;
-  emailReleaseGroupEnabled?: boolean;
-  calendarDeclineFutureMeetings?: boolean;
-  calendarTransferMeetingOwnership?: boolean;
-  removeSignature?: boolean;
-  isDefault: boolean;
+  drive_action: string;
+  email_action: string;
+  account_action: string;
+  remove_from_all_groups: boolean;
+  revoke_oauth_tokens: boolean;
+  revoke_app_passwords?: boolean;
+  sign_out_all_devices: boolean;
+  reset_password?: boolean;
+  email_auto_reply_enabled?: boolean;
+  email_delegate_enabled?: boolean;
+  email_release_address?: boolean;
+  email_release_group_enabled?: boolean;
+  calendar_decline_future_meetings?: boolean;
+  calendar_transfer_meeting_ownership?: boolean;
+  remove_signature?: boolean;
+  is_default: boolean;
 }
 
 /** Every step the template will run, in words, for the confirm page. */
 function templateSteps(t: OffboardingTemplate): Array<[string, string]> {
   const yes = (v?: boolean) => (v ? 'Yes' : 'No');
   const security = [
-    t.removeFromAllGroups && 'remove from all groups',
-    t.revokeOauthTokens && 'revoke app access',
-    t.revokeAppPasswords && 'revoke app passwords',
-    t.signOutAllDevices && 'sign out of all devices',
-    t.resetPassword && 'reset the password',
+    t.remove_from_all_groups && 'remove from all groups',
+    t.revoke_oauth_tokens && 'revoke app access',
+    t.revoke_app_passwords && 'revoke app passwords',
+    t.sign_out_all_devices && 'sign out of all devices',
+    t.reset_password && 'reset the password',
   ].filter(Boolean) as string[];
   const calendar = [
-    t.calendarDeclineFutureMeetings && 'decline future meetings',
-    t.calendarTransferMeetingOwnership && 'transfer meetings they organise',
+    t.calendar_decline_future_meetings && 'decline future meetings',
+    t.calendar_transfer_meeting_ownership && 'transfer meetings they organise',
   ].filter(Boolean) as string[];
   return [
-    ['Auto-reply', yes(t.emailAutoReplyEnabled)],
-    ['Mailbox delegation', yes(t.emailDelegateEnabled)],
-    ['Release the address', t.emailReleaseAddress ? (t.emailReleaseGroupEnabled ? 'Yes, with a group on the old address' : 'Yes') : 'No'],
+    ['Auto-reply', yes(t.email_auto_reply_enabled)],
+    ['Mailbox delegation', yes(t.email_delegate_enabled)],
+    ['Release the address', t.email_release_address ? (t.email_release_group_enabled ? 'Yes, with a group on the old address' : 'Yes') : 'No'],
     ['Calendar', calendar.length ? calendar.join(', ') : 'No change'],
     ['Security', security.length ? security.join(', ') : 'None'],
-    ['Signature', t.removeSignature ? 'Removed' : 'Kept'],
+    ['Signature', t.remove_signature ? 'Removed' : 'Kept'],
   ];
 }
 
@@ -273,7 +273,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
   // Pre-select default template
   useEffect(() => {
     if (templates.length > 0 && !customization.templateId) {
-      const defaultTemplate = templates.find((t) => t.isDefault);
+      const defaultTemplate = templates.find((t) => t.is_default);
       if (defaultTemplate) {
         setCustomization((prev) => ({ ...prev, templateId: defaultTemplate.id }));
         setSelectedTemplate(defaultTemplate);
@@ -431,14 +431,14 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
       }
 
       // Step 3: Call the lifecycle offboard endpoint
-      const payload = {
-        userId: selectedUserId,
-        templateId: customization.templateId,
-        scheduledFor: scheduledFor || undefined,
-        lastDay: customization.lastDay,
-        configOverrides: {
-          notifyManager: customization.notifyManager,
-          notificationMessage: customization.customMessage || undefined,
+      const payload: OffboardBody = {
+        person_id: selectedUserId,
+        template_id: customization.templateId,
+        scheduled_for: scheduledFor || undefined,
+        last_day: customization.lastDay,
+        config_overrides: {
+          notify_manager: customization.notifyManager,
+          notification_message: customization.customMessage || undefined,
         },
       };
 
@@ -892,12 +892,12 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                     <div className="template-info">
                       <div className="template-header">
                         <h3>{template.name}</h3>
-                        {template.isDefault && <span className="default-badge">Default</span>}
+                        {template.is_default && <span className="default-badge">Default</span>}
                       </div>
                       {template.description && <p>{template.description}</p>}
                       <div className="template-meta">
-                        <span><HardDrive size={12} /> {driveActionLabels[template.driveAction] || template.driveAction}</span>
-                        <span><Mail size={12} /> {emailActionLabels[template.emailAction] || template.emailAction}</span>
+                        <span><HardDrive size={12} /> {driveActionLabels[template.drive_action] || template.drive_action}</span>
+                        <span><Mail size={12} /> {emailActionLabels[template.email_action] || template.email_action}</span>
                         <span><Shield size={12} /> {securityActionsLabel(template)}</span>
                       </div>
                     </div>
@@ -1057,15 +1057,15 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                   </div>
                   <div className="summary-row">
                     <span className="label">Drive Files</span>
-                    <span className="value">{driveActionLabels[selectedTemplate?.driveAction || ''] || selectedTemplate?.driveAction}</span>
+                    <span className="value">{driveActionLabels[selectedTemplate?.drive_action || ''] || selectedTemplate?.drive_action}</span>
                   </div>
                   <div className="summary-row">
                     <span className="label">Email</span>
-                    <span className="value">{emailActionLabels[selectedTemplate?.emailAction || ''] || selectedTemplate?.emailAction}</span>
+                    <span className="value">{emailActionLabels[selectedTemplate?.email_action || ''] || selectedTemplate?.email_action}</span>
                   </div>
                   <div className="summary-row">
                     <span className="label">Account</span>
-                    <span className="value">{accountActionLabels[selectedTemplate?.accountAction || ''] || selectedTemplate?.accountAction}</span>
+                    <span className="value">{accountActionLabels[selectedTemplate?.account_action || ''] || selectedTemplate?.account_action}</span>
                   </div>
                   {selectedTemplate && templateSteps(selectedTemplate).map(([label, value]) => (
                     <div className="summary-row" key={label}>

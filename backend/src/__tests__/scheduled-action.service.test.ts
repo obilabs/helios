@@ -98,7 +98,7 @@ describe('ScheduledActionService', () => {
             target_first_name: 'New',
             target_last_name: 'User',
             action_type: 'onboard',
-            action_config: { sendWelcomeEmail: true },
+            action_config: { send_welcome_email: true },
             config_overrides: {},
             scheduled_for: new Date(),
             is_recurring: false,
@@ -123,7 +123,7 @@ describe('ScheduledActionService', () => {
         expect(mockQuery).toHaveBeenCalledTimes(2);
         expect(result.actions).toHaveLength(1);
         expect(result.total).toBe(1);
-        expect(result.actions[0].actionType).toBe('onboard');
+        expect(result.actions[0].action_type).toBe('onboard');
       });
 
       it('should filter by status when provided', async () => {
@@ -191,7 +191,7 @@ describe('ScheduledActionService', () => {
 
         expect(action).not.toBeNull();
         expect(action?.id).toBe('action-1');
-        expect(action?.actionType).toBe('onboard');
+        expect(action?.action_type).toBe('onboard');
       });
 
       it('should return null if action not found', async () => {
@@ -257,11 +257,11 @@ describe('ScheduledActionService', () => {
     describe('scheduleAction', () => {
       it('should schedule a new onboarding action', async () => {
         const dto: CreateScheduledActionDTO = {
-          targetEmail: 'newuser@obilabs.dev',
-          targetFirstName: 'New',
-          targetLastName: 'User',
-          actionType: 'onboard',
-          scheduledFor: new Date('2025-01-15'),
+          target_email: 'newuser@obilabs.dev',
+          target_first_name: 'New',
+          target_last_name: 'User',
+          action_type: 'onboard',
+          scheduled_for: new Date('2025-01-15'),
         };
 
         const createdAction = {
@@ -290,15 +290,15 @@ describe('ScheduledActionService', () => {
         const action = await scheduledActionService.scheduleAction(testOrgId, dto, testUserId);
 
         expect(mockQuery).toHaveBeenCalledTimes(1);
-        expect(action.targetEmail).toBe('newuser@obilabs.dev');
-        expect(action.actionType).toBe('onboard');
+        expect(action.target_email).toBe('newuser@obilabs.dev');
+        expect(action.action_type).toBe('onboard');
       });
 
       it("stores the template's department under the name the executor reads", async () => {
         mockGetOnboardingTemplate.mockResolvedValueOnce({
           id: 'template-1',
           department_id: 'dept-engineering',
-          groupIds: ['group-1'],
+          group_ids: ['group-1'],
         });
         mockQuery.mockResolvedValueOnce({
           rows: [{
@@ -309,26 +309,26 @@ describe('ScheduledActionService', () => {
         });
 
         await scheduledActionService.scheduleAction(testOrgId, {
-          targetEmail: 'n@obilabs.dev',
-          targetFirstName: 'New',
-          targetLastName: 'Starter',
-          actionType: 'onboard',
-          onboardingTemplateId: 'template-1',
-          scheduledFor: new Date('2025-01-15'),
+          target_email: 'n@obilabs.dev',
+          target_first_name: 'New',
+          target_last_name: 'Starter',
+          action_type: 'onboard',
+          onboarding_template_id: 'template-1',
+          scheduled_for: new Date('2025-01-15'),
         } as CreateScheduledActionDTO, testUserId);
 
         const values = mockQuery.mock.calls[0][1] as unknown[];
         const stored = values
           .filter((v): v is string => typeof v === 'string' && v.startsWith('{'))
           .map((v) => JSON.parse(v))
-          .find((c) => Array.isArray(c.groupIds));
+          .find((c) => Array.isArray(c.group_ids));
         expect(stored).toBeDefined();
-        expect(stored.departmentId).toBe('dept-engineering'); // vocabulary-allow: the stored config's key
-        expect(stored).not.toHaveProperty('department_id');
+        expect(stored.department_id).toBe('dept-engineering');
+        expect(stored).not.toHaveProperty('departmentId'); // vocabulary-allow: the old name, absent
       });
 
       it('a department chosen when scheduling wins over the template', async () => {
-        mockGetOnboardingTemplate.mockResolvedValueOnce({ id: 'template-1', department_id: 'dept-engineering', groupIds: [] });
+        mockGetOnboardingTemplate.mockResolvedValueOnce({ id: 'template-1', department_id: 'dept-engineering', group_ids: [] });
         mockQuery.mockResolvedValueOnce({
           rows: [{
             id: 'a2', organization_id: testOrgId, target_email: 'n@obilabs.dev', action_type: 'onboard',
@@ -338,39 +338,39 @@ describe('ScheduledActionService', () => {
         });
 
         await scheduledActionService.scheduleAction(testOrgId, {
-          targetEmail: 'n@obilabs.dev',
-          targetFirstName: 'New',
-          targetLastName: 'Starter',
-          actionType: 'onboard',
-          onboardingTemplateId: 'template-1',
-          scheduledFor: new Date('2025-01-15'),
-          configOverrides: { departmentId: 'dept-sales' }, // vocabulary-allow: the stored config's key
+          target_email: 'n@obilabs.dev',
+          target_first_name: 'New',
+          target_last_name: 'Starter',
+          action_type: 'onboard',
+          onboarding_template_id: 'template-1',
+          scheduled_for: new Date('2025-01-15'),
+          config_overrides: { department_id: 'dept-sales' },
         } as CreateScheduledActionDTO, testUserId);
 
         const values = mockQuery.mock.calls[0][1] as unknown[];
         const stored = values
           .filter((v): v is string => typeof v === 'string' && v.startsWith('{'))
           .map((v) => JSON.parse(v))
-          .find((c) => Array.isArray(c.groupIds));
-        expect(stored.departmentId).toBe('dept-sales'); // vocabulary-allow: the stored config's key
+          .find((c) => Array.isArray(c.group_ids));
+        expect(stored.department_id).toBe('dept-sales');
       });
 
       it('should schedule action with template config', async () => {
         const mockTemplate = {
           id: 'template-1',
-          groupIds: ['group-1', 'group-2'],
-          sendWelcomeEmail: true,
+          group_ids: ['group-1', 'group-2'],
+          send_welcome_email: true,
         };
 
         mockGetOnboardingTemplate.mockResolvedValueOnce(mockTemplate);
 
         const dto: CreateScheduledActionDTO = {
-          targetEmail: 'newuser@obilabs.dev',
-          targetFirstName: 'New',
-          targetLastName: 'User',
-          actionType: 'onboard',
-          onboardingTemplateId: 'template-1',
-          scheduledFor: new Date('2025-01-15'),
+          target_email: 'newuser@obilabs.dev',
+          target_first_name: 'New',
+          target_last_name: 'User',
+          action_type: 'onboard',
+          onboarding_template_id: 'template-1',
+          scheduled_for: new Date('2025-01-15'),
         };
 
         const createdAction = {
@@ -401,12 +401,12 @@ describe('ScheduledActionService', () => {
 
       it('should schedule recurring action', async () => {
         const dto: CreateScheduledActionDTO = {
-          userId: testUserId,
-          actionType: 'suspend',
-          scheduledFor: new Date('2025-01-01'),
-          isRecurring: true,
-          recurrenceInterval: 'weekly',
-          recurrenceUntil: new Date('2025-12-31'),
+          person_id: testUserId,
+          action_type: 'suspend',
+          scheduled_for: new Date('2025-01-01'),
+          is_recurring: true,
+          recurrence_interval: 'weekly',
+          recurrence_until: new Date('2025-12-31'),
         };
 
         const createdAction = {
@@ -438,8 +438,8 @@ describe('ScheduledActionService', () => {
 
         const action = await scheduledActionService.scheduleAction(testOrgId, dto);
 
-        expect(action.isRecurring).toBe(true);
-        expect(action.recurrenceInterval).toBe('weekly');
+        expect(action.is_recurring).toBe(true);
+        expect(action.recurrence_interval).toBe('weekly');
 
         // ...and stores the name and address, so the list never shows a blank row.
         const insertParams = mockQuery.mock.calls[mockQuery.mock.calls.length - 1][1] as any[];
@@ -488,7 +488,7 @@ describe('ScheduledActionService', () => {
         );
 
         expect(action?.status).toBe('cancelled');
-        expect(action?.cancelledBy).toBe('admin-user');
+        expect(action?.cancelled_by).toBe('admin-user');
       });
 
       it('should throw error if action is not pending', async () => {
@@ -559,8 +559,8 @@ describe('ScheduledActionService', () => {
           testOrgId
         );
 
-        expect(action?.approvedBy).toBe('manager-user');
-        expect(action?.approvedAt).toBeDefined();
+        expect(action?.approved_by).toBe('manager-user');
+        expect(action?.approved_at).toBeDefined();
       });
 
       it('should throw error if action does not require approval', async () => {
@@ -658,8 +658,8 @@ describe('ScheduledActionService', () => {
         );
 
         expect(action?.status).toBe('cancelled');
-        expect(action?.rejectedBy).toBe('manager-user');
-        expect(action?.rejectionReason).toBe('User decided to stay');
+        expect(action?.rejected_by).toBe('manager-user');
+        expect(action?.rejection_reason).toBe('User decided to stay');
       });
     });
 
@@ -692,7 +692,7 @@ describe('ScheduledActionService', () => {
         const actions = await scheduledActionService.getActionsPendingApproval(testOrgId);
 
         expect(actions).toHaveLength(1);
-        expect(actions[0].requiresApproval).toBe(true);
+        expect(actions[0].requires_approval).toBe(true);
       });
     });
   });
@@ -707,7 +707,7 @@ describe('ScheduledActionService', () => {
           target_first_name: 'New',
           target_last_name: 'User',
           action_type: 'onboard',
-          action_config: { sendWelcomeEmail: true },
+          action_config: { send_welcome_email: true },
           config_overrides: {},
           scheduled_for: new Date(Date.now() - 60000),
           is_recurring: false,
@@ -1114,7 +1114,7 @@ describe('ScheduledActionService', () => {
         id: 'action-1',
         organization_id: testOrgId,
         action_type: 'onboard',
-        action_config: { sendWelcomeEmail: true },
+        action_config: { send_welcome_email: true },
         config_overrides: {},
         scheduled_for: new Date('2025-01-15'),
         is_recurring: false,
@@ -1138,10 +1138,10 @@ describe('ScheduledActionService', () => {
       mockQuery.mockResolvedValueOnce({ rows: [updatedAction] });
 
       const action = await scheduledActionService.updateAction('action-1', {
-        scheduledFor: new Date('2025-01-20'),
+        scheduled_for: new Date('2025-01-20'),
       }, testOrgId);
 
-      expect(action?.scheduledFor.toISOString()).toBe(new Date('2025-01-20').toISOString());
+      expect(action?.scheduled_for.toISOString()).toBe(new Date('2025-01-20').toISOString());
     });
 
     it('should throw error when updating non-pending action', async () => {
@@ -1167,7 +1167,7 @@ describe('ScheduledActionService', () => {
 
       await expect(
         scheduledActionService.updateAction('action-1', {
-          scheduledFor: new Date('2025-01-20'),
+          scheduled_for: new Date('2025-01-20'),
         }, testOrgId)
       ).rejects.toThrow('Can only update pending actions');
     });

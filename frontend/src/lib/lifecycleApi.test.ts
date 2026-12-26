@@ -57,10 +57,10 @@ const R = '/api/v1/lifecycle/requests';
 describe('lifecycle templates', () => {
   it('lists every template, following the cursor', async () => {
     const calls = stub({
-      [`GET ${T}?limit=500&isActive=true`]: { body: { data: [{ id: 't1' }], next_cursor: 'c2' } },
-      [`GET ${T}?limit=500&isActive=true&cursor=c2`]: { body: { data: [{ id: 't2' }], next_cursor: null } },
+      [`GET ${T}?limit=500&is_active=true`]: { body: { data: [{ id: 't1' }], next_cursor: 'c2' } },
+      [`GET ${T}?limit=500&is_active=true&cursor=c2`]: { body: { data: [{ id: 't2' }], next_cursor: null } },
     });
-    expect(await listTemplates('onboarding', { isActive: true })).toEqual([{ id: 't1' }, { id: 't2' }]);
+    expect(await listTemplates('onboarding', { is_active: true })).toEqual([{ id: 't1' }, { id: 't2' }]);
     expect(calls).toHaveLength(2);
   });
 
@@ -68,12 +68,12 @@ describe('lifecycle templates', () => {
     const calls = stub({
       [`GET ${T}/t1`]: { body: { data: { id: 't1', name: 'A' } } },
       [`POST /api/v1/lifecycle/offboarding-templates`]: { status: 201, body: { data: { id: 't9' } } },
-      [`PUT ${T}/t1`]: { body: { data: { id: 't1', isActive: false } } },
+      [`PUT ${T}/t1`]: { body: { data: { id: 't1', is_active: false } } },
       [`DELETE ${T}/t1`]: { status: 204 },
     });
     expect(await getTemplate('onboarding', 't1')).toEqual({ id: 't1', name: 'A' });
     expect(await saveTemplate('offboarding', { name: 'B' })).toEqual({ id: 't9' });
-    expect(await saveTemplate('onboarding', { isActive: false }, 't1')).toEqual({ id: 't1', isActive: false });
+    expect(await saveTemplate('onboarding', { is_active: false }, 't1')).toEqual({ id: 't1', is_active: false });
     await expect(deleteTemplate('onboarding', 't1')).resolves.toBeUndefined();
     expect(calls.map((c) => c.call)).toEqual([
       `GET ${T}/t1`, 'POST /api/v1/lifecycle/offboarding-templates', `PUT ${T}/t1`, `DELETE ${T}/t1`,
@@ -126,19 +126,19 @@ const LC = '/api/v1/lifecycle';
 
 describe('lifecycle runs', () => {
   it('a clean run and a partly failed run (207) both answer their data', async () => {
-    const run = { succeeded: false, stepsCompleted: ['suspend_account'], stepsFailed: ['transfer_drive'], stepsSkipped: [], errors: ['Drive transfer failed'] };
+    const run = { succeeded: false, steps_completed: ['suspend_account'], steps_failed: ['transfer_drive'], steps_skipped: [], errors: ['Drive transfer failed'] };
     const calls = stub({
-      [`POST ${LC}/onboard`]: { status: 201, body: { data: { succeeded: true, userId: 'p1', stepsCompleted: ['create_account'], stepsFailed: [], stepsSkipped: [], errors: [] } } },
+      [`POST ${LC}/onboard`]: { status: 201, body: { data: { succeeded: true, person_id: 'p1', steps_completed: ['create_account'], steps_failed: [], steps_skipped: [], errors: [] } } },
       [`POST ${LC}/offboard`]: { status: 207, body: { data: run } },
     });
-    expect((await runOnboarding({ email: 'a@b.c' })).userId).toBe('p1');
-    expect(await runOffboarding({ userId: 'u2', templateId: 't1' })).toEqual(run);
-    expect(calls.map((c) => c.body)).toEqual([{ email: 'a@b.c' }, { userId: 'u2', templateId: 't1' }]);
+    expect((await runOnboarding({ email: 'a@b.c', first_name: 'A', last_name: 'B' })).person_id).toBe('p1');
+    expect(await runOffboarding({ person_id: 'u2', template_id: 't1' })).toEqual(run);
+    expect(calls.map((c) => c.body)).toEqual([{ email: 'a@b.c', first_name: 'A', last_name: 'B' }, { person_id: 'u2', template_id: 't1' }]);
   });
 
   it('a target-rule refusal throws with its code', async () => {
     stub({ [`POST ${LC}/offboard`]: { status: 403, body: { error: { code: 'owner_only', message: 'Only an owner can offboard an owner.' } } } });
-    const err = await runOffboarding({ userId: 'u2', templateId: 't1' }).catch((e) => e);
+    const err = await runOffboarding({ person_id: 'u2', template_id: 't1' }).catch((e) => e);
     expect([err instanceof ApiError, err.status, err.code]).toEqual([true, 403, 'owner_only']);
   });
 });
@@ -148,7 +148,7 @@ describe('scheduled actions, tasks and dashboards', () => {
     stub({
       [`GET ${LC}/scheduled-actions?limit=500&status=pending`]: { body: { data: [{ id: 'a1' }], next_cursor: 'c2' } },
       [`GET ${LC}/scheduled-actions?limit=500&status=pending&cursor=c2`]: { body: { data: [{ id: 'a2' }], next_cursor: null } },
-      [`GET ${LC}/logs?limit=500&actionId=a1`]: { body: { data: [{ id: 'l1' }], next_cursor: null } },
+      [`GET ${LC}/logs?limit=500&action_id=a1`]: { body: { data: [{ id: 'l1' }], next_cursor: null } },
       [`GET ${LC}/tasks?limit=500&request_id=r1`]: { body: { data: [{ id: 'k1' }], next_cursor: null } },
       [`GET ${LC}/tasks/my?limit=500&status=pending%2Cin_progress`]: { body: { data: [{ id: 'k2' }], next_cursor: null } },
     });

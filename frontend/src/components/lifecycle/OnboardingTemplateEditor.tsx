@@ -22,49 +22,13 @@ import {
 } from 'lucide-react';
 import { messageOf } from '../../config/api';
 import { getTemplate, saveTemplate } from '../../lib/lifecycleApi';
+import type { GoogleServices, OnboardingTemplateFields } from '../../lib/lifecycleTemplates';
 import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css';
 import { loadDepartments } from '../../lib/directoryLists';
 import { listGroupNames } from '../../lib/groupLists';
 
-interface GoogleServices {
-  gmail?: boolean;
-  drive?: boolean;
-  calendar?: boolean;
-  meet?: boolean;
-  chat?: boolean;
-  docs?: boolean;
-  sheets?: boolean;
-  slides?: boolean;
-}
-
-interface SharedDriveAccess {
-  driveId: string;
-  driveName?: string;
-  role: 'reader' | 'commenter' | 'writer' | 'fileOrganizer' | 'organizer';
-}
-
-interface OnboardingTemplate {
-  id?: string;
-  name: string;
-  description: string;
-  department_id: string;
-  googleLicenseSku: string;
-  googleOrgUnitPath: string;
-  googleServices: GoogleServices;
-  createInMicrosoft: boolean;
-  microsoftLicenseSku: string;
-  groupIds: string[];
-  sharedDriveAccess: SharedDriveAccess[];
-  calendarSubscriptions: string[];
-  signatureTemplateId: string;
-  defaultJobTitle: string;
-  defaultManagerId: string;
-  sendWelcomeEmail: boolean;
-  welcomeEmailSubject: string;
-  welcomeEmailBody: string;
-  isActive: boolean;
-  isDefault: boolean;
+interface OnboardingTemplate extends OnboardingTemplateFields {
   timeline: TimelineEntry[];
 }
 
@@ -90,11 +54,11 @@ const defaultTemplate: OnboardingTemplate = {
   name: '',
   description: '',
   department_id: '',
-  googleLicenseSku: '',
-  googleOrgUnitPath: '',
-  createInMicrosoft: false,
-  microsoftLicenseSku: '',
-  googleServices: {
+  google_license_sku: '',
+  google_org_unit_path: '',
+  create_in_microsoft: false,
+  microsoft_license_sku: '',
+  google_services: {
     gmail: true,
     drive: true,
     calendar: true,
@@ -104,15 +68,15 @@ const defaultTemplate: OnboardingTemplate = {
     sheets: true,
     slides: true,
   },
-  groupIds: [],
-  sharedDriveAccess: [],
-  calendarSubscriptions: [],
-  signatureTemplateId: '',
-  defaultJobTitle: '',
-  defaultManagerId: '',
-  sendWelcomeEmail: true,
-  welcomeEmailSubject: 'Welcome to {{company_name}}!',
-  welcomeEmailBody: `Hi {{first_name}},
+  group_ids: [],
+  shared_drive_access: [],
+  calendar_subscriptions: [],
+  signature_template_id: '',
+  default_job_title: '',
+  default_manager_id: '',
+  send_welcome_email: true,
+  welcome_email_subject: 'Welcome to {{company_name}}!',
+  welcome_email_body: `Hi {{first_name}},
 
 Welcome to the team! Your account has been created.
 
@@ -123,8 +87,8 @@ Please sign in and change your password immediately.
 
 Best regards,
 The IT Team`,
-  isActive: true,
-  isDefault: false,
+  is_active: true,
+  is_default: false,
   timeline: [],
 };
 
@@ -152,6 +116,9 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
 
   const isEditing = !!templateId;
 
+  // One place to change fields, so a name the template does not have fails the type check.
+  const change = (fields: Partial<OnboardingTemplate>) => setTemplate((prev) => ({ ...prev, ...fields }));
+
   // Fetch template if editing
   useEffect(() => {
     if (templateId) {
@@ -172,7 +139,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
         setTemplate({
           ...defaultTemplate,
           ...saved,
-          googleServices: saved.googleServices || defaultTemplate.googleServices,
+          google_services: saved.google_services || defaultTemplate.google_services,
           timeline: saved.timeline || [],
         });
       }
@@ -203,7 +170,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
   // (a group deleted in Google, or the ids a group sync used to reissue).
   // They are invisible in the list, so they are named here and dropped on save.
   const knownGroupIds = new Set(groups.map((g) => g.id));
-  const missingGroupIds = groups.length > 0 ? template.groupIds.filter((id) => !knownGroupIds.has(id)) : [];
+  const missingGroupIds = groups.length > 0 ? template.group_ids.filter((id) => !knownGroupIds.has(id)) : [];
 
   const handleSave = async () => {
     if (!template.name.trim()) {
@@ -218,7 +185,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
       const saved = await saveTemplate<any>(
         'onboarding',
         missingGroupIds.length > 0
-          ? { ...template, groupIds: template.groupIds.filter((id) => knownGroupIds.has(id)) }
+          ? { ...template, group_ids: template.group_ids.filter((id) => knownGroupIds.has(id)) }
           : template,
         isEditing ? templateId : undefined
       );
@@ -238,20 +205,20 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
   };
 
   const toggleGroup = (groupId: string) => {
-    setTemplate((prev) => ({
+    setTemplate((prev): OnboardingTemplate => ({
       ...prev,
-      groupIds: prev.groupIds.includes(groupId)
-        ? prev.groupIds.filter((id) => id !== groupId)
-        : [...prev.groupIds, groupId],
+      group_ids: prev.group_ids.includes(groupId)
+        ? prev.group_ids.filter((id) => id !== groupId)
+        : [...prev.group_ids, groupId],
     }));
   };
 
   const toggleGoogleService = (service: keyof GoogleServices) => {
-    setTemplate((prev) => ({
+    setTemplate((prev): OnboardingTemplate => ({
       ...prev,
-      googleServices: {
-        ...prev.googleServices,
-        [service]: !prev.googleServices[service],
+      google_services: {
+        ...prev.google_services,
+        [service]: !prev.google_services[service],
       },
     }));
   };
@@ -307,7 +274,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                   id="name"
                   type="text"
                   value={template.name}
-                  onChange={(e) => setTemplate((prev) => ({ ...prev, name: e.target.value }))}
+                  onChange={(e) => change({ name: e.target.value })}
                   placeholder="e.g., Standard Employee, Engineering Team"
                 />
               </div>
@@ -317,7 +284,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                 <textarea
                   id="description"
                   value={template.description}
-                  onChange={(e) => setTemplate((prev) => ({ ...prev, description: e.target.value }))}
+                  onChange={(e) => change({ description: e.target.value })}
                   placeholder="Describe when this template should be used..."
                   rows={3}
                 />
@@ -329,7 +296,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                   <select
                     id="department"
                     value={template.department_id}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, department_id: e.target.value }))}
+                    onChange={(e) => change({ department_id: e.target.value })}
                   >
                     <option value="">All Departments</option>
                     {departments.map((dept) => (
@@ -345,8 +312,8 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                   <input
                     id="defaultJobTitle"
                     type="text"
-                    value={template.defaultJobTitle}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, defaultJobTitle: e.target.value }))}
+                    value={template.default_job_title}
+                    onChange={(e) => change({ default_job_title: e.target.value })}
                     placeholder="e.g., Software Engineer"
                   />
                 </div>
@@ -356,16 +323,16 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.isActive}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, isActive: e.target.checked }))}
+                    checked={template.is_active}
+                    onChange={(e) => change({ is_active: e.target.checked })}
                   />
                   <span>Active (can be used for onboarding)</span>
                 </label>
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.isDefault}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, isDefault: e.target.checked }))}
+                    checked={template.is_default}
+                    onChange={(e) => change({ is_default: e.target.checked })}
                   />
                   <span>Set as default template</span>
                 </label>
@@ -395,9 +362,9 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                   <input
                     id="orgUnit"
                     type="text"
-                    value={template.googleOrgUnitPath}
+                    value={template.google_org_unit_path}
                     onChange={(e) =>
-                      setTemplate((prev) => ({ ...prev, googleOrgUnitPath: e.target.value }))
+                      change({ google_org_unit_path: e.target.value })
                     }
                     placeholder="e.g., /Employees/Engineering"
                   />
@@ -408,9 +375,9 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                   <input
                     id="license"
                     type="text"
-                    value={template.googleLicenseSku}
+                    value={template.google_license_sku}
                     onChange={(e) =>
-                      setTemplate((prev) => ({ ...prev, googleLicenseSku: e.target.value }))
+                      change({ google_license_sku: e.target.value })
                     }
                     placeholder="Google's SKU ID"
                   />
@@ -419,14 +386,14 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
 
               {/* Microsoft 365 provisioning only once a tenant is connected (or
                   when an existing template already uses it). */}
-              {(microsoftConnected || template.createInMicrosoft) && (<>
+              {(microsoftConnected || template.create_in_microsoft) && (<>
               <div className="form-group">
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.createInMicrosoft}
+                    checked={template.create_in_microsoft}
                     onChange={(e) =>
-                      setTemplate((prev) => ({ ...prev, createInMicrosoft: e.target.checked }))
+                      change({ create_in_microsoft: e.target.checked })
                     }
                   />
                   <span>Create account in Microsoft 365</span>
@@ -434,15 +401,15 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                 <p className="form-hint">Also provision this user in Microsoft 365 / Entra ID.</p>
               </div>
 
-              {template.createInMicrosoft && (
+              {template.create_in_microsoft && (
                 <div className="form-group">
                   <label htmlFor="msLicense">Microsoft 365 License SKU</label>
                   <input
                     id="msLicense"
                     type="text"
-                    value={template.microsoftLicenseSku}
+                    value={template.microsoft_license_sku}
                     onChange={(e) =>
-                      setTemplate((prev) => ({ ...prev, microsoftLicenseSku: e.target.value }))
+                      change({ microsoft_license_sku: e.target.value })
                     }
                     placeholder="e.g., O365_BUSINESS_PREMIUM or a SKU GUID"
                   />
@@ -468,7 +435,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                     <label key={key} className="checkbox-label">
                       <input
                         type="checkbox"
-                        checked={template.googleServices[key as keyof GoogleServices] || false}
+                        checked={template.google_services[key as keyof GoogleServices] || false}
                         onChange={() => toggleGoogleService(key as keyof GoogleServices)}
                       />
                       <span>{label}</span>
@@ -489,8 +456,8 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
             <div className="section-title">
               <Users size={16} />
               <span>Group Memberships</span>
-              {template.groupIds.length - missingGroupIds.length > 0 && (
-                <span className="badge">{template.groupIds.length - missingGroupIds.length}</span>
+              {template.group_ids.length - missingGroupIds.length > 0 && (
+                <span className="badge">{template.group_ids.length - missingGroupIds.length}</span>
               )}
             </div>
             {expandedSections.groups ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -515,7 +482,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                     <label key={group.id} className="checkbox-label group-item">
                       <input
                         type="checkbox"
-                        checked={template.groupIds.includes(group.id)}
+                        checked={template.group_ids.includes(group.id)}
                         onChange={() => toggleGroup(group.id)}
                       />
                       <div className="group-info">
@@ -549,16 +516,16 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.sendWelcomeEmail}
+                    checked={template.send_welcome_email}
                     onChange={(e) =>
-                      setTemplate((prev) => ({ ...prev, sendWelcomeEmail: e.target.checked }))
+                      change({ send_welcome_email: e.target.checked })
                     }
                   />
                   <span>Send welcome email to new users</span>
                 </label>
               </div>
 
-              {template.sendWelcomeEmail && (
+              {template.send_welcome_email && (
                 <>
                   <p className="form-hint">
                     The welcome email is the account setup email: a link, sent to the new person's
@@ -571,9 +538,9 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                     <input
                       id="emailSubject"
                       type="text"
-                      value={template.welcomeEmailSubject}
+                      value={template.welcome_email_subject}
                       onChange={(e) =>
-                        setTemplate((prev) => ({ ...prev, welcomeEmailSubject: e.target.value }))
+                        change({ welcome_email_subject: e.target.value })
                       }
                       placeholder="Welcome to {{company_name}}!"
                     />
@@ -583,9 +550,9 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                     <label htmlFor="emailBody">Email Body</label>
                     <textarea
                       id="emailBody"
-                      value={template.welcomeEmailBody}
+                      value={template.welcome_email_body}
                       onChange={(e) =>
-                        setTemplate((prev) => ({ ...prev, welcomeEmailBody: e.target.value }))
+                        change({ welcome_email_body: e.target.value })
                       }
                       rows={8}
                     />
@@ -620,7 +587,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
             <div className="section-content">
               <TimelineEditor
                 timeline={template.timeline}
-                onChange={(timeline) => setTemplate((prev) => ({ ...prev, timeline }))}
+                onChange={(timeline) => change({ timeline })}
                 requestType="onboard"
               />
             </div>

@@ -26,7 +26,7 @@ jest.unstable_mockModule('../services/user-offboarding.service.js', () => ({ use
 jest.unstable_mockModule('../services/scheduled-action.service.js', () => ({ scheduledActionService: {} }));
 jest.unstable_mockModule('../services/lifecycle-log.service.js', () => ({ lifecycleLogService: {} }));
 jest.unstable_mockModule('../services/timeline-generator.service.js', () => ({ timelineGeneratorService: {} }));
-jest.unstable_mockModule('../services/lifecycle-request.service.js', () => ({ lifecycleRequestService: { getRequestCounts, listRequests } }));
+jest.unstable_mockModule('../services/lifecycle-request.service.js', () => ({ lifecycleRequestService: { getRequestCounts, listRequests, getActiveOnboardings: async () => [{ id: 'r1' }] } }));
 jest.unstable_mockModule('../services/lifecycle-task.service.js', () => ({ lifecycleTaskService: { getTaskCounts, getOverdueTasks, listTasks, getTasksForRequest: listTasks, getMyTasks } }));
 
 const { default: lifecycleRoutes } = await import('../routes/lifecycle.routes.js');
@@ -55,12 +55,12 @@ describe('HR dashboard', () => {
   it('counts approved and in-progress onboardings (not offboardings) as active', async () => {
     const res = await request(app()).get('/api/v1/lifecycle/dashboard/metrics');
     expect(res.status).toBe(200);
-    expect(res.body.data.activeOnboardings).toBe(3);
+    expect(res.body.data.active_onboardings).toBe(3);
   });
 
   it('sends no average until one is measured', async () => {
     const res = await request(app()).get('/api/v1/lifecycle/dashboard/metrics');
-    expect(res.body.data.avgOnboardingDays).toBeNull();
+    expect(res.body.data.avg_onboarding_days).toBeNull();
   });
 
   it('lists approved and in-progress onboardings as active', async () => {
@@ -75,6 +75,36 @@ describe('Manager dashboard', () => {
     listTasks.mockResolvedValue({ tasks: [{ status: 'completed' }, { status: 'pending' }, { status: 'pending' }], total: 3 });
     const res = await request(app()).get('/api/v1/lifecycle/dashboard/manager');
     expect(res.status).toBe(200);
-    expect(res.body.data.teamOnboardings.items[0].progress_percentage).toBe(33);
+    expect(res.body.data.team_onboardings.items[0].progress_percentage).toBe(33);
+  });
+});
+
+describe('the fields each dashboard sends', () => {
+  const read = async (path: string) => (await request(app()).get(`/api/v1/lifecycle/dashboard${path}`)).body.data;
+  beforeEach(() => {
+    getRequestCounts.mockReset().mockResolvedValue({ pending: 7, approved: 2, in_progress: 1 });
+    getTaskCounts.mockReset().mockResolvedValue({ pending: 3, in_progress: 1 });
+    getOverdueTasks.mockReset().mockResolvedValue([{ id: 'k0' }, { id: 'k1' }]);
+    listRequests.mockReset().mockResolvedValue({ requests: [{ id: 'r1', first_name: 'Zoe', last_name: 'Park', start_date: '2099-01-01' }], total: 1 });
+    listTasks.mockReset().mockResolvedValue({ tasks: [{ status: 'completed' }, { status: 'pending', due_date: '2020-01-01' }], total: 2 });
+    getMyTasks.mockReset().mockResolvedValue({ tasks: [{ id: 'k2', status: 'pending', due_date: '2020-01-01' }, { id: 'k3', status: 'in_progress' }], total: 2 });
+  });
+
+  it('/dashboard', async () => {
+    expect(await read('')).toEqual({ requests: { pending: 7, approved: 2, in_progress: 1 }, active_onboardings: [{ id: 'r1' }], tasks: { pending: 3, in_progress: 1 }, overdue_tasks: [{ id: 'k0' }, { id: 'k1' }] });
+  });
+
+  it('/dashboard/metrics', async () => {
+    expect(await read('/metrics')).toEqual({ pending_requests: 7, active_onboardings: 3, overdue_tasks_count: 2, my_tasks_count: 4, completed_this_month: expect.any(Number), avg_onboarding_days: null });
+  });
+
+  it('/dashboard/active-onboardings', async () => {
+    expect((await read('/active-onboardings')).onboardings[0]).toMatchObject({ total_tasks: 2, completed_tasks: 1, overdue_tasks: 1, progress_percentage: 50, status: 'overdue' });
+  });
+
+  it('/dashboard/manager', async () => {
+    const data = await read('/manager');
+    expect(Object.keys(data).sort()).toEqual(['metrics', 'my_tasks', 'team_onboardings', 'upcoming_starts']);
+    expect(data.metrics).toEqual({ team_onboardings_count: 1, my_pending_tasks_count: 1, my_in_progress_tasks_count: 1, overdue_tasks_count: expect.any(Number), upcoming_starts_count: expect.any(Number) });
   });
 });

@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import './NewUserOnboarding.css';
 import { PEOPLE_PICKER_QUERY } from '../config/apiPaths';
-import { listTemplates, runOnboarding } from '../lib/lifecycleApi';
+import { listTemplates, runOnboarding, type OnboardBody, type RunResult } from '../lib/lifecycleApi';
 import { loadPeople } from '../lib/people';
 import { formatDateOnly } from '../utils/dateOnly';
 import {
@@ -43,10 +43,10 @@ interface OnboardingTemplate {
   name: string;
   description?: string;
   department_id?: string;
-  departmentName?: string;
-  groupIds: string[];
-  isDefault: boolean;
-  sendWelcomeEmail: boolean;
+  department_name?: string;
+  group_ids: string[];
+  is_default: boolean;
+  send_welcome_email: boolean;
 }
 
 interface Department {
@@ -145,8 +145,8 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
     if (selectedTemplate) {
       setCustomizations((prev) => ({
         ...prev,
-        groupIds: selectedTemplate.groupIds || [],
-        sendWelcomeEmail: selectedTemplate.sendWelcomeEmail,
+        groupIds: selectedTemplate.group_ids || [],
+        sendWelcomeEmail: selectedTemplate.send_welcome_email,
       }));
     }
   }, [selectedTemplate]);
@@ -165,11 +165,11 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
       ]);
 
       if (templatesRes) {
-        const activeTemplates = templatesRes.filter((t: OnboardingTemplate) => t.isDefault !== undefined);
+        const activeTemplates = templatesRes.filter((t: OnboardingTemplate) => t.is_default !== undefined);
         setTemplates(activeTemplates);
 
         // Pre-select default template
-        const defaultTemplate = activeTemplates.find((t: OnboardingTemplate) => t.isDefault);
+        const defaultTemplate = activeTemplates.find((t: OnboardingTemplate) => t.is_default);
         if (defaultTemplate) {
           setSelectedTemplateId(defaultTemplate.id);
           setSelectedTemplate(defaultTemplate);
@@ -240,39 +240,39 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
       // Field names are the ones POST /lifecycle/onboard reads. Empty selects
       // are sent as undefined so an unset department or manager is not passed
       // to the server as an empty id.
-      const payload = {
+      const payload: OnboardBody = {
         // User details
         email: userData.email,
-        firstName: userData.firstName,
-        lastName: userData.lastName,
-        personalEmail: userData.personalEmail || undefined,
+        first_name: userData.firstName,
+        last_name: userData.lastName,
+        personal_email: userData.personalEmail || undefined,
         job_title_name: userData.job_title_name || undefined,
-        departmentId: userData.department_id || undefined,
+        department_id: userData.department_id || undefined,
         reports_to_id: userData.reportsTo || undefined,
 
         // Template
-        templateId: selectedTemplateId || undefined,
+        template_id: selectedTemplateId || undefined,
 
         // Customizations
-        configOverrides: {
+        config_overrides: {
           job_title_name: userData.job_title_name || undefined,
-          departmentId: userData.department_id || undefined,
+          department_id: userData.department_id || undefined,
           reports_to_id: userData.reportsTo || undefined,
-          groupIds: customizations.groupIds,
-          sendWelcomeEmail: customizations.sendWelcomeEmail,
+          group_ids: customizations.groupIds,
+          send_welcome_email: customizations.sendWelcomeEmail,
         },
 
         // Scheduling
-        scheduledFor: scheduledFor || undefined,
+        scheduled_for: scheduledFor || undefined,
       };
 
       // A refusal throws with the server's message. A run answers its steps;
       // a scheduled onboarding answers the scheduled action.
-      const data = (await runOnboarding<Record<string, any>>(payload)) ?? {};
+      const data = (await runOnboarding<Partial<RunResult>>(payload)) ?? {};
 
       // What happened to the welcome email, as the server reports it. Absent
       // for a scheduled onboarding (nothing has run yet).
-      setWelcomeEmail(readWelcomeEmailOutcome(data.welcomeEmail));
+      setWelcomeEmail(readWelcomeEmailOutcome(data.welcome_email));
 
       // The server answers 207 with succeeded: false when some steps failed.
       // That is still a 2xx, so it must be checked here or a partly failed
@@ -283,7 +283,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
               .map((e: any) => (typeof e === 'string' ? e : e?.error || e?.message || e?.step))
               .filter(Boolean)
           : [];
-        if (data.userId) {
+        if (data.person_id) {
           // The person exists; show what did not finish on the result screen.
           setWarnings(list.length > 0 ? list : ['Some steps did not finish. Check the audit log.']);
           setSuccess(true);
@@ -575,17 +575,17 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                     <div className="template-info">
                       <div className="template-header">
                         <h3>{template.name}</h3>
-                        {template.isDefault && <span className="default-badge">Default</span>}
+                        {template.is_default && <span className="default-badge">Default</span>}
                       </div>
                       {template.description && <p>{template.description}</p>}
                       <div className="template-meta">
-                        {template.departmentName && (
-                          <span><Building2 size={12} /> {template.departmentName}</span>
+                        {template.department_name && (
+                          <span><Building2 size={12} /> {template.department_name}</span>
                         )}
-                        {template.groupIds?.length > 0 && (
-                          <span><Users size={12} /> {template.groupIds.length} groups</span>
+                        {template.group_ids?.length > 0 && (
+                          <span><Users size={12} /> {template.group_ids.length} groups</span>
                         )}
-                        {template.sendWelcomeEmail && (
+                        {template.send_welcome_email && (
                           <span><Mail size={12} /> Welcome email</span>
                         )}
                       </div>

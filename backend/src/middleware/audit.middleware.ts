@@ -353,7 +353,7 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
  * go cleanly, and that includes a run the server refused before its first
  * step). Recording those as "success" made the log say an action happened
  * when nothing did. With `success: false`, or a run that answers
- * `{ data: { succeeded: false, stepsCompleted, ..., errors } }` (the lifecycle
+ * `{ data: { succeeded: false, steps_completed, ..., errors } }` (the lifecycle
  * runs on core's shapes), the outcome is `partial` when the body lists steps
  * that completed, otherwise `failure`, and the reasons the body gives are kept
  * as the error message.
@@ -379,7 +379,7 @@ export function auditOutcome(
   }
   const notClean = body && typeof body === 'object' && (body.success === false || body.data?.succeeded === false);
   if (notClean) {
-    const completed = Array.isArray(body.data?.stepsCompleted) ? body.data.stepsCompleted.length : 0;
+    const completed = Array.isArray(body.data?.steps_completed) ? body.data.steps_completed.length : 0;
     return { outcome: completed > 0 ? 'partial' : 'failure', errorMessage: reasons() };
   }
   return { outcome: 'success', errorMessage: null };
