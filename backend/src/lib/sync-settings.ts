@@ -13,6 +13,7 @@
  * the settings live as one JSON document under the key `sync_settings`.
  */
 import { db } from '../database/connection.js';
+import { logger } from '../utils/logger.js';
 import {
   DEFAULT_FIELD_OWNERSHIP,
   FieldOwnershipError,
@@ -32,19 +33,19 @@ export const SYNC_INTERVALS = [300, 900, 1800, 3600, 14400, 86400] as const;
 
 export interface SyncSettings {
   /** Seconds between automatic syncs, for every connected platform. */
-  intervalSeconds: number;
+  interval_seconds: number;
   /** When false, nothing syncs on its own; admins sync from the header. */
-  autoSyncEnabled: boolean;
-  deletionDefault: DeletionDefault;
+  auto_sync_enabled: boolean;
+  deletion_default: DeletionDefault;
   /** Which system wins, per profile field, when the sync finds a difference. */
-  fieldOwnership: Record<OwnedField, FieldOwner>;
+  field_ownership: Record<OwnedField, FieldOwner>;
 }
 
 export const DEFAULT_SYNC_SETTINGS: SyncSettings = {
-  intervalSeconds: 900,
-  autoSyncEnabled: true,
-  deletionDefault: 'delete',
-  fieldOwnership: { ...DEFAULT_FIELD_OWNERSHIP },
+  interval_seconds: 900,
+  auto_sync_enabled: true,
+  deletion_default: 'delete',
+  field_ownership: { ...DEFAULT_FIELD_OWNERSHIP },
 };
 
 export class SyncSettingsError extends Error {}
@@ -57,7 +58,7 @@ export class SyncSettingsError extends Error {}
 export function resolveDeletionAction(requested: unknown, organisationDefault: DeletionDefault): DeletionDefault {
   if (requested === undefined || requested === null || requested === '') return organisationDefault;
   if (!DELETION_DEFAULTS.includes(requested as DeletionDefault)) {
-    throw new SyncSettingsError(`googleAction must be one of ${DELETION_DEFAULTS.join(', ')}`);
+    throw new SyncSettingsError(`google_action must be one of ${DELETION_DEFAULTS.join(', ')}`);
   }
   return requested as DeletionDefault;
 }
@@ -71,34 +72,38 @@ export function validateSyncSettingsPatch(input: unknown): Partial<SyncSettings>
   const body = input as Record<string, unknown>;
   const out: Partial<SyncSettings> = {};
 
-  if (body.intervalSeconds !== undefined) {
-    const n = Number(body.intervalSeconds);
+  if (body.interval_seconds !== undefined) {
+    const n = Number(body.interval_seconds);
     if (!SYNC_INTERVALS.includes(n as (typeof SYNC_INTERVALS)[number])) {
-      throw new SyncSettingsError(`intervalSeconds must be one of ${SYNC_INTERVALS.join(', ')}`);
+      throw new SyncSettingsError(`interval_seconds must be one of ${SYNC_INTERVALS.join(', ')}`);
     }
-    out.intervalSeconds = n;
+    out.interval_seconds = n;
   }
-  if (body.autoSyncEnabled !== undefined) {
-    if (typeof body.autoSyncEnabled !== 'boolean') throw new SyncSettingsError('autoSyncEnabled must be true or false');
-    out.autoSyncEnabled = body.autoSyncEnabled;
+  if (body.auto_sync_enabled !== undefined) {
+    if (typeof body.auto_sync_enabled !== 'boolean') throw new SyncSettingsError('auto_sync_enabled must be true or false');
+    out.auto_sync_enabled = body.auto_sync_enabled;
   }
-  if (body.deletionDefault !== undefined) {
-    if (!DELETION_DEFAULTS.includes(body.deletionDefault as DeletionDefault)) {
-      throw new SyncSettingsError(`deletionDefault must be one of ${DELETION_DEFAULTS.join(', ')}`);
+  if (body.deletion_default !== undefined) {
+    if (!DELETION_DEFAULTS.includes(body.deletion_default as DeletionDefault)) {
+      throw new SyncSettingsError(`deletion_default must be one of ${DELETION_DEFAULTS.join(', ')}`);
     }
-    out.deletionDefault = body.deletionDefault as DeletionDefault;
+    out.deletion_default = body.deletion_default as DeletionDefault;
   }
-  if (body.fieldOwnership !== undefined) {
+  if (body.field_ownership !== undefined) {
     try {
-      out.fieldOwnership = validateFieldOwnership(body.fieldOwnership);
+      out.field_ownership = validateFieldOwnership(body.field_ownership);
     } catch (e) {
-      throw new SyncSettingsError(e instanceof FieldOwnershipError ? e.message : 'Invalid fieldOwnership');
+      throw new SyncSettingsError(e instanceof FieldOwnershipError ? e.message : 'Invalid field_ownership');
     }
   }
   return out;
 }
 
-/** Stored values merged over the defaults. A corrupt stored value falls back to defaults. */
+/**
+ * Stored values merged over the defaults. A corrupt stored value falls back to
+ * defaults, and so does each setting an earlier build stored under another
+ * name; the log says so, and saving the Advanced page stores it again.
+ */
 export async function loadSyncSettings(organizationId: string): Promise<SyncSettings> {
   const res = await db.query(
     'SELECT value FROM organization_settings WHERE organization_id = $1 AND key = $2',
@@ -106,8 +111,11 @@ export async function loadSyncSettings(organizationId: string): Promise<SyncSett
   );
   if (res.rows.length === 0 || !res.rows[0].value) return { ...DEFAULT_SYNC_SETTINGS };
   try {
-    const stored = validateSyncSettingsPatch(JSON.parse(res.rows[0].value));
-    return { ...DEFAULT_SYNC_SETTINGS, ...stored, fieldOwnership: { ...DEFAULT_FIELD_OWNERSHIP, ...(stored.fieldOwnership ?? {}) } };
+    const document = JSON.parse(res.rows[0].value);
+    const stored = validateSyncSettingsPatch(document);
+    const unread = Object.keys(document).filter((key) => !Object.hasOwn(DEFAULT_SYNC_SETTINGS, key));
+    if (unread.length > 0) logger.warn('Stored sync settings are not read under these names; the defaults apply', { unread });
+    return { ...DEFAULT_SYNC_SETTINGS, ...stored, field_ownership: { ...DEFAULT_FIELD_OWNERSHIP, ...(stored.field_ownership ?? {}) } };
   } catch {
     return { ...DEFAULT_SYNC_SETTINGS };
   }

@@ -210,7 +210,7 @@ helios api GET /api/v1/organization/users
 helios api POST /api/v1/google-workspace/sync-now '{"organizationId":"..."}'
 
 # PATCH request
-helios api PATCH /api/v1/organization/users/123 '{"firstName":"John"}'
+helios api PATCH /api/v1/organization/users/123 '{"first_name":"John"}'
 
 # DELETE request
 helios api DELETE /api/v1/organization/users/123

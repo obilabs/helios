@@ -44,7 +44,7 @@ function people(rows: Array<{ n: number; personType: 'staff' | 'contact'; guest:
     [USERS]: (call: FakeCall) => page(select(call).map((r) => item(r.n, r.personType))),
     [DETAILS]: (call: FakeCall) => page(select(call).map((r) => details(r.n, { has_guest_account: r.guest, ...r.extra }))),
     'GET /api/v1/organization/users/google-only': page([]),
-    'GET /api/v1/organization/sync-settings': ok({ deletionDefault: 'delete' }),
+    'GET /api/v1/organization/sync-settings': ok({ deletion_default: 'delete' }),
   };
 }
 

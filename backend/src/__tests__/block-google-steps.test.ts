@@ -103,9 +103,9 @@ describe('POST /organization/users/:id/block', () => {
 
   it('runs every Google step, as the administrator, in this process', async () => {
     const res = await block({
-      delegateTo: SUCCESSOR,
-      emailForwarding: { enabled: true, forwardTo: [SUCCESSOR] },
-      dataTransfer: { enabled: true, transferTo: SUCCESSOR, items: ['drive'] },
+      delegate_to: SUCCESSOR,
+      email_forwarding: { enabled: true, forward_to: [SUCCESSOR] },
+      data_transfer: { enabled: true, transfer_to: SUCCESSOR, items: ['drive'] },
     });
     expect(res.status).toBe(200);
     expect(Object.keys(res.body)).toEqual(['data']);
@@ -118,31 +118,31 @@ describe('POST /organization/users/:id/block', () => {
     expect(called('POST', 'groups/leaver%40example.com/members')).toBe(true);
     expect(called('POST', 'datatransfer/v1/transfers')).toBe(true);
     expect(res.body.data).toMatchObject({
-      passwordReset: true, sessionsSignedOut: true, aspsRevoked: 1, tokensRevoked: 1,
-      delegationEnabled: true, emailForwardingEnabled: true, dataTransferInitiated: true,
+      password_reset: true, sessions_signed_out: true, asps_revoked: 1, tokens_revoked: 1,
+      delegation_enabled: true, email_forwarding_enabled: true, data_transfer_initiated: true,
     });
     expect(googleCalls.every((c) => c.authorization === undefined)).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['PATCH', 'users/leaver%40example.com', 'passwordReset'],
-    ['POST', '/signOut', 'sessionsSignedOut'],
-    ['GET', '/asps', 'aspsRevoked'],
-    ['DELETE', 'tokens/c-1', 'tokensRevoked'],
+    ['PATCH', 'users/leaver%40example.com', 'password_reset'],
+    ['POST', '/signOut', 'sessions_signed_out'],
+    ['GET', '/asps', 'asps_revoked'],
+    ['DELETE', 'tokens/c-1', 'tokens_revoked'],
   ])('reports a failure when Google refuses %s %s', async (method, endsWith, stepName) => {
     failing = [{ method, endsWith, status: 403 }];
     const res = await block();
     expect(res.status).toBe(502);
     expect(res.body.error.code).toBe('upstream_error');
-    expect(res.body.error.details.failedSteps).toContain(stepName);
+    expect(res.body.error.details.failed_steps).toContain(stepName);
   });
 
   it('reports a failure when a requested transfer is refused', async () => {
     failing = [{ method: 'POST', endsWith: 'datatransfer/v1/transfers', status: 400 }];
-    const res = await block({ dataTransfer: { enabled: true, transferTo: SUCCESSOR, items: ['drive'] } });
+    const res = await block({ data_transfer: { enabled: true, transfer_to: SUCCESSOR, items: ['drive'] } });
     expect(res.status).toBe(502);
-    expect(res.body.error.details.failedSteps).toEqual(['dataTransferInitiated']);
+    expect(res.body.error.details.failed_steps).toEqual(['data_transfer_initiated']);
   });
 
   it('removes the user from every group the list returns', async () => {
@@ -150,7 +150,7 @@ describe('POST /organization/users/:id/block', () => {
     const res = await block();
     expect(res.status).toBe(200);
     expect(gws.removeUserFromGroup.mock.calls.map((c: any[]) => c[2])).toEqual(['grp-a', 'grp-b']);
-    expect(res.body.data.groupsRemoved).toBe(2);
+    expect(res.body.data.groups_removed).toBe(2);
   });
 
   it('a group list that could not be read is a failed step, not "no groups"', async () => {
@@ -158,7 +158,7 @@ describe('POST /organization/users/:id/block', () => {
     const res = await block();
     expect(res.status).toBe(502);
     expect(res.body.error.code).toBe('upstream_error');
-    expect(res.body.error.details.failedSteps).toEqual(['groupsRemoved']);
+    expect(res.body.error.details.failed_steps).toEqual(['groups_removed']);
     expect(gws.removeUserFromGroup).not.toHaveBeenCalled();
   });
 
@@ -169,9 +169,9 @@ describe('POST /organization/users/:id/block', () => {
       .mockResolvedValueOnce({ success: false, error: 'Not Authorized' });
     const res = await block();
     expect(res.status).toBe(502);
-    expect(res.body.error.details.failedSteps).toEqual(['groupsRemoved']);
-    expect(res.body.error.details.result.groupsRemoved).toBe(1);
-    expect(res.body.error.details.result.groupsNotRemoved).toEqual(['b@example.com']);
+    expect(res.body.error.details.failed_steps).toEqual(['groups_removed']);
+    expect(res.body.error.details.result.groups_removed).toBe(1);
+    expect(res.body.error.details.result.groups_not_removed).toEqual(['b@example.com']);
   });
 
   it('still blocks the account in Helios when Google fails', async () => {
@@ -210,7 +210,7 @@ describe('POST /organization/users/:id/transfer', () => {
     const res = await request(app())
       .post('/api/v1/organization/users/u-1/transfer')
       .set('Cookie', 'session=admin')
-      .send({ toUserId: SUCCESSOR, applications: ['drive'] });
+      .send({ to_person_id: SUCCESSOR, applications: ['drive'] });
     expect(res.status).toBe(200);
     expect(called('POST', 'datatransfer/v1/transfers')).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();

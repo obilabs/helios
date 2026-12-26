@@ -83,6 +83,7 @@ import { SetupChecklist, isSetupComplete } from './components/SetupChecklist'
 import { useToast } from './contexts/ToastContext'
 import { ChangePasswordModal } from './components/ChangePasswordModal'
 import { listGroupNames } from './lib/groupLists';
+import type { SetupStatusReply } from './lib/setupReplies';
 
 // Loading fallback for lazy-loaded components
 const PageLoader = () => (
@@ -504,8 +505,8 @@ function AppContent() {
       // Check if organization is set up (determines setup vs login)
       const checkResponse = await fetch('/api/v1/organization/setup/status');
       if (checkResponse.ok) {
-        const checkData = await checkResponse.json();
-        if (checkData.data && checkData.data.isSetupComplete) {
+        const checkData: SetupStatusReply = await checkResponse.json();
+        if (checkData.data && checkData.data.is_setup_complete) {
           // Organization exists, show login screen
           setStep('login'); // Show login screen since organization exists
         } else {

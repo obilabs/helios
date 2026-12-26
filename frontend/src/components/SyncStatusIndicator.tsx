@@ -6,8 +6,8 @@ import './SyncStatusIndicator.css';
 import { errorText } from '../lib/errorText';
 
 interface PlatformSync {
-  lastSync: string | null;
-  userCount: number;
+  last_sync: string | null;
+  platform_account_count: number;
   /** Where the platform records it: 'syncing' | 'completed' | 'failed'. */
   state?: string | null;
   error?: string | null;
@@ -17,19 +17,19 @@ interface SyncStatus {
   google: PlatformSync | null;
   microsoft: PlatformSync | null;
   /** The schedule as it actually runs (from the server), not as a setting claims. */
-  schedule?: { autoSyncEnabled: boolean; intervalSeconds: number; scheduled: boolean; nextSyncAt: string | null };
+  schedule?: { auto_sync_enabled: boolean; interval_seconds: number; scheduled: boolean; next_sync_at: string | null };
 }
 
 /** "every 15 minutes, next in 7" / "automatic sync is off", from the real schedule. */
 function scheduleNote(schedule: SyncStatus['schedule']): string {
   if (!schedule) return '';
-  if (!schedule.autoSyncEnabled || !schedule.scheduled) return 'Automatic sync is off.';
-  const every = schedule.intervalSeconds >= 3600
-    ? `${Math.round(schedule.intervalSeconds / 3600)} hr`
-    : `${Math.round(schedule.intervalSeconds / 60)} min`;
+  if (!schedule.auto_sync_enabled || !schedule.scheduled) return 'Automatic sync is off.';
+  const every = schedule.interval_seconds >= 3600
+    ? `${Math.round(schedule.interval_seconds / 3600)} hr`
+    : `${Math.round(schedule.interval_seconds / 60)} min`;
   let next = '';
-  if (schedule.nextSyncAt) {
-    const mins = Math.max(0, Math.round((new Date(schedule.nextSyncAt).getTime() - Date.now()) / 60000));
+  if (schedule.next_sync_at) {
+    const mins = Math.max(0, Math.round((new Date(schedule.next_sync_at).getTime() - Date.now()) / 60000));
     next = mins < 1 ? ' · next in under a minute' : ` · next in ${mins} min`;
   }
   return `Sync interval: ${every}${next}`;
@@ -129,7 +129,7 @@ export function SyncStatusIndicator({ isAdmin }: { isAdmin: boolean }) {
     if (!isAdmin || syncing) return;
     setSyncing(platform);
     setError(null);
-    const before = status?.[platform]?.lastSync ?? null;
+    const before = status?.[platform]?.last_sync ?? null;
     try {
       const url = platform === 'google' ? '/api/v1/google-workspace/sync-now' : '/api/v1/microsoft/sync';
       const res = await authFetch(url, { method: 'POST' });
@@ -147,10 +147,10 @@ export function SyncStatusIndicator({ isAdmin }: { isAdmin: boolean }) {
           await new Promise((r) => setTimeout(r, 2000));
           const r2 = await authFetch('/api/v1/organization/sync-status');
           const d2 = await r2.json().catch(() => ({}));
-          const ms = d2?.data?.microsoft;
+          const ms: PlatformSync | null | undefined = d2?.data?.microsoft;
           if (r2.ok && d2?.data) setStatus(d2.data);
           if (ms?.state === 'failed') { setError(errorText(ms.error, 'Microsoft 365 sync failed')); return; }
-          if (ms?.lastSync && ms.lastSync !== before) return;
+          if (ms?.last_sync && ms.last_sync !== before) return;
         }
         setError('The sync has not finished after a minute. It may still be running; check back shortly.');
         return;
@@ -172,14 +172,7 @@ export function SyncStatusIndicator({ isAdmin }: { isAdmin: boolean }) {
     status.microsoft
       ? { key: 'microsoft' as const, label: 'Microsoft 365', ...status.microsoft }
       : null,
-  ].filter(Boolean) as Array<{
-    key: 'google' | 'microsoft';
-    label: string;
-    lastSync: string | null;
-    userCount: number;
-    state?: string | null;
-    error?: string | null;
-  }>);
+  ].filter(Boolean) as Array<PlatformSync & { key: 'google' | 'microsoft'; label: string }>);
 
   /** Local date and time, for the details panel. The stamp itself stays relative. */
   const absolute = (iso: string | null) =>
@@ -190,7 +183,7 @@ export function SyncStatusIndicator({ isAdmin }: { isAdmin: boolean }) {
   return (
     <div className="sync-status-group" role="group" aria-label="Directory sync status" ref={groupRef}>
       {stamps.map((stamp) => {
-        const mins = minutesSince(stamp.lastSync);
+        const mins = minutesSince(stamp.last_sync);
         const failed = stamp.state === 'failed';
         const stale = failed || mins === null || mins >= STALE_MINUTES;
         const canSync = isAdmin;
@@ -202,7 +195,7 @@ export function SyncStatusIndicator({ isAdmin }: { isAdmin: boolean }) {
         // something. Syncing is now an explicit button inside the details.
         const hover = failed && stamp.error
           ? `${stamp.label} · last sync FAILED: ${stamp.error} · click for details`
-          : `${stamp.label} · synced ${ago(stamp.lastSync)} · click for details`;
+          : `${stamp.label} · synced ${ago(stamp.last_sync)} · click for details`;
 
         return (
           <div className="sync-status-wrap" key={stamp.key}>
@@ -225,7 +218,7 @@ export function SyncStatusIndicator({ isAdmin }: { isAdmin: boolean }) {
                 <RefreshCw size={12} className="spin" />
               ) : (
                 <>
-                  <span className="sync-status-text">{ago(stamp.lastSync)}</span>
+                  <span className="sync-status-text">{ago(stamp.last_sync)}</span>
                   {/* A broken connection must not look like a healthy one. The sign is
                       always visible; the reason is one hover away, so nothing overflows. */}
                   {failed && <AlertTriangle size={12} className="sync-status-warn" aria-hidden="true" />}
@@ -240,8 +233,8 @@ export function SyncStatusIndicator({ isAdmin }: { isAdmin: boolean }) {
                   <span>{stamp.label}</span>
                 </div>
                 <dl>
-                  <div><dt>Last synced</dt><dd>{ago(stamp.lastSync)}<span className="sync-status-abs">{absolute(stamp.lastSync)}</span></dd></div>
-                  <div><dt>Users at that sync</dt><dd>{stamp.userCount}</dd></div>
+                  <div><dt>Last synced</dt><dd>{ago(stamp.last_sync)}<span className="sync-status-abs">{absolute(stamp.last_sync)}</span></dd></div>
+                  <div><dt>Users at that sync</dt><dd>{stamp.platform_account_count}</dd></div>
                 </dl>
                 {failed && stamp.error && <p className="sync-status-error">Last sync failed: {stamp.error}</p>}
                 {error && isOpen && <p className="sync-status-error">{error}</p>}

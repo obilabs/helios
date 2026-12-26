@@ -21,7 +21,7 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
 }));
 jest.unstable_mockModule('../services/gw-credentials.js', () => ({ decodeServiceAccountKey: jest.fn() }));
 jest.unstable_mockModule('../services/oauth-token-sync.service.js', () => ({ OAuthTokenSyncService: class {} }));
-jest.unstable_mockModule('../lib/sync-settings.js', () => ({ loadSyncSettings: jest.fn(async () => ({ fieldOwnership: {} })) }));
+jest.unstable_mockModule('../lib/sync-settings.js', () => ({ loadSyncSettings: jest.fn(async () => ({ field_ownership: {} })) }));
 jest.unstable_mockModule('../services/microsoft-sync.service.js', () => ({ microsoftSyncService: {} }));
 jest.unstable_mockModule('../services/field-drift.service.js', () => ({
   fieldDriftService: { reconcileUser: jest.fn(async () => ({ pulled: 0, drifted: 0, converged: 0 })) },

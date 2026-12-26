@@ -20,13 +20,13 @@ export interface DirectReport {
 }
 
 export type ReassignInput =
-  | { mode: 'all_to_one'; targetManagerId: string }
-  | { mode: 'individual'; assignments: Array<{ reportId: string; newManagerId: string }> };
+  | { mode: 'all_to_one'; target_manager_id: string }
+  | { mode: 'individual'; assignments: Array<{ report_id: string; new_manager_id: string }> };
 
 export interface ReassignResultRow {
-  reportId: string;
+  report_id: string;
   email: string;
-  newManagerId: string;
+  new_manager_id: string;
   success: boolean;
   error?: string;
 }
@@ -80,7 +80,7 @@ export class OrgPolicyService {
   describeOrphans(action: string, reports: DirectReport[]): string {
     const names = reports.slice(0, 5).map((r) => [r.first_name, r.last_name].filter(Boolean).join(' ') || r.email);
     const more = reports.length > 5 ? ` and ${reports.length - 5} more` : '';
-    return `Cannot ${action} this user: ${reports.length} ${reports.length === 1 ? 'person reports' : 'people report'} to them (${names.join(', ')}${more}). Reassign their manager first, or pass reassignReports with this request.`;
+    return `Cannot ${action} this user: ${reports.length} ${reports.length === 1 ? 'person reports' : 'people report'} to them (${names.join(', ')}${more}). Reassign their manager first, or pass reassign_reports with this request.`;
   }
 
   /**
@@ -88,7 +88,7 @@ export class OrgPolicyService {
    * on each report), so no platform is left pointing at the departing manager.
    * A report whose Google update is rejected is reported as failed, not hidden.
    */
-  async reassignDirectReports(organizationId: string, userId: string, input: ReassignInput): Promise<{ totalReports: number; reassignedCount: number; results: ReassignResultRow[] }> {
+  async reassignDirectReports(organizationId: string, userId: string, input: ReassignInput): Promise<{ total_reports: number; reassigned_count: number; results: ReassignResultRow[] }> {
     const directReports = await db.query(
       'SELECT id, email, first_name, last_name FROM person_directory WHERE reports_to_id = $1 AND organization_id = $2',
       [userId, organizationId],
@@ -97,43 +97,43 @@ export class OrgPolicyService {
     let reassignedCount = 0;
 
     if (input.mode === 'all_to_one') {
-      if (input.targetManagerId === userId) throw new ReassignInputError('A user cannot be their own manager');
+      if (input.target_manager_id === userId) throw new ReassignInputError('A user cannot be their own manager');
       // The new manager may themselves be one of the reports (a deputy taking
       // over). They cannot report to themselves, so they are left out here and
       // reported back; the caller assigns them individually (or to nobody).
       // Each report is moved through the person store, which refuses a
       // reporting line that would loop.
       for (const row of directReports.rows) {
-        if (row.id === input.targetManagerId) continue;
+        if (row.id === input.target_manager_id) continue;
         try {
-          await updatePerson(row.id, { reports_to_id: input.targetManagerId });
+          await updatePerson(row.id, { reports_to_id: input.target_manager_id });
           reassignedCount++;
-          results.push({ reportId: row.id, email: row.email, newManagerId: input.targetManagerId, success: true });
+          results.push({ report_id: row.id, email: row.email, new_manager_id: input.target_manager_id, success: true });
         } catch (e: any) {
-          results.push({ reportId: row.id, email: row.email, newManagerId: input.targetManagerId, success: false, error: changeRefusal(e) });
+          results.push({ report_id: row.id, email: row.email, new_manager_id: input.target_manager_id, success: false, error: changeRefusal(e) });
         }
       }
-      const self = directReports.rows.find((r: any) => r.id === input.targetManagerId);
+      const self = directReports.rows.find((r: any) => r.id === input.target_manager_id);
       if (self) {
-        results.push({ reportId: self.id, email: self.email, newManagerId: input.targetManagerId, success: false, error: 'This is the new manager; they cannot report to themselves. Assign their manager individually.' });
+        results.push({ report_id: self.id, email: self.email, new_manager_id: input.target_manager_id, success: false, error: 'This is the new manager; they cannot report to themselves. Assign their manager individually.' });
       }
     } else {
       for (const a of input.assignments) {
-        if (a.newManagerId === userId) {
-          results.push({ reportId: a.reportId, email: 'unknown', newManagerId: a.newManagerId, success: false, error: 'cannot reassign to the departing manager' });
+        if (a.new_manager_id === userId) {
+          results.push({ report_id: a.report_id, email: 'unknown', new_manager_id: a.new_manager_id, success: false, error: 'cannot reassign to the departing manager' });
           continue;
         }
         try {
-          const report = directReports.rows.find((r: any) => r.id === a.reportId);
+          const report = directReports.rows.find((r: any) => r.id === a.report_id);
           if (report) {
-            await updatePerson(a.reportId, { reports_to_id: a.newManagerId });
+            await updatePerson(a.report_id, { reports_to_id: a.new_manager_id });
             reassignedCount++;
-            results.push({ reportId: a.reportId, email: report.email, newManagerId: a.newManagerId, success: true });
+            results.push({ report_id: a.report_id, email: report.email, new_manager_id: a.new_manager_id, success: true });
           } else {
-            results.push({ reportId: a.reportId, email: 'unknown', newManagerId: a.newManagerId, success: false, error: 'Report not found under this manager' });
+            results.push({ report_id: a.report_id, email: 'unknown', new_manager_id: a.new_manager_id, success: false, error: 'Report not found under this manager' });
           }
         } catch (e: any) {
-          results.push({ reportId: a.reportId, email: 'unknown', newManagerId: a.newManagerId, success: false, error: changeRefusal(e) });
+          results.push({ report_id: a.report_id, email: 'unknown', new_manager_id: a.new_manager_id, success: false, error: changeRefusal(e) });
         }
       }
     }
@@ -141,30 +141,30 @@ export class OrgPolicyService {
     for (const r of results) {
       if (!r.success) continue;
       try {
-        const rep = await db.query('SELECT google_workspace_id FROM person_directory WHERE id = $1 AND organization_id = $2', [r.reportId, organizationId]);
+        const rep = await db.query('SELECT google_workspace_id FROM person_directory WHERE id = $1 AND organization_id = $2', [r.report_id, organizationId]);
         const gwId = rep.rows[0]?.google_workspace_id;
         if (!gwId) continue;
-        const mgr = await db.query('SELECT email FROM person_directory WHERE id = $1 AND organization_id = $2', [r.newManagerId, organizationId]);
+        const mgr = await db.query('SELECT email FROM person_directory WHERE id = $1 AND organization_id = $2', [r.new_manager_id, organizationId]);
         const managerEmail = mgr.rows[0]?.email;
         if (!managerEmail) continue;
         const gw = await googleWorkspaceService.updateUser(organizationId, gwId, { managerEmail });
         if (!gw.success) {
-          await this.revertLocalManager(organizationId, r.reportId, userId);
+          await this.revertLocalManager(organizationId, r.report_id, userId);
           r.success = false;
           r.error = `Google Workspace rejected the manager change: ${gw.error}`;
           reassignedCount = Math.max(0, reassignedCount - 1);
         }
       } catch (e: any) {
-        logger.warn('Google manager change failed during reassignment', { organizationId, reportId: r.reportId, error: e?.message });
-        await this.revertLocalManager(organizationId, r.reportId, userId);
+        logger.warn('Google manager change failed during reassignment', { organizationId, reportId: r.report_id, error: e?.message });
+        await this.revertLocalManager(organizationId, r.report_id, userId);
         r.success = false;
         r.error = 'Google Workspace update failed';
         reassignedCount = Math.max(0, reassignedCount - 1);
       }
     }
 
-    logger.info('Direct reports reassigned', { organizationId, userId, totalReports: directReports.rows.length, reassignedCount });
-    return { totalReports: directReports.rows.length, reassignedCount, results };
+    logger.info('Direct reports reassigned', { organizationId, userId, total_reports: directReports.rows.length, reassignedCount });
+    return { total_reports: directReports.rows.length, reassigned_count: reassignedCount, results };
   }
 
   /**
@@ -180,19 +180,19 @@ export class OrgPolicyService {
   }
 
   /**
-   * Parse an optional `reassignReports` request-body value into a ReassignInput.
+   * Parse an optional `reassign_reports` request-body value into a ReassignInput.
    * Returns null when absent; throws on a malformed value.
    */
   parseReassignInput(raw: unknown): ReassignInput | null {
     if (raw === undefined || raw === null) return null;
     const v = raw as any;
-    if (v.mode === 'all_to_one' && typeof v.targetManagerId === 'string' && v.targetManagerId) {
-      return { mode: 'all_to_one', targetManagerId: v.targetManagerId };
+    if (v.mode === 'all_to_one' && typeof v.target_manager_id === 'string' && v.target_manager_id) {
+      return { mode: 'all_to_one', target_manager_id: v.target_manager_id };
     }
     if (v.mode === 'individual' && Array.isArray(v.assignments) && v.assignments.length > 0) {
       return { mode: 'individual', assignments: v.assignments };
     }
-    throw new ReassignInputError('reassignReports must be { mode: "all_to_one", targetManagerId } or { mode: "individual", assignments: [{ reportId, newManagerId }] }');
+    throw new ReassignInputError('reassign_reports must be { mode: "all_to_one", target_manager_id } or { mode: "individual", assignments: [{ report_id, new_manager_id }] }');
   }
 }
 

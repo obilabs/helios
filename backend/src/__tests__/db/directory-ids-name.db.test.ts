@@ -109,7 +109,7 @@ run('Directory ids use the shared vocabulary names (real database)', () => {
   describe('a person: department_id, cost_center_name, employment_type_name', () => {
     it('create stores them; the old names are not read', async () => {
       const made = await request(app).post('/api/v1/organization/users').set(as(ids.owner)).send({
-        email: `cara@${domain}`, firstName: 'Cara', lastName: 'Test', passwordSetupMethod: 'admin_set', password: `Pw-${tag}-secret!`,
+        email: `cara@${domain}`, first_name: 'Cara', last_name: 'Test', password_setup_method: 'admin_set', password: `Pw-${tag}-secret!`,
         department_id: refs.engineering, cost_center_name: 'Research', employment_type_name: 'Contractor',
       });
       expect(made.status).toBe(201);
@@ -119,7 +119,7 @@ run('Directory ids use the shared vocabulary names (real database)', () => {
       expect(row.employment_type_id).toEqual(expect.any(String));
 
       const old = await request(app).post('/api/v1/organization/users').set(as(ids.owner)).send({
-        email: `dov@${domain}`, firstName: 'Dov', lastName: 'Test', passwordSetupMethod: 'admin_set', password: `Pw-${tag}-secret!`,
+        email: `dov@${domain}`, first_name: 'Dov', last_name: 'Test', password_setup_method: 'admin_set', password: `Pw-${tag}-secret!`,
         departmentId: refs.engineering, costCenter: 'Research', employeeType: 'Contractor', // vocabulary-allow: the old names, not read
       });
       expect(old.status).toBe(201);

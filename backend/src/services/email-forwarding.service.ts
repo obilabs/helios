@@ -5,8 +5,8 @@ import type { GoogleCall } from '../lib/in-process-request.js';
 
 interface EmailForwardingConfig {
   enabled: boolean;
-  forwardTo: string[];
-  autoReply?: {
+  forward_to: string[];
+  auto_reply?: {
     enabled: boolean;
     message: string;
   };
@@ -40,7 +40,7 @@ export async function createHiddenForwardingGroup(
 
     // 2. Add forwarding recipients as members; a recipient Google refuses is a failure.
     const refused: string[] = [];
-    for (const recipientEmail of config.forwardTo) {
+    for (const recipientEmail of config.forward_to) {
       const added = await google('POST', `admin/directory/v1/groups/${encodeURIComponent(user.email)}/members`, {
         email: recipientEmail,
         role: 'MEMBER',
@@ -63,9 +63,9 @@ export async function createHiddenForwardingGroup(
         metadata: {
           originalUserId: user.id,
           originalUserEmail: user.email,
-          forwardingTo: config.forwardTo,
+          forwardingTo: config.forward_to,
           purpose: 'email_forwarding',
-          autoReply: config.autoReply,
+          autoReply: config.auto_reply,
           createdAt: new Date()
         },
       });
@@ -77,7 +77,7 @@ export async function createHiddenForwardingGroup(
     logger.info('Hidden forwarding group created', {
       groupEmail: user.email,
       groupId: groupData.id,
-      forwardingTo: config.forwardTo
+      forwardingTo: config.forward_to
     });
 
     if (refused.length > 0) {

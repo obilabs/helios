@@ -3,16 +3,7 @@ import { AlertTriangle, KeyRound } from 'lucide-react';
 import './SetupPassword.css';
 import { signOut } from '../lib/auth-client';
 import { setupTokenFromAddress, setupAddressWithFragment } from '../lib/setupLink';
-
-/** `{ data: {...} }` when the link is good, `{ error: { code, message } }` when not. */
-interface VerificationResult {
-  data?: {
-    email: string;
-    firstName: string;
-    lastName: string;
-  };
-  error?: unknown;
-}
+import type { SetupLinkReply, SetupPasswordReply } from '../lib/setupReplies';
 
 /**
  * The API returns `error` as `{ code, message }`, not a string (see
@@ -33,7 +24,7 @@ function errorText(error: unknown, fallback: string): string {
 export function SetupPassword() {
   const [loading, setLoading] = useState(true);
   const [token, setToken] = useState<string | null>(null);
-  const [userInfo, setUserInfo] = useState<VerificationResult['data'] | null>(null);
+  const [userInfo, setUserInfo] = useState<SetupLinkReply['data'] | null>(null);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +61,7 @@ export function SetupPassword() {
         body: JSON.stringify({ token: tokenValue })
       });
 
-      const data: VerificationResult = await response.json();
+      const data: SetupLinkReply = await response.json();
 
       if (!response.ok || !data.data) {
         setTokenError(errorText(data.error, 'Invalid or expired token'));
@@ -117,7 +108,7 @@ export function SetupPassword() {
         })
       });
 
-      const data = await response.json();
+      const data: SetupPasswordReply = await response.json();
 
       if (!response.ok || !data?.data) {
         setError(errorText(data?.error, 'Failed to set password'));
@@ -136,7 +127,7 @@ export function SetupPassword() {
       localStorage.removeItem('helios_user');
       localStorage.removeItem('helios_organization');
 
-      window.location.href = data.data?.googlePasswordSet ? '/?setup=complete&google=1' : '/?setup=complete';
+      window.location.href = data.data?.google_password_set ? '/?setup=complete&google=1' : '/?setup=complete';
     } catch {
       setError('An error occurred. Please try again.');
     } finally {
@@ -188,7 +179,7 @@ export function SetupPassword() {
           <div className="setup-logo"><KeyRound size={48} /></div>
           <h1>Set Up Your Password</h1>
           <p className="setup-subtitle">
-            Welcome, {userInfo?.firstName}! Please create a password for your account.
+            Welcome, {userInfo?.first_name}! Please create a password for your account.
           </p>
         </div>
 

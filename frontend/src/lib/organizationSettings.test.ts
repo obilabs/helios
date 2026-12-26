@@ -40,18 +40,18 @@ describe('organization and settings reads', () => {
   });
 
   it('reads sync settings and their deletion default', async () => {
-    stub({ data: { intervalSeconds: 900, autoSyncEnabled: true, deletionDefault: 'suspend' } });
+    stub({ data: { interval_seconds: 900, auto_sync_enabled: true, deletion_default: 'suspend' } });
     const settings = await loadSyncSettings();
     expect(deletionDefaultOf(settings)).toBe('suspend');
     expect(deletionDefaultOf(null)).toBe('delete');
-    expect(deletionDefaultOf({ deletionDefault: 'archive' as never })).toBe('delete');
+    expect(deletionDefaultOf({ deletion_default: 'archive' as never })).toBe('delete');
   });
 
   it('reads licence limits, delegations and administrators from { data }', async () => {
     stub({ data: { google: 25, microsoft: null } });
     await expect(loadLicenseLimits()).resolves.toEqual({ google: 25, microsoft: null });
-    stub({ data: { delegations: [{ mailbox: 'a@example.test', delegates: [] }], mailboxesChecked: 3, errors: [] } });
-    await expect(loadDelegations()).resolves.toMatchObject({ mailboxesChecked: 3 });
+    stub({ data: { delegations: [{ mailbox: 'a@example.test', delegates: [] }], mailboxes_checked: 3, errors: [] } });
+    await expect(loadDelegations()).resolves.toMatchObject({ mailboxes_checked: 3 });
     stub({ data: [{ id: organization.id, email: 'a@example.test' }] });
     await expect(loadAdmins()).resolves.toHaveLength(1);
   });

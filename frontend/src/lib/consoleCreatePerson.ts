@@ -1,4 +1,5 @@
 import { errorText } from './errorText';
+import type { PersonCreateBody } from './people';
 /**
  * Creating a person from the Developer Console.
  *
@@ -42,18 +43,18 @@ const PARTIALLY_APPLIED = / was created, but /;
 
 export async function createPersonFromConsole(api: ConsoleApi, p: NewPerson, out: ConsoleOut): Promise<CreateResult> {
   out('info', `Creating ${p.email} in ${p.inGoogle ? 'Google Workspace, then Helios' : 'Helios'}`);
-  const body = {
+  const body: PersonCreateBody = {
     email: p.email,
-    firstName: p.firstName,
-    lastName: p.lastName,
+    first_name: p.firstName,
+    last_name: p.lastName,
     department: p.department || null,
     job_title_name: p.job_title_name || null,
     role: p.role || 'user',
     password: p.password,
-    passwordSetupMethod: 'admin_set',
-    createInGoogle: p.inGoogle,
-    organizationalUnit: p.ou || null,
-    changePasswordAtNextLogin: p.changePasswordAtNextLogin !== false,
+    password_setup_method: 'admin_set',
+    create_in_google: p.inGoogle,
+    organizational_unit: p.ou || null,
+    change_password_at_next_login: p.changePasswordAtNextLogin !== false,
   };
 
   let message: string;

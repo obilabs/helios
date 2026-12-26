@@ -122,10 +122,10 @@ class GAMParityTester {
       console.log('   📡 Calling Helios API...');
       const heliosResponse = await this.callHeliosAPI('POST', '/api/v1/organization/users', {
         email: testEmail,
-        firstName: 'Test',
-        lastName: 'User',
+        first_name: 'Test',
+        last_name: 'User',
         role: 'user',
-        passwordSetupMethod: 'admin_set',
+        password_setup_method: 'admin_set',
         password: 'Secret123!'
       });
 

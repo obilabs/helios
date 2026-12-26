@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, UserPlus, X, Mail, AlertTriangle } from 'lucide-react';
 import { authFetch, apiPath, messageOf } from '../config/api';
-import { loadDelegations } from '../lib/organizationSettings';
+import { loadDelegations, type DelegationChange } from '../lib/organizationSettings';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './Delegations.css';
 import { errorText } from '../lib/errorText';
@@ -12,7 +12,7 @@ import { errorText } from '../lib/errorText';
  * grants mailbox access WITHOUT sharing the password — the safe way to let
  * someone cover an inbox (e.g. read a migrated user's mail).
  */
-interface Delegate { email: string; verificationStatus: string; }
+interface Delegate { email: string; verification_status: string; }
 interface MailboxDelegation { mailbox: string; delegates: Delegate[]; }
 
 export default function Delegations() {
@@ -31,7 +31,7 @@ export default function Delegations() {
     try {
       const list = await loadDelegations();
       setRows(list.delegations || []);
-      setChecked(list.mailboxesChecked || 0);
+      setChecked(list.mailboxes_checked || 0);
     } catch (e: unknown) {
       setError(messageOf(e, 'Failed to load delegations'));
     } finally {
@@ -49,7 +49,7 @@ export default function Delegations() {
       const res = await authFetch(apiPath('/organization/delegations'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mailbox: mailbox.trim(), delegateEmail: delegateEmail.trim() }),
+        body: JSON.stringify({ mailbox: mailbox.trim(), delegate_email: delegateEmail.trim() } satisfies DelegationChange),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(errorText(json.error, 'Failed to add delegate'));
@@ -77,7 +77,7 @@ export default function Delegations() {
       const res = await authFetch(apiPath('/organization/delegations'), {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mailbox: mb, delegateEmail: del }),
+        body: JSON.stringify({ mailbox: mb, delegate_email: del } satisfies DelegationChange),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(errorText(json.error, 'Failed to remove delegate'));
@@ -125,7 +125,7 @@ export default function Delegations() {
                 {r.delegates.map((d) => (
                   <span className="deleg-chip" key={d.email}>
                     {d.email}
-                    <span className={`deleg-status ${d.verificationStatus === 'accepted' ? 'ok' : ''}`}>{d.verificationStatus}</span>
+                    <span className={`deleg-status ${d.verification_status === 'accepted' ? 'ok' : ''}`}>{d.verification_status}</span>
                     <button className="deleg-remove" title="Remove delegate" onClick={() => remove(r.mailbox, d.email)} disabled={busy}><X size={12} /></button>
                   </span>
                 ))}

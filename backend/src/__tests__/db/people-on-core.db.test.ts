@@ -275,19 +275,19 @@ run('/organization/users person routes on core reply shapes (real database)', ()
 
   it('create: core people.create; refusals are error replies, the role refusals too', async () => {
     const made = await call('post', '/users', ids.owner, {
-      email: `dana@${domain}`, firstName: 'Dana', lastName: 'Test', passwordSetupMethod: 'admin_set', password: SECRETS.password,
+      email: `dana@${domain}`, first_name: 'Dana', last_name: 'Test', password_setup_method: 'admin_set', password: SECRETS.password,
     });
     expect(made.status).toBe(201);
     expect(parseCoreReply('people.create', made.body).data).toMatchObject({ email: `dana@${domain}`, first_name: 'Dana', person_type: 'staff' });
 
     const again = await call('post', '/users', ids.owner, {
-      email: `dana@${domain}`, firstName: 'Dana', lastName: 'Test', passwordSetupMethod: 'admin_set', password: SECRETS.password,
+      email: `dana@${domain}`, first_name: 'Dana', last_name: 'Test', password_setup_method: 'admin_set', password: SECRETS.password,
     });
     expect([again.status, code(again.body)]).toEqual([409, 'conflict']);
-    const bad = await call('post', '/users', ids.owner, { email: 'nope', firstName: 'A', lastName: 'B', passwordSetupMethod: 'admin_set', password: SECRETS.password });
+    const bad = await call('post', '/users', ids.owner, { email: 'nope', first_name: 'A', last_name: 'B', password_setup_method: 'admin_set', password: SECRETS.password });
     expect([bad.status, code(bad.body)]).toEqual([400, 'invalid_request']);
     const admin = await call('post', '/users', ids.owner, {
-      email: `eve@${domain}`, firstName: 'Eve', lastName: 'Test', role: 'admin', passwordSetupMethod: 'admin_set', password: SECRETS.password,
+      email: `eve@${domain}`, first_name: 'Eve', last_name: 'Test', role: 'admin', password_setup_method: 'admin_set', password: SECRETS.password,
     });
     expect(admin.status).toBe(400);
     expect(admin.body).toEqual({
@@ -296,7 +296,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
 
     // A setup link waiting in the outgoing queue: created, 202.
     const queued = await call('post', '/users', ids.owner, {
-      email: `fay@${domain}`, firstName: 'Fay', lastName: 'Test', passwordSetupMethod: 'email_link', alternateEmail: `fay.home@other-${domain}`,
+      email: `fay@${domain}`, first_name: 'Fay', last_name: 'Test', password_setup_method: 'email_link', alternate_email: `fay.home@other-${domain}`,
     });
     expect(queued.status).toBe(202);
     expect(parseCoreReply('people.create', queued.body).data).toMatchObject({ email: `fay@${domain}` });
@@ -310,8 +310,8 @@ run('/organization/users person routes on core reply shapes (real database)', ()
        VALUES ($1, 'google_workspace', 'Google-Apps/1010020027', 'A Google licence', now()) RETURNING id`, [org])).rows[0].id);
     const assign = jest.mocked(googleWorkspaceService.assignGoogleLicense);
     const ok = await call('post', '/users', ids.owner, {
-      email: `gus@${domain}`, firstName: 'Gus', lastName: 'Test', passwordSetupMethod: 'admin_set', password: SECRETS.password,
-      createInGoogle: true, licenseId,
+      email: `gus@${domain}`, first_name: 'Gus', last_name: 'Test', password_setup_method: 'admin_set', password: SECRETS.password,
+      create_in_google: true, license_id: licenseId,
     });
     expect(ok.status).toBe(201);
     expect(assign).toHaveBeenLastCalledWith(org, `gus@${domain}`, '1010020027', 'Google-Apps');
@@ -323,16 +323,16 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     const licence = jest.spyOn(googleWorkspaceService, 'assignGoogleLicense').mockImplementationOnce(async () =>
       ({ success: false, error: SECRETS.googleText }) as any);
     const partial = await call('post', '/users', ids.owner, {
-      email: `hal@${domain}`, firstName: 'Hal', lastName: 'Test', passwordSetupMethod: 'admin_set', password: SECRETS.password,
-      createInGoogle: true, licenseId: 'Google-Apps/1010020027',
+      email: `hal@${domain}`, first_name: 'Hal', last_name: 'Test', password_setup_method: 'admin_set', password: SECRETS.password,
+      create_in_google: true, license_id: 'Google-Apps/1010020027',
     });
     expect(licence).toHaveBeenCalled();
     expect([partial.status, code(partial.body)]).toEqual([502, 'partially_applied']);
     expect(partial.body.error.details.failed_steps).toEqual(['google_licence']);
     // A licence the workspace does not have: said, never passed over.
     const unknown = await call('post', '/users', ids.owner, {
-      email: `uma@${domain}`, firstName: 'Uma', lastName: 'Test', passwordSetupMethod: 'admin_set', password: SECRETS.password,
-      createInGoogle: true, licenseId: randomUUID(),
+      email: `uma@${domain}`, first_name: 'Uma', last_name: 'Test', password_setup_method: 'admin_set', password: SECRETS.password,
+      create_in_google: true, license_id: randomUUID(),
     });
     expect([unknown.status, unknown.body.error.details.failed_steps]).toEqual([502, ['google_licence']]);
     expect(licence).toHaveBeenCalledTimes(2);
@@ -342,27 +342,27 @@ run('/organization/users person routes on core reply shapes (real database)', ()
   });
 
   it('update: core people.update; a platform refusal is partially_applied; the field and role refusals are error replies', async () => {
-    const res = await call('put', `/users/${ids.ana}`, ids.owner, { firstName: 'Anna' });
+    const res = await call('put', `/users/${ids.ana}`, ids.owner, { first_name: 'Anna' });
     expect(res.status).toBe(200);
     expect(parseCoreReply('people.update', res.body).data).toMatchObject({ id: ids.ana, first_name: 'Anna' });
 
     google.refuse = true;
-    const partial = await call('put', `/users/${ids.linked}`, ids.owner, { lastName: 'Changed' });
+    const partial = await call('put', `/users/${ids.linked}`, ids.owner, { last_name: 'Changed' });
     google.refuse = false;
     expect([partial.status, code(partial.body)]).toEqual([502, 'partially_applied']);
     expect(partial.body.error.details).toMatchObject({ person_id: ids.linked, warnings: ['Google Workspace refused the change'] });
 
-    const synced = await call('put', `/users/${ids.linked}`, ids.owner, { lastName: 'Again' });
+    const synced = await call('put', `/users/${ids.linked}`, ids.owner, { last_name: 'Again' });
     expect(parseCoreReply('people.update', synced.body).data).toMatchObject({ last_name: 'Again' });
 
-    const field = await call('put', `/users/${ids.ana}`, ids.tech, { googleWorkspaceId: 'g-x' });
+    const field = await call('put', `/users/${ids.ana}`, ids.tech, { google_workspace_id: 'g-x' });
     expect(field.status).toBe(403);
     expect(field.body).toEqual({ error: { code: 'forbidden', message: 'You do not have permission to change this field.', details: { permission: 'admin:full' } } });
     const grant = await call('put', `/users/${ids.ana}`, ids.owner, { role: 'admin' });
     expect(grant.body).toEqual({ error: { code: 'role_not_allowed', message: 'Administrator access cannot be granted by editing a user. Grant it in Settings > Roles & Admins.' } });
     const loop = await call('put', `/users/${ids.ana}`, ids.owner, { reports_to_id: ids.ben });
     expect([loop.status, code(loop.body)]).toEqual([400, 'invalid_request']);
-    const missing = await call('put', `/users/${randomUUID()}`, ids.owner, { firstName: 'X' });
+    const missing = await call('put', `/users/${randomUUID()}`, ids.owner, { first_name: 'X' });
     expect(missing.status).toBe(404);
   });
 
@@ -376,11 +376,11 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     expect(withReports.body.error.details.orphans.map((o: Row) => o.id)).toEqual([ids.ben]);
 
     google.refuse = true;
-    const refused = await call('delete', `/users/${ids.linked}`, ids.owner, { googleAction: 'suspend' });
+    const refused = await call('delete', `/users/${ids.linked}`, ids.owner, { google_action: 'suspend' });
     google.refuse = false;
     expect([refused.status, code(refused.body)]).toEqual([502, 'upstream_error']);
 
-    const gone = await call('delete', `/users/${ids.linked}`, ids.owner, { googleAction: 'suspend', reason: 'left' });
+    const gone = await call('delete', `/users/${ids.linked}`, ids.owner, { google_action: 'suspend', reason: 'left' });
     expect(gone.status).toBe(200);
     expect(parseCoreReply('people.delete', gone.body).data).toMatchObject({ id: ids.linked, deleted_reason: 'left' });
     expect((parseCoreReply('people.delete', gone.body).data as Row).deleted_at).not.toBeNull();
@@ -408,8 +408,8 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     // Created in Google with a setup link: the first Google password is kept for one reveal.
     const createUser = googleWorkspaceService.createUser as unknown as jest.Mock;
     const made = await call('post', '/users', ids.owner, {
-      email: `ivy@${domain}`, firstName: 'Ivy', lastName: 'Test', passwordSetupMethod: 'email_link',
-      alternateEmail: `ivy.home@other-${domain}`, createInGoogle: true,
+      email: `ivy@${domain}`, first_name: 'Ivy', last_name: 'Test', password_setup_method: 'email_link',
+      alternate_email: `ivy.home@other-${domain}`, create_in_google: true,
     });
     expect([201, 202]).toContain(made.status);
     const ivy = (parseCoreReply('people.create', made.body).data as Row).id as string;
@@ -423,7 +423,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
 
     // Deleted without a snapshot: said, without the snapshot service's words.
     jest.spyOn(userSnapshotService, 'capture').mockImplementationOnce(async () => ({ success: false, error: SECRETS.googleText }) as any);
-    expect((await call('delete', `/users/${ivy}`, ids.owner, { googleAction: 'suspend' })).status).toBe(200);
+    expect((await call('delete', `/users/${ivy}`, ids.owner, { google_action: 'suspend' })).status).toBe(200);
     expect((await notices(ivy)).filter((n) => n.action === 'delete').map((n) => n.code)).toEqual(['snapshot_not_taken']);
 
     // Restored while Google still has the account: Helios record only, and the delete note is gone.
@@ -439,7 +439,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
 
     // Created with a password the admin set: nothing to reveal, so no hint.
     const set = await call('post', '/users', ids.owner, {
-      email: `jo@${domain}`, firstName: 'Jo', lastName: 'Test', passwordSetupMethod: 'admin_set', password: SECRETS.password, createInGoogle: true,
+      email: `jo@${domain}`, first_name: 'Jo', last_name: 'Test', password_setup_method: 'admin_set', password: SECRETS.password, create_in_google: true,
     });
     expect(await notices((parseCoreReply('people.create', set.body).data as Row).id as string)).toEqual([]);
   });
@@ -453,7 +453,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
       ['get', `/users/${ids.ana}/details`],
       ['get', `/users/${ids.ben}/details`],
       ['put', `/users/${ids.ben}`, { job_title_name: 'Engineer' }],
-      ['post', '/users', { email: `sweep-${randomUUID().slice(0, 6)}@${domain}`, firstName: 'S', lastName: 'W', passwordSetupMethod: 'admin_set', password: SECRETS.password }],
+      ['post', '/users', { email: `sweep-${randomUUID().slice(0, 6)}@${domain}`, first_name: 'S', last_name: 'W', password_setup_method: 'admin_set', password: SECRETS.password }],
       ['delete', `/users/${randomUUID()}`, {}],
       ['patch', `/users/${randomUUID()}/restore`, {}],
     ];

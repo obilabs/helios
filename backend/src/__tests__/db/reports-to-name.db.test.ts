@@ -113,14 +113,14 @@ run('The person someone reports to is reports_to_id (real database)', () => {
   describe('a person: POST and PUT /organization/users', () => {
     it('create stores reports_to_id; an old name is refused and nobody is made', async () => {
       const made = await request(app).post('/api/v1/organization/users').set(as(ids.owner)).send({
-        email: `dee@${domain}`, firstName: 'Dee', lastName: 'Test', passwordSetupMethod: 'admin_set', password: `Pw-${tag}-secret!`,
+        email: `dee@${domain}`, first_name: 'Dee', last_name: 'Test', password_setup_method: 'admin_set', password: `Pw-${tag}-secret!`,
         reports_to_id: ids.ben,
       });
       expect(made.status).toBe(201);
       expect(await reportsTo(String(made.body.data.id))).toBe(ids.ben);
 
       const old = await request(app).post('/api/v1/organization/users').set(as(ids.owner)).send({
-        email: `eve@${domain}`, firstName: 'Eve', lastName: 'Test', passwordSetupMethod: 'admin_set', password: `Pw-${tag}-secret!`,
+        email: `eve@${domain}`, first_name: 'Eve', last_name: 'Test', password_setup_method: 'admin_set', password: `Pw-${tag}-secret!`,
         reportingManagerId: ids.ben, // vocabulary-allow: the old name, refused
       });
       refusedOldName(old, 'reportingManagerId'); // vocabulary-allow: the old name, refused

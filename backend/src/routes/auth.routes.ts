@@ -48,9 +48,9 @@ const router = Router();
  *                     email:
  *                       type: string
  *                       format: email
- *                     firstName:
+ *                     first_name:
  *                       type: string
- *                     lastName:
+ *                     last_name:
  *                       type: string
  *       400:
  *         description: "No token (`token_required`), or an invalid or expired token, or the account is not active (`invalid_token`)"
@@ -100,8 +100,8 @@ router.post('/verify-setup-token', asyncHandler(async (req: Request, res: Respon
 
   return ok(res, {
     email: user.email,
-    firstName: user.first_name,
-    lastName: user.last_name
+    first_name: user.first_name,
+    last_name: user.last_name
   });
 }));
 
@@ -142,7 +142,7 @@ router.post('/verify-setup-token', asyncHandler(async (req: Request, res: Respon
  *                 data:
  *                   type: object
  *                   properties:
- *                     googlePasswordSet:
+ *                     google_password_set:
  *                       type: boolean
  *                       description: True when the same password was set on the person's Google account
  *                     message:
@@ -251,7 +251,7 @@ router.post('/setup-password',
     // No token and no session: choosing a password is not a sign-in. The
     // person signs in on the sign-in page, through the same gate as everyone.
     return ok(res, {
-      googlePasswordSet,
+      google_password_set: googlePasswordSet,
       message: googlePasswordSet
         ? 'Password set. It is also your Google password now.'
         : 'Password set successfully'

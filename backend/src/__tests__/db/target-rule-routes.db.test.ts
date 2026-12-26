@@ -123,8 +123,8 @@ run('The target rule through the routes (real database)', () => {
       expect(p.rows[0].job_title_name).toBe('Coordinator');
     });
 
-    it('cannot suspend: isActive needs accounts:write', async () => {
-      const res = await put(ids.tech, ids.member, { isActive: false });
+    it('cannot suspend: is_active needs accounts:write', async () => {
+      const res = await put(ids.tech, ids.member, { is_active: false });
       expect([res.status, res.body.error?.details?.permission]).toEqual([403, 'accounts:write']);
       expect(await statusOf(ids.member)).toBe('active');
     });
@@ -132,7 +132,7 @@ run('The target rule through the routes (real database)', () => {
     it('cannot lift a block: unblock needs admin:full', async () => {
       const { suspendAccount, isBlocked, reinstateAccount } = await import('../../lib/accounts.js');
       await suspendAccount(ids.second, ids.admin, 'test block', 'blocked');
-      const res = await put(ids.tech, ids.second, { isActive: true, unblock: true });
+      const res = await put(ids.tech, ids.second, { is_active: true, unblock: true });
       expect([res.status, res.body.error?.details?.permission]).toEqual([403, 'accounts:write']);
       const unblockOnly = await put(ids.tech, ids.second, { unblock: true });
       expect([unblockOnly.status, unblockOnly.body.error?.details?.permission]).toEqual([403, 'admin:full']);
@@ -142,7 +142,7 @@ run('The target rule through the routes (real database)', () => {
     });
 
     it('cannot link a Google Workspace or Microsoft 365 account, or change what the account is for', async () => {
-      for (const body of [{ googleWorkspaceId: `g-${tag}` }, { microsoft365Id: `m-${tag}` }, { accountPurpose: 'service' }]) {
+      for (const body of [{ google_workspace_id: `g-${tag}` }, { microsoft_365_id: `m-${tag}` }, { account_purpose: 'service' }]) {
         const res = await put(ids.tech, ids.member, body);
         expect([Object.keys(body)[0], res.status, res.body.error?.details?.permission]).toEqual([Object.keys(body)[0], 403, 'admin:full']);
       }
@@ -157,7 +157,7 @@ run('The target rule through the routes (real database)', () => {
          VALUES ($1, $2, 'google_workspace', $3, $4)`,
         [org, ids.admin, sub, email('admin')],
       );
-      const res = await put(ids.admin, ids.member, { googleWorkspaceId: sub });
+      const res = await put(ids.admin, ids.member, { google_workspace_id: sub });
       expect([res.status, res.body.error?.code]).toEqual([403, 'own_account']);
       const holder = await db.query('SELECT person_id FROM platform_accounts WHERE organization_id = $1 AND external_id = $2', [org, sub]);
       expect(holder.rows[0].person_id).toBe(ids.admin);
@@ -270,7 +270,7 @@ run('The target rule through the routes (real database)', () => {
 
     it('mailbox delegation on the owner\'s Google address is refused for an admin', async () => {
       const res = await request(await app('organization.routes.js')).post('/r/delegations').set(as(ids.admin))
-        .send({ mailbox: `ceo@${domain}`, delegateEmail: email('admin') });
+        .send({ mailbox: `ceo@${domain}`, delegate_email: email('admin') });
       expect([res.status, res.body.error?.code]).toEqual([403, 'owner_only']);
     });
 
@@ -302,7 +302,7 @@ run('The target rule through the routes (real database)', () => {
     it('a technician cannot move an administrator to a new manager through reassign-reports', async () => {
       await db.query('UPDATE people SET reports_to_id = $1 WHERE id = $2', [ids.second, ids.admin]);
       const res = await request(await app('organization.routes.js')).post(`/r/users/${ids.second}/reassign-reports`)
-        .set(as(ids.tech)).send({ mode: 'all_to_one', targetManagerId: ids.member });
+        .set(as(ids.tech)).send({ mode: 'all_to_one', target_manager_id: ids.member });
       expect([res.status, res.body.error?.code]).toEqual([403, 'admin_only']);
       const p = await db.query('SELECT reports_to_id FROM people WHERE id = $1', [ids.admin]);
       expect(p.rows[0].reports_to_id).toBe(ids.second);

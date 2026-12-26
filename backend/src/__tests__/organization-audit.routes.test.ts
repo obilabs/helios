@@ -173,7 +173,7 @@ describe('organization user REST mutations write the audit trail', () => {
   it('POST /organization/users audits user creation', async () => {
     const res = await request(buildApp())
       .post('/organization/users')
-      .send({ email: 'new@corp.test', firstName: 'New', lastName: 'User', password: 'password123', role: 'user' });
+      .send({ email: 'new@corp.test', first_name: 'New', last_name: 'User', password: 'password123', role: 'user' });
 
     expect(res.status).toBe(201);
     const entry = auditFor('person.create');
@@ -187,7 +187,7 @@ describe('organization user REST mutations write the audit trail', () => {
   it('PUT /organization/users/:id audits a profile update', async () => {
     const res = await request(buildApp())
       .put('/organization/users/user-2')
-      .send({ firstName: 'Changed' });
+      .send({ first_name: 'Changed' });
 
     expect(res.status).toBe(200);
     const entry = auditFor('person.update');
