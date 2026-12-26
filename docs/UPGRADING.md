@@ -143,6 +143,16 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **An offboarding names one person.** `POST /api/v1/lifecycle/offboard` reads
+  `person_id`, and `person_id`, `person_email` and `email` inside `config` and
+  `config_overrides`: all that are sent must be the same person, or the answer
+  is 400 `target_mismatch`. The same goes for `PUT
+  /api/v1/lifecycle/scheduled-actions/{id}`. Changing or approving a scheduled
+  action now needs the right to act on its person, as scheduling it does. A
+  scheduled offboarding is checked again when it runs; one whose stored
+  settings name someone else fails with the reason, does nothing and is not
+  tried again. Forwarding, delegate, manager and transfer fields are not
+  affected.
 - **The lifecycle routes use snake_case field names**: onboarding and
   offboarding templates, runs, scheduled actions, logs and the dashboards.
   Permissions do not change. A request that still uses an old name is refused
