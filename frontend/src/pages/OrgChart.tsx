@@ -28,7 +28,6 @@ interface OrgChartData {
   root: OrgNode | null;
   orphans: OrgNode[];
   stats: {
-    person_count: number;
     max_depth: number;
     avg_span: number;
   };

@@ -33,8 +33,14 @@ describe('peopleService', () => {
       'GET /api/v1/people?limit=20&sort_by=name': { body: { data: [CARD], next_cursor: 'abc' } },
       'GET /api/v1/people?limit=20&cursor=abc&sort_by=name': { body: { data: [], next_cursor: null } },
     });
-    expect(await peopleService.listPeople({ limit: 20, sortBy: 'name' })).toEqual({ people: [CARD], nextCursor: 'abc' });
-    expect(await peopleService.listPeople({ limit: 20, cursor: 'abc', sortBy: 'name' })).toEqual({ people: [], nextCursor: null });
+    expect(await peopleService.listPeople({ limit: 20, sort_by: 'name' })).toEqual({ people: [CARD], nextCursor: 'abc' });
+    expect(await peopleService.listPeople({ limit: 20, cursor: 'abc', sort_by: 'name' })).toEqual({ people: [], nextCursor: null });
+  });
+
+  it('asks for a sort and each filter by its API name', async () => {
+    const path = 'GET /api/v1/people?sort_by=start_date&sort_order=desc&new_joiners_only=true&has_media=true';
+    stub({ [path]: { body: { data: [], next_cursor: null } } });
+    expect(await peopleService.listPeople({ sort_by: 'start_date', sort_order: 'desc', new_joiners_only: true, has_media: true })).toEqual({ people: [], nextCursor: null });
   });
 
   it('a refusal is null or empty, never a list', async () => {

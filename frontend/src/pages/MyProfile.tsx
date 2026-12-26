@@ -89,7 +89,7 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
   }, [loadProfile]);
 
   // Track form changes
-  const handleInputChange = (field: string, value: string) => {
+  const handleInputChange = (field: keyof typeof formData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
     setHasChanges(true);
   };

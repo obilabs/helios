@@ -15,7 +15,6 @@ interface UserData {
   emailVerified: boolean;
   twoFactorEnabled: boolean;
   last_sign_in_at?: Date;
-  created_at: Date;
 }
 
 interface UserProfileProps {
