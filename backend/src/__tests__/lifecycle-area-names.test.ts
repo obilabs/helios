@@ -88,7 +88,8 @@ jest.unstable_mockModule('../database/connection.js', () => ({
   },
 }));
 jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
-jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
+const checkTarget = jest.fn<(actor: string, target: string) => Promise<any>>();
+jest.unstable_mockModule('../lib/account-guard.js', () => ({ ...targetRuleAllowsAll, checkTarget }));
 let permissions = ['admin:full'];
 const session = (req: any, _res: any, next: any) => { req.user = { userId: 'u1', email: 'ada@example.test', organizationId: ORG, permissions }; next(); };
 jest.unstable_mockModule('../middleware/auth.js', () => ({ authenticateToken: session, requireAuth: session }));
@@ -112,6 +113,7 @@ const offConfig = jest.spyOn(userOffboardingService, 'executeOffboardingFromConf
 beforeEach(() => {
   permissions = ['admin:full'];
   sent.length = 0;
+  checkTarget.mockReset().mockImplementation(async (_actor, target) => ({ ok: true, personId: target }));
   rows = {
     onboarding_templates: ONBOARDING_ROW, offboarding_templates: OFFBOARDING_ROW, scheduled_user_actions: ACTION_ROW,
     user_lifecycle_logs: LOG_ROW, lifecycle_activity_feed: FEED_ROW, lifecycle_action_summary: SUMMARY_ROW,
@@ -231,6 +233,22 @@ describe('lifecycle requests: each field reaches its column', () => {
     expect(offTemplate).toHaveBeenCalledWith(ORG, 't2', 'p1', expect.objectContaining({ lastDay: new Date(AT), configOverrides: { reset_password: true } }));
     await request(app).post('/l/offboard').send({ config: { person_email: 'pat@example.test', drive_action: 'keep' } });
     expect(offConfig.mock.calls[0][1]).toEqual({ person_email: 'pat@example.test', drive_action: 'keep' });
+  });
+
+  it('the refusals name the new fields', async () => {
+    const said = async (path: string, body: Row) => {
+      const res = await request(app).post(`/l${path}`).send(body);
+      return [res.status, res.body.error.message];
+    };
+    const badDate = 'scheduled_for is not a valid date. Use an ISO date such as 2026-12-01T09:00:00Z.';
+    expect(await said('/onboard', { template_id: 't1', email: 'a@b.test', first_name: 'A', last_name: 'B', scheduled_for: 'x' })).toEqual([400, badDate]);
+    expect(await said('/offboard', { person_id: 'p1', template_id: 't2', scheduled_for: 'x' })).toEqual([400, badDate]);
+    expect(await said('/offboard', { template_id: 't2' })).toEqual([400, 'person_id is required.']);
+    expect(await said('/offboard', { config: { drive_action: 'keep' } })).toEqual([400, 'config.person_email is required.']);
+    checkTarget.mockClear();
+    expect(await said('/offboard', { person_id: 'p1', config: { person_email: 'sam@example.test' } }))
+      .toEqual([400, 'person_id and config.person_email name different people. Send one of them.']);
+    expect(checkTarget.mock.calls.map((c) => c[1])).toEqual(['p1', 'sam@example.test']);
   });
 
   it('list filters: is_active, action_type, person_id, from_date, to_date', async () => {
