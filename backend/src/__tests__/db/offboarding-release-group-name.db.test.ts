@@ -64,7 +64,7 @@ run('Offboarding template: group name for a released address (real database)', (
   it('stores the default when the field is missing or empty', async () => {
     const missing = await request(app()).post(T).send({ name: `Missing ${tag}` });
     expect(missing.status).toBe(201);
-    expect(missing.body.data.emailReleaseGroupName).toBe('{{full_name}} (offboarded)');
+    expect(missing.body.data.email_release_group_name).toBe('{{full_name}} (offboarded)');
 
     const empty = await request(app()).post(T).send({ name: `Empty ${tag}`, email_release_group_name: '   ' });
     expect(empty.status).toBe(201);
@@ -76,17 +76,17 @@ run('Offboarding template: group name for a released address (real database)', (
     const made = await request(app()).post(T).send({ name: `Custom ${tag}`, email_release_group_name: ' Mail for {{first_name}} ' });
     expect(made.status).toBe(201);
     const id = made.body.data.id;
-    expect(made.body.data.emailReleaseGroupName).toBe('Mail for {{first_name}}');
+    expect(made.body.data.email_release_group_name).toBe('Mail for {{first_name}}');
 
     const read = await request(app()).get(`${T}/${id}`);
-    expect(read.body.data.emailReleaseGroupName).toBe('Mail for {{first_name}}');
+    expect(read.body.data.email_release_group_name).toBe('Mail for {{first_name}}');
 
     const changed = await request(app()).put(`${T}/${id}`).send({ email_release_group_name: '{{last_name}} archive' });
     expect(changed.status).toBe(200);
-    expect(changed.body.data.emailReleaseGroupName).toBe('{{last_name}} archive');
+    expect(changed.body.data.email_release_group_name).toBe('{{last_name}} archive');
 
     const cleared = await request(app()).put(`${T}/${id}`).send({ email_release_group_name: '' });
-    expect(cleared.body.data.emailReleaseGroupName).toBe('{{full_name}} (offboarded)');
+    expect(cleared.body.data.email_release_group_name).toBe('{{full_name}} (offboarded)');
   });
 
   it('refuses a name longer than the column, and writes nothing', async () => {
