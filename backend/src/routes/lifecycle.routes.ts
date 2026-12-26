@@ -44,6 +44,17 @@ import {
 } from '../lib/api-reply.js';
 import { retiredReportsToName, retiredReportsToMessage } from '../lib/reports-to.js';
 import { retiredJobTitleName, retiredJobTitleOverride, retiredJobTitleMessage } from '../lib/job-title.js';
+import { refuseRetiredNames, retiredNamesCheck } from '../lib/retired-names.js';
+import {
+  OFFBOARDING_CONFIG_NAMES,
+  OFFBOARDING_TEMPLATE_NAMES,
+  OFFBOARD_NAMES,
+  ONBOARDING_CONFIG_NAMES,
+  ONBOARDING_TEMPLATE_NAMES,
+  ONBOARD_NAMES,
+  SCHEDULED_ACTION_NAMES,
+  SHARED_DRIVE_NAMES,
+} from '../lib/lifecycle-names.js';
 
 // Every lifecycle route answers core's reply shapes (lib/api-reply.ts):
 // `{ data }`, `{ data, next_cursor }` and `{ error: { code, message } }`.
@@ -105,9 +116,9 @@ function runReply(
   return ok(res, {
     succeeded: result.success,
     ...extra,
-    stepsCompleted: result.stepsCompleted,
-    stepsFailed: result.stepsFailed,
-    stepsSkipped: result.stepsSkipped,
+    steps_completed: result.stepsCompleted,
+    steps_failed: result.stepsFailed,
+    steps_skipped: result.stepsSkipped,
     errors: result.errors ?? [],
   }, result.success ? cleanStatus : 207);
 }
@@ -145,7 +156,7 @@ async function onboardingProgress(organizationId: string, requestId: string) {
     (t: any) => t.status !== 'completed' && t.status !== 'skipped' && isBeforeToday(t.due_date)
   ).length;
   const progressPercentage = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
-  return { totalTasks, completedTasks, overdueTasks, progressPercentage };
+  return { total_tasks: totalTasks, completed_tasks: completedTasks, overdue_tasks: overdueTasks, progress_percentage: progressPercentage };
 }
 
 const router = Router();
@@ -156,6 +167,26 @@ const router = Router();
  *   - name: Lifecycle
  *     description: User lifecycle management (onboarding, offboarding, scheduled actions)
  */
+
+// Request fields are snake_case; a name a field had before is refused, never
+// ignored (lib/retired-names.ts, lib/lifecycle-names.ts).
+const refuseOldTemplateFilter = refuseRetiredNames({ isActive: 'is_active' });
+const refuseOldOnboardingTemplate = refuseRetiredNames(ONBOARDING_TEMPLATE_NAMES);
+const refuseOldOffboardingTemplate = refuseRetiredNames(OFFBOARDING_TEMPLATE_NAMES);
+const refuseOldActionFilter = refuseRetiredNames({
+  actionType: 'action_type',
+  userId: 'person_id',
+  fromDate: 'from_date',
+  toDate: 'to_date',
+});
+const refuseOldLogFilter = refuseRetiredNames({
+  userId: 'person_id',
+  actionId: 'action_id',
+  actionType: 'action_type',
+});
+const refusedOldDrive = retiredNamesCheck(SHARED_DRIVE_NAMES);
+const refusedOldOnboardingConfig = retiredNamesCheck(ONBOARDING_CONFIG_NAMES);
+const refusedOldOffboardingConfig = retiredNamesCheck(OFFBOARDING_CONFIG_NAMES);
 
 // All routes require authentication
 router.use(authenticateToken);
@@ -174,7 +205,7 @@ router.use(authenticateToken);
  *       - SessionCookie: []
  *     parameters:
  *       - in: query
- *         name: isActive
+ *         name: is_active
  *         schema:
  *           type: boolean
  *       - in: query
@@ -185,17 +216,17 @@ router.use(authenticateToken);
  *       200:
  *         description: Onboarding templates
  */
-router.get('/onboarding-templates', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
+router.get('/onboarding-templates', requirePermission('lifecycle:read'), refuseOldTemplateFilter, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return noOrganization(res);
     const q = readListQuery(req, res);
     if (!q) return;
 
-    const { isActive, department_id } = req.query;
+    const { is_active, department_id } = req.query;
 
     const templates = await userOnboardingService.getTemplates(organizationId, {
-      isActive: isActive === 'true' ? true : isActive === 'false' ? false : undefined,
+      isActive: is_active === 'true' ? true : is_active === 'false' ? false : undefined,
       department_id: department_id as string | undefined,
     });
 
@@ -255,10 +286,11 @@ router.get('/onboarding-templates/:id', requirePermission('lifecycle:read'), asy
  *       201:
  *         description: Template created
  */
-router.post('/onboarding-templates', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/onboarding-templates', requirePermission('admin:full'), refuseOldOnboardingTemplate, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return noOrganization(res);
+    if (refusedOldDrive(res, req.body?.shared_drive_access)) return;
 
     const template = await userOnboardingService.createTemplate(
       organizationId,
@@ -292,8 +324,9 @@ router.post('/onboarding-templates', requirePermission('admin:full'), async (req
  *       404:
  *         description: Template not found
  */
-router.put('/onboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.put('/onboarding-templates/:id', requirePermission('admin:full'), refuseOldOnboardingTemplate, async (req: Request, res: Response) => {
   try {
+    if (refusedOldDrive(res, req.body?.shared_drive_access)) return;
     const template = await userOnboardingService.updateTemplate(req.params.id, req.body);
     if (!template) return notFound(res, 'Template not found.');
     return ok(res, template);
@@ -347,24 +380,24 @@ router.delete('/onboarding-templates/:id', requirePermission('admin:full'), asyn
  *       - SessionCookie: []
  *     parameters:
  *       - in: query
- *         name: isActive
+ *         name: is_active
  *         schema:
  *           type: boolean
  *     responses:
  *       200:
  *         description: Offboarding templates
  */
-router.get('/offboarding-templates', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
+router.get('/offboarding-templates', requirePermission('lifecycle:read'), refuseOldTemplateFilter, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return noOrganization(res);
     const q = readListQuery(req, res);
     if (!q) return;
 
-    const { isActive } = req.query;
+    const { is_active } = req.query;
 
     const templates = await userOffboardingService.getTemplates(organizationId, {
-      isActive: isActive === 'true' ? true : isActive === 'false' ? false : undefined,
+      isActive: is_active === 'true' ? true : is_active === 'false' ? false : undefined,
     });
 
     return pageOf(res, templates, q);
@@ -417,7 +450,7 @@ router.get('/offboarding-templates/:id', requirePermission('lifecycle:read'), as
  *       201:
  *         description: Template created
  */
-router.post('/offboarding-templates', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/offboarding-templates', requirePermission('admin:full'), refuseOldOffboardingTemplate, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return noOrganization(res);
@@ -454,7 +487,7 @@ router.post('/offboarding-templates', requirePermission('admin:full'), async (re
  *       404:
  *         description: Template not found
  */
-router.put('/offboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.put('/offboarding-templates/:id', requirePermission('admin:full'), refuseOldOffboardingTemplate, async (req: Request, res: Response) => {
   try {
     const template = await userOffboardingService.updateTemplate(req.params.id, req.body);
     if (!template) return notFound(res, 'Template not found.');
@@ -516,21 +549,21 @@ router.delete('/offboarding-templates/:id', requirePermission('admin:full'), asy
  *             type: object
  *             required:
  *               - email
- *               - firstName
- *               - lastName
+ *               - first_name
+ *               - last_name
  *             properties:
  *               email:
  *                 type: string
- *               firstName:
+ *               first_name:
  *                 type: string
- *               lastName:
+ *               last_name:
  *                 type: string
  *               job_title_name:
  *                 type: string
- *                 description: The job title (text); empty uses the template's. `configOverrides.job_title_name` wins.
- *               templateId:
+ *                 description: The job title (text); empty uses the template's. `config_overrides.job_title_name` wins.
+ *               template_id:
  *                 type: string
- *               scheduledFor:
+ *               scheduled_for:
  *                 type: string
  *                 format: date-time
  *     responses:
@@ -541,55 +574,57 @@ router.delete('/offboarding-templates/:id', requirePermission('admin:full'), asy
  *       400:
  *         description: Missing required fields
  */
-router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'passwords:write']), async (req: Request, res: Response) => {
+router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'passwords:write']), refuseRetiredNames(ONBOARD_NAMES), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return noOrganization(res);
 
     const {
-      templateId,
+      template_id: templateId,
       email,
-      firstName,
-      lastName,
-      personalEmail,
+      first_name: firstName,
+      last_name: lastName,
+      personal_email: personalEmail,
       job_title_name,
       reports_to_id,
-      departmentId,
-      scheduledFor,
-      configOverrides,
+      department_id: departmentId,
+      scheduled_for: scheduledFor,
+      config_overrides: configOverrides,
     } = req.body;
 
-    // Validate required fields
-    if (!email || !firstName || !lastName) {
-      return badRequest(res, 'Email, firstName, and lastName are required.');
-    }
+    if (refusedOldOnboardingConfig(res, configOverrides) || refusedOldDrive(res, configOverrides?.shared_drive_access)) return;
     const retired = retiredReportsToName(req.body) ?? retiredReportsToName(configOverrides);
     if (retired) return badRequest(res, retiredReportsToMessage(retired));
     const retiredTitle = retiredJobTitleName(req.body) ?? retiredJobTitleOverride(configOverrides);
     if (retiredTitle) return badRequest(res, retiredJobTitleMessage(retiredTitle));
 
-    // If scheduledFor is provided, schedule the action
+    // Validate required fields
+    if (!email || !firstName || !lastName) {
+      return badRequest(res, 'email, first_name and last_name are required.');
+    }
+
+    // If scheduled_for is provided, schedule the action
     if (scheduledFor) {
       if (Number.isNaN(new Date(scheduledFor).getTime())) {
-        return badRequest(res, 'scheduledFor is not a valid date. Use an ISO date such as 2026-12-01T09:00:00Z.');
+        return badRequest(res, 'scheduled_for is not a valid date. Use an ISO date such as 2026-12-01T09:00:00Z.');
       }
       const action = await scheduledActionService.scheduleAction(
         organizationId,
         {
-          actionType: 'onboard',
-          targetEmail: email,
-          targetFirstName: firstName,
-          targetLastName: lastName,
-          targetPersonalEmail: personalEmail,
-          onboardingTemplateId: templateId,
-          scheduledFor,
-          // The body's own reports_to_id, job_title_name and departmentId reach
+          action_type: 'onboard',
+          target_email: email,
+          target_first_name: firstName,
+          target_last_name: lastName,
+          target_personal_email: personalEmail,
+          onboarding_template_id: templateId,
+          scheduled_for: scheduledFor,
+          // The body's own reports_to_id, job_title_name and department_id reach
           // a scheduled onboarding as they reach one that runs now (an empty
-          // value falls back to the template there too); configOverrides still wins.
-          configOverrides: {
+          // value falls back to the template there too); config_overrides still wins.
+          config_overrides: {
             ...(reports_to_id ? { reports_to_id } : {}),
             ...(job_title_name ? { job_title_name } : {}),
-            ...(departmentId ? { departmentId } : {}),
+            ...(departmentId ? { department_id: departmentId } : {}),
             ...configOverrides,
           },
         },
@@ -625,16 +660,16 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
         organizationId,
         {
           email,
-          firstName,
-          lastName,
-          personalEmail,
+          first_name: firstName,
+          last_name: lastName,
+          personal_email: personalEmail,
           job_title_name,
           reports_to_id,
-          departmentId,
-          groupIds: [],
-          sharedDriveAccess: [],
-          calendarSubscriptions: [],
-          sendWelcomeEmail: true,
+          department_id: departmentId,
+          group_ids: [],
+          shared_drive_access: [],
+          calendar_subscriptions: [],
+          send_welcome_email: true,
           ...configOverrides,
         },
         {
@@ -645,11 +680,11 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
     }
 
     return runReply(res, 201, result, {
-      userId: result.userId,
-      googleUserId: result.googleUserId,
+      person_id: result.userId,
+      google_workspace_id: result.googleUserId,
       // What happened to the welcome email, when one was asked for:
       // { outcome: 'sent' | 'queued' | 'failed' | 'skipped', message }.
-      welcomeEmail: result.welcomeEmail,
+      welcome_email: result.welcomeEmail,
     });
   } catch (error: any) {
     logger.error('Error onboarding user', { error: error.message });
@@ -677,13 +712,13 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
  *           schema:
  *             type: object
  *             required:
- *               - userId
+ *               - person_id
  *             properties:
- *               userId:
+ *               person_id:
  *                 type: string
- *               templateId:
+ *               template_id:
  *                 type: string
- *               scheduledFor:
+ *               scheduled_for:
  *                 type: string
  *                 format: date-time
  *     responses:
@@ -694,19 +729,20 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
  *       207:
  *         description: Partial success
  */
-router.post('/offboard', requirePermission('people:offboard'), async (req: Request, res: Response) => {
+router.post('/offboard', requirePermission('people:offboard'), refuseRetiredNames(OFFBOARD_NAMES), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return noOrganization(res);
 
     const {
-      userId,
-      templateId,
-      scheduledFor,
-      lastDay,
-      configOverrides,
+      person_id: personId,
+      template_id: templateId,
+      scheduled_for: scheduledFor,
+      last_day: lastDay,
+      config_overrides: configOverrides,
       config,
     } = req.body;
+    if (refusedOldOffboardingConfig(res, [config, configOverrides])) return;
 
     // The target rule: an owner is offboarded only by an owner, an
     // administrator only by an owner or admin, and never the last of either.
@@ -714,7 +750,7 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
     // with a raw config, the address the offboarding actually runs on. When
     // both are sent they must be the same person.
     const configObject = config && typeof config === 'object' && !Array.isArray(config);
-    const named = [userId, configObject ? (config.userEmail || config.email) : undefined]
+    const named = [personId, configObject ? (config.person_email || config.email) : undefined]
       .filter((t) => t !== undefined && t !== null && String(t).trim() !== '')
       .map((t) => String(t));
     const people = new Set<string>();
@@ -724,7 +760,7 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
       people.add(String(d.personId));
     }
     if (people.size > 1) {
-      return fail(res, 400, 'target_mismatch', 'userId and config.userEmail name different people. Send one of them.');
+      return fail(res, 400, 'target_mismatch', 'person_id and config.person_email name different people. Send one of them.');
     }
 
     // Raw-config path (developer console `gw offboard`): a config assembled from
@@ -733,13 +769,13 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
     // executeOffboardingFromConfig / executeOffboarding. Org-policy defaults are
     // resolved and merged there (per-offboard override wins).
     if (configObject) {
-      const userEmail = config.userEmail || config.email;
-      if (!userEmail) return badRequest(res, 'config.userEmail is required.');
+      const personEmail = config.person_email || config.email;
+      if (!personEmail) return badRequest(res, 'config.person_email is required.');
 
-      enrichAuditLog(req, { targetIdentifier: userEmail });
+      enrichAuditLog(req, { targetIdentifier: personEmail });
       const result = await userOffboardingService.executeOffboardingFromConfig(
         organizationId,
-        { ...config, userEmail },
+        { ...config, person_email: personEmail },
         {
           triggeredBy: 'user',
           triggeredByUserId: req.user?.userId,
@@ -750,26 +786,26 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
     }
 
     // Validate required fields
-    if (!userId) return badRequest(res, 'User ID is required.');
+    if (!personId) return badRequest(res, 'person_id is required.');
 
     // The audit row names the person by address: the URL carries no id and
     // the request body only a user id, which nobody searches for.
-    const personEmail = await userOffboardingService.emailOfUser(organizationId, userId);
+    const personEmail = await userOffboardingService.emailOfUser(organizationId, personId);
     if (personEmail) enrichAuditLog(req, { targetIdentifier: personEmail });
 
-    // If scheduledFor is provided, schedule the action
+    // If scheduled_for is provided, schedule the action
     if (scheduledFor) {
       if (Number.isNaN(new Date(scheduledFor).getTime())) {
-        return badRequest(res, 'scheduledFor is not a valid date. Use an ISO date such as 2026-12-01T09:00:00Z.');
+        return badRequest(res, 'scheduled_for is not a valid date. Use an ISO date such as 2026-12-01T09:00:00Z.');
       }
       const action = await scheduledActionService.scheduleAction(
         organizationId,
         {
-          actionType: 'offboard',
-          userId,
-          offboardingTemplateId: templateId,
-          scheduledFor,
-          configOverrides,
+          action_type: 'offboard',
+          person_id: personId,
+          offboarding_template_id: templateId,
+          scheduled_for: scheduledFor,
+          config_overrides: configOverrides,
         },
         req.user?.userId
       );
@@ -778,11 +814,11 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
     }
 
     // Execute immediately
-    if (!templateId) return badRequest(res, 'Template ID is required for offboarding.');
+    if (!templateId) return badRequest(res, 'template_id is required for offboarding.');
     const result = await userOffboardingService.executeFromTemplate(
       organizationId,
       templateId,
-      userId,
+      personId,
       {
         triggeredBy: 'user',
         triggeredByUserId: req.user?.userId,
@@ -816,32 +852,32 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
  *         schema:
  *           type: string
  *       - in: query
- *         name: actionType
+ *         name: action_type
  *         schema:
  *           type: string
  *       - in: query
- *         name: userId
+ *         name: person_id
  *         schema:
  *           type: string
  *     responses:
  *       200:
  *         description: Scheduled actions
  */
-router.get('/scheduled-actions', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
+router.get('/scheduled-actions', requirePermission('lifecycle:read'), refuseOldActionFilter, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return noOrganization(res);
     const q = readListQuery(req, res, 50);
     if (!q) return;
 
-    const { status, actionType, userId, fromDate, toDate } = req.query;
+    const { status, action_type, person_id, from_date, to_date } = req.query;
 
     const result = await scheduledActionService.getActions(organizationId, {
       status: status as any,
-      actionType: actionType as any,
-      userId: userId as string,
-      fromDate: fromDate ? new Date(fromDate as string) : undefined,
-      toDate: toDate ? new Date(toDate as string) : undefined,
+      actionType: action_type as any,
+      userId: person_id as string,
+      fromDate: from_date ? new Date(from_date as string) : undefined,
+      toDate: to_date ? new Date(to_date as string) : undefined,
       limit: q.limit + 1,
       offset: q.offset,
     });
@@ -933,15 +969,18 @@ router.get('/scheduled-actions/:id', requirePermission('lifecycle:read'), async 
  *       404:
  *         description: Action not found
  */
-router.put('/scheduled-actions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.put('/scheduled-actions/:id', requirePermission('admin:full'), refuseRetiredNames(SCHEDULED_ACTION_NAMES), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return noOrganization(res);
-    // configOverrides is merged into what the action stores, so a retired name
-    // there would be kept and never read.
-    const retired = retiredReportsToName(req.body?.configOverrides);
+    // config_overrides is merged into what the action stores, so a retired name
+    // there would be kept and never read. The action may be an onboarding or an
+    // offboarding, so the old names of both are refused.
+    const overrides = req.body?.config_overrides;
+    if (refusedOldOnboardingConfig(res, overrides) || refusedOldOffboardingConfig(res, overrides) || refusedOldDrive(res, overrides?.shared_drive_access)) return;
+    const retired = retiredReportsToName(overrides);
     if (retired) return badRequest(res, retiredReportsToMessage(retired));
-    const retiredTitle = retiredJobTitleOverride(req.body?.configOverrides);
+    const retiredTitle = retiredJobTitleOverride(overrides);
     if (retiredTitle) return badRequest(res, retiredJobTitleMessage(retiredTitle));
     const action = await scheduledActionService.updateAction(req.params.id, req.body, organizationId);
     if (!action) return notFound(res, 'Action not found.');
@@ -1098,40 +1137,40 @@ router.delete('/scheduled-actions/:id', requirePermission('admin:full'), async (
  *       - SessionCookie: []
  *     parameters:
  *       - in: query
- *         name: userId
+ *         name: person_id
  *         schema:
  *           type: string
  *       - in: query
- *         name: actionId
+ *         name: action_id
  *         schema:
  *           type: string
  *       - in: query
- *         name: actionType
+ *         name: action_type
  *         schema:
  *           type: string
  *     responses:
  *       200:
  *         description: Lifecycle logs
  */
-router.get('/logs', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
+router.get('/logs', requirePermission('lifecycle:read'), refuseOldLogFilter, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return noOrganization(res);
     const q = readListQuery(req, res, 50);
     if (!q) return;
 
-    const { userId, actionId, actionType } = req.query;
+    const { person_id, action_id, action_type } = req.query;
 
-    // If actionId provided, get logs for that action
-    if (actionId) {
-      const logs = await lifecycleLogService.getLogsForAction(actionId as string, organizationId);
+    // If action_id provided, get logs for that action
+    if (action_id) {
+      const logs = await lifecycleLogService.getLogsForAction(action_id as string, organizationId);
       return pageOf(res, logs, q);
     }
 
-    // If userId provided, get logs for that user
-    if (userId) {
-      const result = await lifecycleLogService.getLogsForUser(organizationId, userId as string, {
-        actionType: actionType as any,
+    // If person_id provided, get logs for that user
+    if (person_id) {
+      const result = await lifecycleLogService.getLogsForUser(organizationId, person_id as string, {
+        actionType: action_type as any,
         limit: q.limit + 1,
         offset: q.offset,
       });
@@ -1140,7 +1179,7 @@ router.get('/logs', requirePermission('lifecycle:read'), async (req: Request, re
 
     // Otherwise, return activity feed
     const result = await lifecycleLogService.getActivityFeed(organizationId, {
-      actionType: actionType as any,
+      actionType: action_type as any,
       limit: q.limit + 1,
       offset: q.offset,
     });
@@ -2033,14 +2072,14 @@ router.get('/dashboard/metrics', requirePermission('lifecycle:read'), async (req
     const avgOnboardingDays: number | null = null;
 
     return ok(res, {
-        pendingRequests: requestCounts.pending || 0,
+        pending_requests: requestCounts.pending || 0,
         // An approved request is active: its tasks exist and its start date is
         // coming. Counting only in_progress showed 0 while Requests showed 2.
-        activeOnboardings: (onboardCounts.approved || 0) + (onboardCounts.in_progress || 0),
-        overdueTasksCount: overdueTasks.length,
-        myTasksCount: taskCounts.pending + taskCounts.in_progress,
-        completedThisMonth,
-        avgOnboardingDays,
+        active_onboardings: (onboardCounts.approved || 0) + (onboardCounts.in_progress || 0),
+        overdue_tasks_count: overdueTasks.length,
+        my_tasks_count: taskCounts.pending + taskCounts.in_progress,
+        completed_this_month: completedThisMonth,
+        avg_onboarding_days: avgOnboardingDays,
     });
   } catch (error: any) {
     logger.error('Error getting dashboard metrics', { error: error.message });
@@ -2075,14 +2114,13 @@ router.get('/dashboard/active-onboardings', requirePermission('lifecycle:read'),
     // Enrich with task data
     const onboardings = await Promise.all(
       requests.map(async (request: any) => {
-        const { totalTasks, completedTasks, overdueTasks, progressPercentage } =
-          await onboardingProgress(organizationId, request.id);
+        const progress = await onboardingProgress(organizationId, request.id);
 
         // Determine status
         let status: 'on_track' | 'at_risk' | 'overdue' = 'on_track';
-        if (overdueTasks > 0) {
+        if (progress.overdue_tasks > 0) {
           status = 'overdue';
-        } else if (progressPercentage < 50 && isBeforeToday(request.start_date)) {
+        } else if (progress.progress_percentage < 50 && isBeforeToday(request.start_date)) {
           status = 'at_risk';
         }
 
@@ -2094,10 +2132,7 @@ router.get('/dashboard/active-onboardings', requirePermission('lifecycle:read'),
           template_name: request.template_name || 'Default Template',
           department: request.department_name,
           reports_to_name: request.reports_to_name,
-          total_tasks: totalTasks,
-          completed_tasks: completedTasks,
-          overdue_tasks: overdueTasks,
-          progress_percentage: progressPercentage,
+          ...progress,
           status,
         };
       })
@@ -2237,7 +2272,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
     // onboarding the HR dashboard showed at 1/3 (2026-12-01).
     const progressByRequest = new Map<string, number>(
       await Promise.all(teamOnboardings.map(async (r: any) =>
-        [r.id, (await onboardingProgress(organizationId, r.id)).progressPercentage] as [string, number]))
+        [r.id, (await onboardingProgress(organizationId, r.id)).progress_percentage] as [string, number]))
     );
 
     // Calculate metrics
@@ -2246,7 +2281,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
     );
 
     return ok(res, {
-        teamOnboardings: {
+        team_onboardings: {
           items: teamOnboardings.map((r: any) => ({
             id: r.id,
             user_name: `${r.first_name} ${r.last_name}`,
@@ -2259,7 +2294,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
           })),
           total: teamOnboardingsTotal,
         },
-        myTasks: {
+        my_tasks: {
           items: myTasks.map((t: any) => ({
             id: t.id,
             title: t.title,
@@ -2272,7 +2307,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
           })),
           total: myTasksTotal,
         },
-        upcomingStarts: upcomingStarts.map((r: any) => ({
+        upcoming_starts: upcomingStarts.map((r: any) => ({
           id: r.id,
           user_name: `${r.first_name} ${r.last_name}`,
           email: r.email,
@@ -2281,11 +2316,11 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
           job_title_name: r.job_title_name,
         })),
         metrics: {
-          teamOnboardingsCount: teamOnboardingsTotal,
-          myPendingTasksCount: myTasks.filter((t: any) => t.status === 'pending').length,
-          myInProgressTasksCount: myTasks.filter((t: any) => t.status === 'in_progress').length,
-          overdueTasksCount: overdueMyTasks.length,
-          upcomingStartsCount: upcomingStarts.length,
+          team_onboardings_count: teamOnboardingsTotal,
+          my_pending_tasks_count: myTasks.filter((t: any) => t.status === 'pending').length,
+          my_in_progress_tasks_count: myTasks.filter((t: any) => t.status === 'in_progress').length,
+          overdue_tasks_count: overdueMyTasks.length,
+          upcoming_starts_count: upcomingStarts.length,
         },
     });
   } catch (error: any) {
@@ -2393,9 +2428,9 @@ router.get('/dashboard', requirePermission('lifecycle:read'), async (req: Reques
 
     return ok(res, {
         requests: requestCounts,
-        activeOnboardings,
+        active_onboardings: activeOnboardings,
         tasks: taskCounts,
-        overdueTasks: overdueTasks.slice(0, 5), // Top 5 overdue
+        overdue_tasks: overdueTasks.slice(0, 5), // Top 5 overdue
     });
   } catch (error: any) {
     logger.error('Error getting lifecycle dashboard', { error: error.message });

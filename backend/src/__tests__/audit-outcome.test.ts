@@ -27,7 +27,7 @@ describe('auditOutcome', () => {
   it('a run refused before its first step is a failure, with the reason', () => {
     const reason = 'pat@example.com has no reporting manager, but the template sends calendar transfer to the manager.';
     expect(
-      auditOutcome(207, { success: false, data: { stepsCompleted: [], stepsFailed: [], stepsSkipped: [] }, errors: [reason] })
+      auditOutcome(207, { success: false, data: { steps_completed: [], steps_failed: [], steps_skipped: [] }, errors: [reason] })
     ).toEqual({ outcome: 'failure', errorMessage: reason });
   });
 
@@ -35,7 +35,7 @@ describe('auditOutcome', () => {
     expect(
       auditOutcome(207, {
         success: false,
-        data: { stepsCompleted: ['suspend_account'], stepsFailed: ['transfer_drive'], stepsSkipped: [] },
+        data: { steps_completed: ['suspend_account'], steps_failed: ['transfer_drive'], steps_skipped: [] },
         errors: ['Drive transfer failed', 'Calendar transfer failed'],
       })
     ).toEqual({ outcome: 'partial', errorMessage: 'Drive transfer failed; Calendar transfer failed' });
@@ -44,13 +44,13 @@ describe('auditOutcome', () => {
   it('a run on core\'s shapes (data.succeeded false) is a failure or partial, with data.errors', () => {
     const reason = 'pat@example.com has no reporting manager.';
     expect(
-      auditOutcome(207, { data: { succeeded: false, stepsCompleted: [], stepsFailed: [], stepsSkipped: [], errors: [reason] } })
+      auditOutcome(207, { data: { succeeded: false, steps_completed: [], steps_failed: [], steps_skipped: [], errors: [reason] } })
     ).toEqual({ outcome: 'failure', errorMessage: reason });
     expect(
-      auditOutcome(207, { data: { succeeded: false, stepsCompleted: ['suspend_account'], stepsFailed: ['transfer_drive'], stepsSkipped: [], errors: ['Drive transfer failed'] } })
+      auditOutcome(207, { data: { succeeded: false, steps_completed: ['suspend_account'], steps_failed: ['transfer_drive'], steps_skipped: [], errors: ['Drive transfer failed'] } })
     ).toEqual({ outcome: 'partial', errorMessage: 'Drive transfer failed' });
     expect(
-      auditOutcome(200, { data: { succeeded: true, stepsCompleted: ['suspend_account'], stepsFailed: [], stepsSkipped: [], errors: [] } })
+      auditOutcome(200, { data: { succeeded: true, steps_completed: ['suspend_account'], steps_failed: [], steps_skipped: [], errors: [] } })
     ).toEqual({ outcome: 'success', errorMessage: null });
   });
 
@@ -116,7 +116,7 @@ describe('the recorded row', () => {
     const reason = 'pat@example.com has no reporting manager, but the template sends calendar transfer to the manager.';
     const values = await record(
       207,
-      { success: false, data: { stepsCompleted: [], stepsFailed: [], stepsSkipped: [] }, errors: [reason] },
+      { success: false, data: { steps_completed: [], steps_failed: [], steps_skipped: [] }, errors: [reason] },
       (req) => enrichAuditLog(req, { targetIdentifier: 'pat@example.com' })
     );
     // helios_audit_write: $10 target_name, $12 changes_after, $13 outcome, $14 context (_audit)
@@ -128,7 +128,7 @@ describe('the recorded row', () => {
   });
 
   it('records a clean run as a success and leaves the identifier empty when the route gave none', async () => {
-    const values = await record(200, { success: true, data: { stepsCompleted: ['suspend_account'], stepsFailed: [], stepsSkipped: [] } });
+    const values = await record(200, { success: true, data: { steps_completed: ['suspend_account'], steps_failed: [], steps_skipped: [] } });
     expect(values[9]).toBeNull();
     expect(values[12]).toBe('success');
     expect(JSON.parse(values[13])).not.toHaveProperty('error');

@@ -38,6 +38,6 @@ describe('Offboarding template: group on a released address', () => {
     await user.click(screen.getByRole('button', { name: /Create Template/ }));
 
     const saved = api.calls.find((c) => c.key === `POST ${TEMPLATES}`);
-    expect(saved?.body).toMatchObject({ emailReleaseAddress: true, emailReleaseGroupEnabled: true, emailReleaseGroupName: 'Mail for {{first_name}}' });
+    expect(saved?.body).toMatchObject({ email_release_address: true, email_release_group_enabled: true, email_release_group_name: 'Mail for {{first_name}}' });
   });
 });

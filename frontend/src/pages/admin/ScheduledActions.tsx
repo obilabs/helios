@@ -164,7 +164,7 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
   // Group actions by date for calendar view
   const actionsByDate = useMemo(() => {
     return actions.reduce((acc, action) => {
-      const date = new Date(action.scheduledFor).toDateString();
+      const date = new Date(action.scheduled_for).toDateString();
       if (!acc[date]) {
         acc[date] = [];
       }
@@ -183,19 +183,19 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
         return (
           <div className="user-info">
             <span className="user-name">
-              {[action.targetFirstName, action.targetLastName].filter(Boolean).join(' ') ||
-                action.targetEmail ||
+              {[action.target_first_name, action.target_last_name].filter(Boolean).join(' ') ||
+                action.target_email ||
                 'Unknown user'}
             </span>
-            {action.targetEmail && (action.targetFirstName || action.targetLastName) && (
-              <span className="user-email">{action.targetEmail}</span>
+            {action.target_email && (action.target_first_name || action.target_last_name) && (
+              <span className="user-email">{action.target_email}</span>
             )}
           </div>
         );
       },
       size: 200,
     }),
-    columnHelper.accessor('actionType', {
+    columnHelper.accessor('action_type', {
       header: 'Action',
       cell: ({ getValue }) => {
         const actionType = getValue();
@@ -211,7 +211,7 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
       },
       size: 120,
     }),
-    columnHelper.accessor('scheduledFor', {
+    columnHelper.accessor('scheduled_for', {
       header: 'Scheduled For',
       cell: ({ getValue }) => {
         const date = new Date(getValue());
@@ -243,10 +243,10 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
               {getStatusIcon(status)}
               {statusConfig[status]?.label}
             </span>
-            {action.requiresApproval && status === 'pending' && !action.approvedAt && (
+            {action.requires_approval && status === 'pending' && !action.approved_at && (
               <span className="approval-badge">Needs Approval</span>
             )}
-            {status === 'completed' && action.errorMessage && (
+            {status === 'completed' && action.error_message && (
               <span className="not-done-badge" aria-label="Completed, with items not done" title="Open the action to see what this run did not do.">
                 <AlertTriangle size={12} />
                 Items not done
@@ -262,15 +262,15 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
       header: 'Progress',
       cell: ({ row }) => {
         const action = row.original;
-        if (action.totalSteps <= 0) return null;
-        const percent = (action.completedSteps / action.totalSteps) * 100;
+        if (action.total_steps <= 0) return null;
+        const percent = (action.completed_steps / action.total_steps) * 100;
         return (
           <div className="progress-wrapper">
             <div className="progress-bar">
               <div className="progress-fill" style={{ width: `${percent}%` }} />
             </div>
             <span className="progress-text">
-              {action.completedSteps}/{action.totalSteps}
+              {action.completed_steps}/{action.total_steps}
             </span>
           </div>
         );
@@ -293,7 +293,7 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
             </button>
             {action.status === 'pending' && (
               <>
-                {action.requiresApproval && !action.approvedAt && (
+                {action.requires_approval && !action.approved_at && (
                   <>
                     <button
                       className="icon-btn approve"
@@ -482,19 +482,19 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
                         <span
                           className="action-indicator"
                           style={{
-                            backgroundColor: actionTypeConfig[action.actionType]?.color,
+                            backgroundColor: actionTypeConfig[action.action_type]?.color,
                           }}
                         />
                         <div className="action-info">
                           <span className="action-name">
-                            {action.targetFirstName} {action.targetLastName}
+                            {action.target_first_name} {action.target_last_name}
                           </span>
                           <span className="action-type">
-                            {actionTypeConfig[action.actionType]?.label}
+                            {actionTypeConfig[action.action_type]?.label}
                           </span>
                         </div>
                         <span className="action-time">
-                          {new Date(action.scheduledFor).toLocaleTimeString([], {
+                          {new Date(action.scheduled_for).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
                           })}
@@ -526,12 +526,12 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
                 <div className="detail-row">
                   <span className="detail-label">Name</span>
                   <span className="detail-value">
-                    {selectedAction.targetFirstName} {selectedAction.targetLastName}
+                    {selectedAction.target_first_name} {selectedAction.target_last_name}
                   </span>
                 </div>
                 <div className="detail-row">
                   <span className="detail-label">Email</span>
-                  <span className="detail-value">{selectedAction.targetEmail}</span>
+                  <span className="detail-value">{selectedAction.target_email}</span>
                 </div>
               </div>
 
@@ -542,11 +542,11 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
                   <span
                     className="action-type-badge"
                     style={{
-                      color: actionTypeConfig[selectedAction.actionType]?.color,
+                      color: actionTypeConfig[selectedAction.action_type]?.color,
                     }}
                   >
-                    {getActionIcon(selectedAction.actionType)}
-                    {actionTypeConfig[selectedAction.actionType]?.label}
+                    {getActionIcon(selectedAction.action_type)}
+                    {actionTypeConfig[selectedAction.action_type]?.label}
                   </span>
                 </div>
                 <div className="detail-row">
@@ -565,29 +565,29 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
                 <div className="detail-row">
                   <span className="detail-label">Scheduled For</span>
                   <span className="detail-value">
-                    {new Date(selectedAction.scheduledFor).toLocaleString()}
+                    {new Date(selectedAction.scheduled_for).toLocaleString()}
                   </span>
                 </div>
-                {selectedAction.isRecurring && (
+                {selectedAction.is_recurring && (
                   <div className="detail-row">
                     <span className="detail-label">Recurrence</span>
-                    <span className="detail-value">{selectedAction.recurrenceInterval}</span>
+                    <span className="detail-value">{selectedAction.recurrence_interval}</span>
                   </div>
                 )}
               </div>
 
-              {selectedAction.requiresApproval && (
+              {selectedAction.requires_approval && (
                 <div className="detail-section">
                   <h4>Approval</h4>
-                  {selectedAction.approvedAt ? (
+                  {selectedAction.approved_at ? (
                     <div className="approval-info approved">
                       <CheckCircle size={16} />
-                      <span>Approved on {new Date(selectedAction.approvedAt).toLocaleString()}</span>
+                      <span>Approved on {new Date(selectedAction.approved_at).toLocaleString()}</span>
                     </div>
-                  ) : selectedAction.rejectedAt ? (
+                  ) : selectedAction.rejected_at ? (
                     <div className="approval-info rejected">
                       <XCircle size={16} />
-                      <span>Rejected: {selectedAction.rejectionReason}</span>
+                      <span>Rejected: {selectedAction.rejection_reason}</span>
                     </div>
                   ) : (
                     <div className="approval-actions">
@@ -614,24 +614,24 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
                 </div>
               )}
 
-              {selectedAction.errorMessage && selectedAction.status === 'completed' && (
+              {selectedAction.error_message && selectedAction.status === 'completed' && (
                 <div className="detail-section">
                   <h4>Not done by this run</h4>
                   <div className="error-message">
                     <AlertCircle size={16} />
                     <ul>
-                      {selectedAction.errorMessage.split('\n').map((line, i) => <li key={i}>{line}</li>)}
+                      {selectedAction.error_message.split('\n').map((line, i) => <li key={i}>{line}</li>)}
                     </ul>
                   </div>
                 </div>
               )}
 
-              {selectedAction.errorMessage && selectedAction.status !== 'completed' && (
+              {selectedAction.error_message && selectedAction.status !== 'completed' && (
                 <div className="detail-section">
                   <h4>Error</h4>
                   <div className="error-message">
                     <AlertCircle size={16} />
-                    {selectedAction.errorMessage}
+                    {selectedAction.error_message}
                   </div>
                 </div>
               )}
@@ -647,16 +647,16 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
                   <ActionTimeline
                     steps={actionLogs.map((log) => ({
                       id: log.id,
-                      step: log.actionStep,
-                      stepDescription: log.stepDescription,
-                      stepOrder: log.stepOrder,
+                      step: log.action_step,
+                      stepDescription: log.step_description,
+                      stepOrder: log.step_order,
                       status: log.status,
-                      durationMs: log.durationMs,
-                      errorMessage: log.errorMessage,
-                      executedAt: log.executedAt,
+                      durationMs: log.duration_ms,
+                      errorMessage: log.error_message,
+                      executedAt: log.executed_at,
                       details: log.details,
                     }))}
-                    actionType={selectedAction.actionType}
+                    actionType={selectedAction.action_type}
                   />
                 ) : (
                   <p className="no-logs">No execution logs yet.</p>

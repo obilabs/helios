@@ -66,14 +66,14 @@ run('Offboarding template: group name for a released address (real database)', (
     expect(missing.status).toBe(201);
     expect(missing.body.data.emailReleaseGroupName).toBe('{{full_name}} (offboarded)');
 
-    const empty = await request(app()).post(T).send({ name: `Empty ${tag}`, emailReleaseGroupName: '   ' });
+    const empty = await request(app()).post(T).send({ name: `Empty ${tag}`, email_release_group_name: '   ' });
     expect(empty.status).toBe(201);
     const row = await db.query('SELECT email_release_group_name FROM offboarding_templates WHERE id = $1', [empty.body.data.id]);
     expect(row.rows[0].email_release_group_name).toBe('{{full_name}} (offboarded)');
   });
 
   it('a pattern round-trips through create, read and update; empty on update means the default', async () => {
-    const made = await request(app()).post(T).send({ name: `Custom ${tag}`, emailReleaseGroupName: ' Mail for {{first_name}} ' });
+    const made = await request(app()).post(T).send({ name: `Custom ${tag}`, email_release_group_name: ' Mail for {{first_name}} ' });
     expect(made.status).toBe(201);
     const id = made.body.data.id;
     expect(made.body.data.emailReleaseGroupName).toBe('Mail for {{first_name}}');
@@ -81,24 +81,24 @@ run('Offboarding template: group name for a released address (real database)', (
     const read = await request(app()).get(`${T}/${id}`);
     expect(read.body.data.emailReleaseGroupName).toBe('Mail for {{first_name}}');
 
-    const changed = await request(app()).put(`${T}/${id}`).send({ emailReleaseGroupName: '{{last_name}} archive' });
+    const changed = await request(app()).put(`${T}/${id}`).send({ email_release_group_name: '{{last_name}} archive' });
     expect(changed.status).toBe(200);
     expect(changed.body.data.emailReleaseGroupName).toBe('{{last_name}} archive');
 
-    const cleared = await request(app()).put(`${T}/${id}`).send({ emailReleaseGroupName: '' });
+    const cleared = await request(app()).put(`${T}/${id}`).send({ email_release_group_name: '' });
     expect(cleared.body.data.emailReleaseGroupName).toBe('{{full_name}} (offboarded)');
   });
 
   it('refuses a name longer than the column, and writes nothing', async () => {
     const tooLong = 'x'.repeat(101);
-    const created = await request(app()).post(T).send({ name: `Too long ${tag}`, emailReleaseGroupName: tooLong });
+    const created = await request(app()).post(T).send({ name: `Too long ${tag}`, email_release_group_name: tooLong });
     expect(created.status).toBe(400);
     expect(created.body.error).toMatchObject({ code: 'invalid_release_group_name' });
     const rows = await db.query('SELECT 1 FROM offboarding_templates WHERE organization_id = $1 AND name = $2', [org, `Too long ${tag}`]);
     expect(rows.rows).toHaveLength(0);
 
-    const made = await request(app()).post(T).send({ name: `Keep ${tag}`, emailReleaseGroupName: 'Kept' });
-    const updated = await request(app()).put(`${T}/${made.body.data.id}`).send({ emailReleaseGroupName: tooLong });
+    const made = await request(app()).post(T).send({ name: `Keep ${tag}`, email_release_group_name: 'Kept' });
+    const updated = await request(app()).put(`${T}/${made.body.data.id}`).send({ email_release_group_name: tooLong });
     expect(updated.status).toBe(400);
     const row = await db.query('SELECT email_release_group_name FROM offboarding_templates WHERE id = $1', [made.body.data.id]);
     expect(row.rows[0].email_release_group_name).toBe('Kept');
@@ -136,7 +136,7 @@ run('Scheduled action: what a completed run did not do is kept (real database)',
     expect(row.rows[0]).toEqual({ status: 'completed', error_message: lines.join('\n') });
     const read = await request(app()).get(`/api/v1/lifecycle/scheduled-actions/${id}`);
     expect(read.status).toBe(200);
-    expect(read.body.data).toMatchObject({ status: 'completed', errorMessage: lines.join('\n') });
+    expect(read.body.data).toMatchObject({ status: 'completed', error_message: lines.join('\n') });
   });
 
   it('completed cleanly: no message stored', async () => {
@@ -150,7 +150,7 @@ run('Scheduled action: what a completed run did not do is kept (real database)',
   it('a real failure with no retries left is stored as failed with its error, as before', async () => {
     const id = await dueAction();
     const action = await scheduledActionService.getAction(id, org);
-    await (scheduledActionService as any).recordOutcome({ ...action, retryCount: action!.maxRetries }, { success: false, error: 'Release address failed: x' });
+    await (scheduledActionService as any).recordOutcome({ ...action, retry_count: action!.max_retries }, { success: false, error: 'Release address failed: x' });
     const row = await db.query('SELECT status, error_message FROM scheduled_user_actions WHERE id = $1', [id]);
     expect(row.rows[0]).toEqual({ status: 'failed', error_message: 'Release address failed: x' });
   });
@@ -175,15 +175,15 @@ run('Release step: the record a later run reads (real database)', () => {
     expect(await record(g, NEW)).toEqual({ kind: 'none' });
 
     // A refused rename records no new address and does not count.
-    await log('failed', { googleId: g }, 30);
+    await log('failed', { google_workspace_id: g }, 30);
     expect(await record(g, NEW)).toEqual({ kind: 'none' });
 
-    await log('failed', { googleId: g, oldEmail: OLD, newEmail: NEW, renamed: true }, 20);
+    await log('failed', { google_workspace_id: g, old_email: OLD, new_email: NEW, renamed: true }, 20);
     expect(await record(g, NEW)).toEqual({ kind: 'unfinished', oldEmail: OLD, groupEmail: null });
     // Another account's record is never read.
     expect(await record(`other-${tag}`, NEW)).toEqual({ kind: 'none' });
 
-    await log('warning', { googleId: g, oldEmail: OLD, newEmail: NEW, groupEmail: OLD }, 10);
+    await log('warning', { google_workspace_id: g, old_email: OLD, new_email: NEW, group_email: OLD }, 10);
     expect(await record(g, NEW)).toEqual({ kind: 'finished', oldEmail: OLD, groupEmail: OLD });
 
     // Renamed outside Helios since a finished release (a re-hire): a new start.
@@ -197,7 +197,7 @@ run('Release step: the record a later run reads (real database)', () => {
     const NEW = `deprovisioned.pat-${tag}@release.example`;
     const pending = await lifecycleLogService.createLog(org, {
       actionType: 'offboard', actionStep: 'release_address', status: 'pending',
-      details: { googleId: g, oldEmail: OLD, newEmail: NEW, renamed: true, phase: 'renamed' },
+      details: { google_workspace_id: g, old_email: OLD, new_email: NEW, renamed: true, phase: 'renamed' },
     });
     expect(await record(g, NEW)).toEqual({ kind: 'unfinished', oldEmail: OLD, groupEmail: null });
     // While that release is half done, an address no record gave is refused.
@@ -205,11 +205,11 @@ run('Release step: the record a later run reads (real database)', () => {
 
     await lifecycleLogService.updateLog(org, pending.id, {
       status: 'success', errorMessage: null, durationMs: 1234, stepOrder: 3,
-      details: { googleId: g, oldEmail: OLD, newEmail: NEW, renamed: true, groupEmail: OLD, groupMemberAdded: true },
+      details: { google_workspace_id: g, old_email: OLD, new_email: NEW, renamed: true, group_email: OLD, group_member_added: true },
     });
     expect(await record(g, NEW)).toEqual({ kind: 'finished', oldEmail: OLD, groupEmail: OLD });
     const rows = await db.query(
-      `SELECT status, duration_ms, step_order FROM user_lifecycle_logs WHERE organization_id = $1 AND details->>'googleId' = $2`, [org, g]);
+      `SELECT status, duration_ms, step_order FROM user_lifecycle_logs WHERE organization_id = $1 AND details->>'google_workspace_id' = $2`, [org, g]);
     expect(rows.rows).toEqual([{ status: 'success', duration_ms: 1234, step_order: 3 }]);
   });
 });

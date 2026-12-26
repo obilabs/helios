@@ -21,30 +21,30 @@ export type EmailAction = 'forward_manager' | 'forward_user' | 'auto_reply' | 'a
 export type AccountAction = 'suspend_immediately' | 'suspend_on_last_day' | 'keep_active';
 
 export interface OffboardOrchestratorConfig {
-  userEmail: string;
-  managerEmail?: string;
+  person_email: string;
+  manager_email?: string;
 
   // Drive / calendar data transfer
-  driveAction: DriveAction;
-  calendarTransferMeetingOwnership?: boolean;
-  cancelFutureEvents?: boolean;
+  drive_action: DriveAction;
+  calendar_transfer_meeting_ownership?: boolean;
+  cancel_future_events?: boolean;
 
   // Mail handover
-  emailAction: EmailAction;
-  emailForwardAddress?: string;
-  delegateEmail?: string;
-  emailAutoReplyMessage?: string;
+  email_action: EmailAction;
+  email_forward_address?: string;
+  delegate_email?: string;
+  email_auto_reply_message?: string;
 
   // Access / membership
-  revokeOauthTokens?: boolean;
-  signOutAllDevices?: boolean;
-  offboardedGroupEmail?: string;
-  orgUnitPath?: string;
+  revoke_oauth_tokens?: boolean;
+  sign_out_all_devices?: boolean;
+  offboarded_group_email?: string;
+  org_unit_path?: string;
 
   // Account — suspend by default, delete opt-in + guarded
-  accountAction: AccountAction;
-  deleteAccount: boolean;
-  deleteImmediately?: boolean;
+  account_action: AccountAction;
+  delete_account: boolean;
+  delete_immediately?: boolean;
 }
 
 /** Fallback Gmail auto-reply body when `--vacation` is given without a message. */
@@ -113,26 +113,26 @@ export function buildOffboardConfigPayload(
   }
 
   const config: OffboardOrchestratorConfig = {
-    userEmail: email,
-    driveAction,
-    emailAction,
-    accountAction: 'suspend_immediately',
-    deleteAccount: wantsDelete,
+    person_email: email,
+    drive_action: driveAction,
+    email_action: emailAction,
+    account_action: 'suspend_immediately',
+    delete_account: wantsDelete,
   };
 
-  if (manager) config.managerEmail = manager;
-  if (emailForwardAddress) config.emailForwardAddress = emailForwardAddress;
-  if (delegateEmail) config.delegateEmail = delegateEmail;
-  if (emailAutoReplyMessage) config.emailAutoReplyMessage = emailAutoReplyMessage;
-  if (wantsCalendarTransfer) config.calendarTransferMeetingOwnership = true;
-  if (has('cancel-events')) config.cancelFutureEvents = true;
-  if (val('add-group')) config.offboardedGroupEmail = val('add-group');
-  if (val('move-ou')) config.orgUnitPath = val('move-ou');
+  if (manager) config.manager_email = manager;
+  if (emailForwardAddress) config.email_forward_address = emailForwardAddress;
+  if (delegateEmail) config.delegate_email = delegateEmail;
+  if (emailAutoReplyMessage) config.email_auto_reply_message = emailAutoReplyMessage;
+  if (wantsCalendarTransfer) config.calendar_transfer_meeting_ownership = true;
+  if (has('cancel-events')) config.cancel_future_events = true;
+  if (val('add-group')) config.offboarded_group_email = val('add-group');
+  if (val('move-ou')) config.org_unit_path = val('move-ou');
   if (has('revoke')) {
-    config.revokeOauthTokens = true;
-    config.signOutAllDevices = true;
+    config.revoke_oauth_tokens = true;
+    config.sign_out_all_devices = true;
   }
-  if (wantsDelete) config.deleteImmediately = true;
+  if (wantsDelete) config.delete_immediately = true;
 
   return config;
 }

@@ -38,17 +38,17 @@ interface OffboardingTemplate {
   id: string;
   name: string;
   description?: string;
-  driveAction: DriveAction;
-  emailAction: EmailAction;
-  accountAction: AccountAction;
-  removeFromAllGroups: boolean;
-  revokeOauthTokens: boolean;
-  signOutAllDevices: boolean;
-  notifyManager: boolean;
-  isActive: boolean;
-  isDefault: boolean;
-  createdAt: string;
-  updatedAt: string;
+  drive_action: DriveAction;
+  email_action: EmailAction;
+  account_action: AccountAction;
+  remove_from_all_groups: boolean;
+  revoke_oauth_tokens: boolean;
+  sign_out_all_devices: boolean;
+  notify_manager: boolean;
+  is_active: boolean;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 interface OffboardingTemplatesProps {
@@ -130,14 +130,14 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
       const copy = await saveTemplate<OffboardingTemplate>('offboarding', {
           name: `${template.name} (Copy)`,
           description: template.description,
-          driveAction: template.driveAction,
-          emailAction: template.emailAction,
-          accountAction: template.accountAction,
-          removeFromAllGroups: template.removeFromAllGroups,
-          revokeOauthTokens: template.revokeOauthTokens,
-          signOutAllDevices: template.signOutAllDevices,
-          notifyManager: template.notifyManager,
-          isActive: false, // Start as inactive
+          drive_action: template.drive_action,
+          email_action: template.email_action,
+          account_action: template.account_action,
+          remove_from_all_groups: template.remove_from_all_groups,
+          revoke_oauth_tokens: template.revoke_oauth_tokens,
+          sign_out_all_devices: template.sign_out_all_devices,
+          notify_manager: template.notify_manager,
+          is_active: false, // Start as inactive
       });
       setTemplates((prev) => [...prev, copy]);
     } catch (err: any) {
@@ -149,7 +149,7 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
   // Set default template
   const handleSetDefault = async (templateId: string) => {
     try {
-      await saveTemplate('offboarding', { isDefault: true }, templateId);
+      await saveTemplate('offboarding', { is_default: true }, templateId);
 
       fetchTemplates();
     } catch (err: any) {
@@ -161,10 +161,10 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
   // Toggle active status
   const handleToggleActive = async (templateId: string, isActive: boolean) => {
     try {
-      await saveTemplate('offboarding', { isActive: !isActive }, templateId);
+      await saveTemplate('offboarding', { is_active: !isActive }, templateId);
 
       setTemplates((prev) =>
-        prev.map((t) => (t.id === templateId ? { ...t, isActive: !isActive } : t))
+        prev.map((t): OffboardingTemplate => (t.id === templateId ? { ...t, is_active: !isActive } : t))
       );
     } catch (err: any) {
       console.error('Error updating template:', err);
@@ -184,10 +184,10 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
       }
     }
 
-    if (filterActive === 'active' && !template.isActive) {
+    if (filterActive === 'active' && !template.is_active) {
       return false;
     }
-    if (filterActive === 'inactive' && template.isActive) {
+    if (filterActive === 'inactive' && template.is_active) {
       return false;
     }
 
@@ -289,12 +289,12 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
           {filteredTemplates.map((template) => (
             <div
               key={template.id}
-              className={`template-card ${template.isDefault ? 'is-default' : ''} ${!template.isActive ? 'is-inactive' : ''}`}
+              className={`template-card ${template.is_default ? 'is-default' : ''} ${!template.is_active ? 'is-inactive' : ''}`}
             >
               <div className="card-header">
                 <div className="card-title-row">
                   <h3>{template.name}</h3>
-                  {template.isDefault && (
+                  {template.is_default && (
                     <span className="default-badge">
                       <Star size={12} />
                       Default
@@ -302,7 +302,7 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
                   )}
                 </div>
                 <div className="card-status">
-                  {template.isActive ? (
+                  {template.is_active ? (
                     <span className="status-badge active">
                       <CheckCircle size={12} />
                       Active
@@ -323,15 +323,15 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
               <div className="card-details">
                 <div className="detail-item">
                   <HardDrive size={14} />
-                  <span>{driveActionLabels[template.driveAction]}</span>
+                  <span>{driveActionLabels[template.drive_action]}</span>
                 </div>
                 <div className="detail-item">
                   <Mail size={14} />
-                  <span>{emailActionLabels[template.emailAction]}</span>
+                  <span>{emailActionLabels[template.email_action]}</span>
                 </div>
                 <div className="detail-item">
                   <Calendar size={14} />
-                  <span>{accountActionLabels[template.accountAction]}</span>
+                  <span>{accountActionLabels[template.account_action]}</span>
                 </div>
                 <div className="detail-item">
                   <Shield size={14} />
@@ -356,7 +356,7 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
                   <Copy size={14} />
                   Copy
                 </button>
-                {!template.isDefault && (
+                {!template.is_default && (
                   <button
                     className="action-btn"
                     onClick={() => handleSetDefault(template.id)}
@@ -368,11 +368,11 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
                 )}
                 <button
                   className="action-btn toggle"
-                  onClick={() => handleToggleActive(template.id, template.isActive)}
-                  title={template.isActive ? 'Deactivate' : 'Activate'}
+                  onClick={() => handleToggleActive(template.id, template.is_active)}
+                  title={template.is_active ? 'Deactivate' : 'Activate'}
                 >
-                  {template.isActive ? <XCircle size={14} /> : <CheckCircle size={14} />}
-                  {template.isActive ? 'Deactivate' : 'Activate'}
+                  {template.is_active ? <XCircle size={14} /> : <CheckCircle size={14} />}
+                  {template.is_active ? 'Deactivate' : 'Activate'}
                 </button>
                 <button
                   className="action-btn danger"
@@ -385,7 +385,7 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
 
               <div className="card-footer">
                 <span className="timestamp">
-                  Updated {new Date(template.updatedAt).toLocaleDateString()}
+                  Updated {new Date(template.updated_at).toLocaleDateString()}
                 </span>
                 <ChevronRight size={14} className="chevron" />
               </div>

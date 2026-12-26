@@ -20,13 +20,13 @@ export function retiredJobTitleName(source: unknown): string | null {
 }
 
 /**
- * In a scheduled onboarding's `configOverrides` the template's own field name
- * is refused as well: it once set the title there, and would now be stored and
- * not read.
+ * In a scheduled onboarding's `config_overrides` the template's own field name
+ * (now `default_job_title`) is refused as well: it once set the title there, and
+ * would now be stored and not read.
  */
-const RETIRED_OVERRIDE_NAMES = [...RETIRED_NAMES, 'defaultJobTitle'];
+const RETIRED_OVERRIDE_NAMES = [...RETIRED_NAMES, 'defaultJobTitle', 'default_job_title'];
 
-/** The first retired job title name present in an onboarding's `configOverrides`, or null. */
+/** The first retired job title name present in an onboarding's `config_overrides`, or null. */
 export function retiredJobTitleOverride(overrides: unknown): string | null {
   if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return null;
   const obj = overrides as Record<string, unknown>;

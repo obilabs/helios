@@ -27,14 +27,16 @@ import {
 } from 'lucide-react';
 import { messageOf } from '../../config/api';
 import { getTemplate, saveTemplate } from '../../lib/lifecycleApi';
+import type {
+  AccountAction,
+  DriveAction,
+  EmailAction,
+  LicenseAction,
+  OffboardingTemplateFields,
+} from '../../lib/lifecycleTemplates';
 import { loadPeople } from '../../lib/people';
 import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css'; // Reuse the same styles
-
-type DriveAction = 'transfer_manager' | 'transfer_user' | 'archive' | 'keep' | 'delete';
-type EmailAction = 'forward_manager' | 'forward_user' | 'auto_reply' | 'archive' | 'keep';
-type AccountAction = 'suspend_immediately' | 'suspend_on_last_day' | 'keep_active';
-type LicenseAction = 'remove_immediately' | 'remove_on_suspension' | 'keep';
 
 interface User {
   id: string;
@@ -43,74 +45,7 @@ interface User {
   lastName?: string;
 }
 
-interface OffboardingTemplate {
-  id?: string;
-  name: string;
-  description: string;
-
-  // Drive handling
-  driveAction: DriveAction;
-  driveTransferToUserId: string;
-  driveArchiveSharedDriveId: string;
-  driveDeleteAfterDays: number;
-
-  // Email handling
-  emailAction: EmailAction;
-  emailForwardToUserId: string;
-  emailForwardDurationDays: number;
-  emailAutoReplyMessage: string;
-  emailAutoReplySubject: string;
-  emailAutoReplyEnabled: boolean;
-  emailDelegateEnabled: boolean;
-  emailReleaseAddress: boolean;
-  emailReleasePrefix: string;
-  emailReleaseGroupEnabled: boolean;
-  /** The group's display name: a pattern with {{full_name}}, {{first_name}}, {{last_name}}. Empty means the default. */
-  emailReleaseGroupName: string;
-
-  // Calendar handling
-  calendarDeclineFutureMeetings: boolean;
-  calendarTransferMeetingOwnership: boolean;
-  calendarTransferToManager: boolean;
-  calendarTransferToUserId: string;
-
-  // Access revocation
-  removeFromAllGroups: boolean;
-  removeFromSharedDrives: boolean;
-  revokeOauthTokens: boolean;
-  revokeAppPasswords: boolean;
-  signOutAllDevices: boolean;
-  resetPassword: boolean;
-
-  // Signature
-  removeSignature: boolean;
-  setOffboardingSignature: boolean;
-  offboardingSignatureText: string;
-
-  // Mobile devices
-  wipeMobileDevices: boolean;
-  wipeRequiresConfirmation: boolean;
-
-  // Account handling
-  accountAction: AccountAction;
-  deleteAccount: boolean;
-  deleteAfterDays: number;
-
-  // License handling
-  licenseAction: LicenseAction;
-
-  // Notifications
-  notifyManager: boolean;
-  notifyItAdmin: boolean;
-  notifyHr: boolean;
-  notificationEmailAddresses: string[];
-  notificationMessage: string;
-
-  // Status
-  isActive: boolean;
-  isDefault: boolean;
-
-  // Timeline
+interface OffboardingTemplate extends OffboardingTemplateFields {
   timeline: TimelineEntry[];
 }
 
@@ -129,67 +64,67 @@ const defaultTemplate: OffboardingTemplate = {
   description: '',
 
   // Drive handling
-  driveAction: 'transfer_manager',
-  driveTransferToUserId: '',
-  driveArchiveSharedDriveId: '',
-  driveDeleteAfterDays: 30,
+  drive_action: 'transfer_manager',
+  drive_transfer_to_person_id: '',
+  drive_archive_shared_drive_id: '',
+  drive_delete_after_days: 30,
 
   // Email handling
-  emailAction: 'forward_manager',
-  emailForwardToUserId: '',
-  emailForwardDurationDays: 30,
-  emailAutoReplyMessage: `Thank you for your email. {{first_name}} {{last_name}} is no longer with {{company_name}}. For assistance, please contact {{manager_email}}.`,
-  emailAutoReplySubject: 'Out of Office',
-  emailAutoReplyEnabled: false,
+  email_action: 'forward_manager',
+  email_forward_to_person_id: '',
+  email_forward_duration_days: 30,
+  email_auto_reply_message: `Thank you for your email. {{first_name}} {{last_name}} is no longer with {{company_name}}. For assistance, please contact {{manager_email}}.`,
+  email_auto_reply_subject: 'Out of Office',
+  email_auto_reply_enabled: false,
   // Off by default: the default account action suspends at once, which ends delegation.
-  emailDelegateEnabled: false,
-  emailReleaseAddress: false,
-  emailReleasePrefix: 'deprovisioned',
-  emailReleaseGroupEnabled: true,
-  emailReleaseGroupName: DEFAULT_RELEASE_GROUP_NAME,
+  email_delegate_enabled: false,
+  email_release_address: false,
+  email_release_prefix: 'deprovisioned',
+  email_release_group_enabled: true,
+  email_release_group_name: DEFAULT_RELEASE_GROUP_NAME,
 
   // Calendar handling
-  calendarDeclineFutureMeetings: true,
-  calendarTransferMeetingOwnership: true,
-  calendarTransferToManager: true,
-  calendarTransferToUserId: '',
+  calendar_decline_future_meetings: true,
+  calendar_transfer_meeting_ownership: true,
+  calendar_transfer_to_manager: true,
+  calendar_transfer_to_person_id: '',
 
   // Access revocation
-  removeFromAllGroups: true,
+  remove_from_all_groups: true,
   // Off by default: removal is not implemented, so a default tick promised it silently.
-  removeFromSharedDrives: false,
-  revokeOauthTokens: true,
-  revokeAppPasswords: true,
-  signOutAllDevices: true,
-  resetPassword: true,
+  remove_from_shared_drives: false,
+  revoke_oauth_tokens: true,
+  revoke_app_passwords: true,
+  sign_out_all_devices: true,
+  reset_password: true,
 
   // Signature
-  removeSignature: true,
-  setOffboardingSignature: false,
-  offboardingSignatureText: '',
+  remove_signature: true,
+  set_offboarding_signature: false,
+  offboarding_signature_text: '',
 
   // Mobile devices
-  wipeMobileDevices: false,
-  wipeRequiresConfirmation: true,
+  wipe_mobile_devices: false,
+  wipe_requires_confirmation: true,
 
   // Account handling
-  accountAction: 'suspend_immediately',
-  deleteAccount: false,
-  deleteAfterDays: 90,
+  account_action: 'suspend_immediately',
+  delete_account: false,
+  delete_after_days: 90,
 
   // License handling
-  licenseAction: 'remove_on_suspension',
+  license_action: 'remove_on_suspension',
 
   // Notifications
-  notifyManager: true,
-  notifyItAdmin: true,
-  notifyHr: false,
-  notificationEmailAddresses: [],
-  notificationMessage: '',
+  notify_manager: true,
+  notify_it_admin: true,
+  notify_hr: false,
+  notification_email_addresses: [],
+  notification_message: '',
 
   // Status
-  isActive: true,
-  isDefault: false,
+  is_active: true,
+  is_default: false,
 
   // Timeline
   timeline: [],
@@ -259,6 +194,9 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
 
   const isEditing = !!templateId;
 
+  // One place to change fields, so a name the template does not have fails the type check.
+  const change = (fields: Partial<OffboardingTemplate>) => setTemplate((prev) => ({ ...prev, ...fields }));
+
   // Fetch template if editing
   useEffect(() => {
     if (templateId) {
@@ -273,12 +211,12 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
 
   const fetchTemplate = async () => {
     try {
-      const saved = await getTemplate<any>('offboarding', templateId!);
+      const saved = await getTemplate<Partial<OffboardingTemplate>>('offboarding', templateId!);
       if (saved) {
         setTemplate({
           ...defaultTemplate,
           ...saved,
-          notificationEmailAddresses: saved.notificationEmailAddresses || [],
+          notification_email_addresses: saved.notification_email_addresses || [],
           timeline: saved.timeline || [],
         });
       }
@@ -327,18 +265,18 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
 
   const addEmailAddress = () => {
     if (newEmailAddress && newEmailAddress.includes('@')) {
-      setTemplate((prev) => ({
+      setTemplate((prev): OffboardingTemplate => ({
         ...prev,
-        notificationEmailAddresses: [...prev.notificationEmailAddresses, newEmailAddress],
+        notification_email_addresses: [...prev.notification_email_addresses, newEmailAddress],
       }));
       setNewEmailAddress('');
     }
   };
 
   const removeEmailAddress = (email: string) => {
-    setTemplate((prev) => ({
+    setTemplate((prev): OffboardingTemplate => ({
       ...prev,
-      notificationEmailAddresses: prev.notificationEmailAddresses.filter((e) => e !== email),
+      notification_email_addresses: prev.notification_email_addresses.filter((e) => e !== email),
     }));
   };
 
@@ -393,7 +331,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                   id="name"
                   type="text"
                   value={template.name}
-                  onChange={(e) => setTemplate((prev) => ({ ...prev, name: e.target.value }))}
+                  onChange={(e) => change({ name: e.target.value })}
                   placeholder="e.g., Standard Departure, Immediate Termination"
                 />
               </div>
@@ -403,7 +341,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 <textarea
                   id="description"
                   value={template.description}
-                  onChange={(e) => setTemplate((prev) => ({ ...prev, description: e.target.value }))}
+                  onChange={(e) => change({ description: e.target.value })}
                   placeholder="Describe when this template should be used..."
                   rows={3}
                 />
@@ -413,16 +351,16 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.isActive}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, isActive: e.target.checked }))}
+                    checked={template.is_active}
+                    onChange={(e) => change({ is_active: e.target.checked })}
                   />
                   <span>Active (can be used for offboarding)</span>
                 </label>
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.isDefault}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, isDefault: e.target.checked }))}
+                    checked={template.is_default}
+                    onChange={(e) => change({ is_default: e.target.checked })}
                   />
                   <span>Set as default template</span>
                 </label>
@@ -455,9 +393,9 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                         type="radio"
                         name="driveAction"
                         value={value}
-                        checked={template.driveAction === value}
+                        checked={template.drive_action === value}
                         disabled={UNAVAILABLE_DRIVE_ACTIONS.has(value)}
-                        onChange={() => setTemplate((prev) => ({ ...prev, driveAction: value }))}
+                        onChange={() => change({ drive_action: value })}
                       />
                       <div className="radio-content">
                         <span className="radio-title">{info.label}</span>
@@ -468,13 +406,13 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 </div>
               </div>
 
-              {template.driveAction === 'transfer_user' && (
+              {template.drive_action === 'transfer_user' && (
                 <div className="form-group">
                   <label htmlFor="driveTransferTo">Transfer files to</label>
                   <select
                     id="driveTransferTo"
-                    value={template.driveTransferToUserId}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, driveTransferToUserId: e.target.value }))}
+                    value={template.drive_transfer_to_person_id}
+                    onChange={(e) => change({ drive_transfer_to_person_id: e.target.value })}
                   >
                     <option value="">Select a user...</option>
                     {users.map((user) => (
@@ -486,7 +424,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 </div>
               )}
 
-              {template.driveAction === 'delete' && (
+              {template.drive_action === 'delete' && (
                 <div className="form-group">
                   <label htmlFor="driveDeleteDays">Delete files after (days)</label>
                   <input
@@ -494,8 +432,8 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                     type="number"
                     min="1"
                     max="365"
-                    value={template.driveDeleteAfterDays}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, driveDeleteAfterDays: parseInt(e.target.value) || 30 }))}
+                    value={template.drive_delete_after_days}
+                    onChange={(e) => change({ drive_delete_after_days: parseInt(e.target.value) || 30 })}
                   />
                   <p className="form-hint">Files will be held for this many days before permanent deletion</p>
                 </div>
@@ -528,9 +466,9 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                         type="radio"
                         name="emailAction"
                         value={value}
-                        checked={template.emailAction === value}
+                        checked={template.email_action === value}
                         disabled={UNAVAILABLE_EMAIL_ACTIONS.has(value)}
-                        onChange={() => setTemplate((prev) => ({ ...prev, emailAction: value }))}
+                        onChange={() => change({ email_action: value })}
                       />
                       <div className="radio-content">
                         <span className="radio-title">{info.label}</span>
@@ -541,13 +479,13 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 </div>
               </div>
 
-              {template.emailAction === 'forward_user' && (
+              {template.email_action === 'forward_user' && (
                 <div className="form-group">
                   <label htmlFor="emailForwardTo">Forward emails to</label>
                   <select
                     id="emailForwardTo"
-                    value={template.emailForwardToUserId}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, emailForwardToUserId: e.target.value }))}
+                    value={template.email_forward_to_person_id}
+                    onChange={(e) => change({ email_forward_to_person_id: e.target.value })}
                   >
                     <option value="">Select a user...</option>
                     {users.map((user) => (
@@ -559,18 +497,18 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 </div>
               )}
 
-              {(template.emailAction === 'forward_manager' || template.emailAction === 'forward_user') && (
+              {(template.email_action === 'forward_manager' || template.email_action === 'forward_user') && (
                 <div className="form-group">
                   <label className="checkbox-label">
                     <input
                       type="checkbox"
-                      checked={template.emailDelegateEnabled}
-                      onChange={(e) => setTemplate((prev) => ({ ...prev, emailDelegateEnabled: e.target.checked }))}
+                      checked={template.email_delegate_enabled}
+                      onChange={(e) => change({ email_delegate_enabled: e.target.checked })}
                     />
                     <span>Also give the forwarding target delegate access to the mailbox (read and reply to old mail)</span>
                   </label>
                   <p className="form-hint">Delegated access only works while the departed account stays active. Suspending the account ends it.</p>
-                  {template.emailDelegateEnabled && template.accountAction === 'suspend_immediately' && (
+                  {template.email_delegate_enabled && template.account_action === 'suspend_immediately' && (
                     <p className="form-hint warning-text">This template also suspends the account immediately, so delegate access ends at once. Choose a later suspension, or rely on forwarding.</p>
                   )}
                 </div>
@@ -580,20 +518,20 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.emailReleaseAddress}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, emailReleaseAddress: e.target.checked }))}
+                    checked={template.email_release_address}
+                    onChange={(e) => change({ email_release_address: e.target.checked })}
                   />
-                  <span>Release the address: rename the account to <code>{template.emailReleasePrefix || 'deprovisioned'}.name@domain</code> and free the old address</span>
+                  <span>Release the address: rename the account to <code>{template.email_release_prefix || 'deprovisioned'}.name@domain</code> and free the old address</span>
                 </label>
                 <p className="form-hint">Optional. Gmail forwarding stops when the account is deleted. With the address released, a group on the old address keeps delivering to the forwarding target after deletion. Deleting a user on its own never does this.</p>
-                {template.emailReleaseAddress && (
+                {template.email_release_address && (
                   <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
                     <label>
                       <span>Prefix</span>
                       <input
                         type="text"
-                        value={template.emailReleasePrefix}
-                        onChange={(e) => setTemplate((prev) => ({ ...prev, emailReleasePrefix: e.target.value.replace(/[^a-z0-9-]/gi, '').toLowerCase() }))}
+                        value={template.email_release_prefix}
+                        onChange={(e) => change({ email_release_prefix: e.target.value.replace(/[^a-z0-9-]/gi, '').toLowerCase() })}
                         placeholder="deprovisioned"
                         maxLength={40}
                       />
@@ -601,18 +539,18 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                     <label className="checkbox-label">
                       <input
                         type="checkbox"
-                        checked={template.emailReleaseGroupEnabled}
-                        onChange={(e) => setTemplate((prev) => ({ ...prev, emailReleaseGroupEnabled: e.target.checked }))}
+                        checked={template.email_release_group_enabled}
+                        onChange={(e) => change({ email_release_group_enabled: e.target.checked })}
                       />
                       <span>Create a group on the old address that delivers to the forwarding target</span>
                     </label>
-                    {template.emailReleaseGroupEnabled && (
+                    {template.email_release_group_enabled && (
                       <label>
                         <span>Group name</span>
                         <input
                           type="text"
-                          value={template.emailReleaseGroupName}
-                          onChange={(e) => setTemplate((prev) => ({ ...prev, emailReleaseGroupName: e.target.value }))}
+                          value={template.email_release_group_name}
+                          onChange={(e) => change({ email_release_group_name: e.target.value })}
                           placeholder={DEFAULT_RELEASE_GROUP_NAME}
                           maxLength={100}
                         />
@@ -626,20 +564,20 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 )}
               </div>
 
-              {template.emailAction !== 'auto_reply' && (
+              {template.email_action !== 'auto_reply' && (
                 <div className="form-group">
                   <label className="checkbox-label">
                     <input
                       type="checkbox"
-                      checked={template.emailAutoReplyEnabled}
-                      onChange={(e) => setTemplate((prev) => ({ ...prev, emailAutoReplyEnabled: e.target.checked }))}
+                      checked={template.email_auto_reply_enabled}
+                      onChange={(e) => change({ email_auto_reply_enabled: e.target.checked })}
                     />
                     <span>Also send an auto-reply to incoming mail</span>
                   </label>
                 </div>
               )}
 
-              {(template.emailAction === 'forward_manager' || template.emailAction === 'forward_user') && (
+              {(template.email_action === 'forward_manager' || template.email_action === 'forward_user') && (
                 <div className="form-group">
                   <label htmlFor="forwardDuration">Forward for (days)</label>
                   <input
@@ -647,22 +585,22 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                     type="number"
                     min="1"
                     max="365"
-                    value={template.emailForwardDurationDays}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, emailForwardDurationDays: parseInt(e.target.value) || 30 }))}
+                    value={template.email_forward_duration_days}
+                    onChange={(e) => change({ email_forward_duration_days: parseInt(e.target.value) || 30 })}
                   />
                   <p className="form-hint">Email forwarding will automatically stop after this period</p>
                 </div>
               )}
 
-              {(template.emailAction === 'auto_reply' || template.emailAutoReplyEnabled) && (
+              {(template.email_action === 'auto_reply' || template.email_auto_reply_enabled) && (
                 <>
                   <div className="form-group">
                     <label htmlFor="autoReplySubject">Auto-reply Subject</label>
                     <input
                       id="autoReplySubject"
                       type="text"
-                      value={template.emailAutoReplySubject}
-                      onChange={(e) => setTemplate((prev) => ({ ...prev, emailAutoReplySubject: e.target.value }))}
+                      value={template.email_auto_reply_subject}
+                      onChange={(e) => change({ email_auto_reply_subject: e.target.value })}
                       placeholder="Out of Office"
                     />
                   </div>
@@ -671,8 +609,8 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                     <label htmlFor="autoReplyMessage">Auto-reply Message</label>
                     <textarea
                       id="autoReplyMessage"
-                      value={template.emailAutoReplyMessage}
-                      onChange={(e) => setTemplate((prev) => ({ ...prev, emailAutoReplyMessage: e.target.value }))}
+                      value={template.email_auto_reply_message}
+                      onChange={(e) => change({ email_auto_reply_message: e.target.value })}
                       rows={4}
                     />
                     <p className="form-hint">
@@ -704,45 +642,45 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.calendarDeclineFutureMeetings}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, calendarDeclineFutureMeetings: e.target.checked }))}
+                    checked={template.calendar_decline_future_meetings}
+                    onChange={(e) => change({ calendar_decline_future_meetings: e.target.checked })}
                   />
                   <span>Decline all future meetings</span>
                 </label>
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.calendarTransferMeetingOwnership}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, calendarTransferMeetingOwnership: e.target.checked }))}
+                    checked={template.calendar_transfer_meeting_ownership}
+                    onChange={(e) => change({ calendar_transfer_meeting_ownership: e.target.checked })}
                   />
                   <span>Transfer ownership of meetings they organize</span>
                 </label>
               </div>
 
-              {template.calendarTransferMeetingOwnership && (
+              {template.calendar_transfer_meeting_ownership && (
                 <>
                   <div className="form-group checkbox-group" style={{ marginTop: '12px' }}>
                     <label className="checkbox-label">
                       <input
                         type="checkbox"
-                        checked={template.calendarTransferToManager}
-                        onChange={(e) => setTemplate((prev) => ({
+                        checked={template.calendar_transfer_to_manager}
+                        onChange={(e) => setTemplate((prev): OffboardingTemplate => ({
                           ...prev,
-                          calendarTransferToManager: e.target.checked,
-                          calendarTransferToUserId: e.target.checked ? '' : prev.calendarTransferToUserId
+                          calendar_transfer_to_manager: e.target.checked,
+                          calendar_transfer_to_person_id: e.target.checked ? '' : prev.calendar_transfer_to_person_id
                         }))}
                       />
                       <span>Transfer to manager</span>
                     </label>
                   </div>
 
-                  {!template.calendarTransferToManager && (
+                  {!template.calendar_transfer_to_manager && (
                     <div className="form-group">
                       <label htmlFor="calendarTransferTo">Transfer meetings to</label>
                       <select
                         id="calendarTransferTo"
-                        value={template.calendarTransferToUserId}
-                        onChange={(e) => setTemplate((prev) => ({ ...prev, calendarTransferToUserId: e.target.value }))}
+                        value={template.calendar_transfer_to_person_id}
+                        onChange={(e) => change({ calendar_transfer_to_person_id: e.target.value })}
                       >
                         <option value="">Select a user...</option>
                         {users.map((user) => (
@@ -770,12 +708,12 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
               <span>Access Revocation</span>
               <span className="badge">
                 {[
-                  template.removeFromAllGroups,
-                  template.removeFromSharedDrives,
-                  template.revokeOauthTokens,
-                  template.revokeAppPasswords,
-                  template.signOutAllDevices,
-                  template.resetPassword
+                  template.remove_from_all_groups,
+                  template.remove_from_shared_drives,
+                  template.revoke_oauth_tokens,
+                  template.revoke_app_passwords,
+                  template.sign_out_all_devices,
+                  template.reset_password
                 ].filter(Boolean).length}
               </span>
             </div>
@@ -792,50 +730,50 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.removeFromAllGroups}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, removeFromAllGroups: e.target.checked }))}
+                    checked={template.remove_from_all_groups}
+                    onChange={(e) => change({ remove_from_all_groups: e.target.checked })}
                   />
                   <span>Remove from all groups</span>
                 </label>
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.removeFromSharedDrives}
+                    checked={template.remove_from_shared_drives}
                     // Can be cleared on a legacy template, cannot be newly ticked.
-                    disabled={!template.removeFromSharedDrives}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, removeFromSharedDrives: e.target.checked }))}
+                    disabled={!template.remove_from_shared_drives}
+                    onChange={(e) => change({ remove_from_shared_drives: e.target.checked })}
                   />
                   <span>Remove from all Shared Drives <em className="form-hint">(not available yet: remove them in the Google Admin console)</em></span>
                 </label>
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.revokeOauthTokens}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, revokeOauthTokens: e.target.checked }))}
+                    checked={template.revoke_oauth_tokens}
+                    onChange={(e) => change({ revoke_oauth_tokens: e.target.checked })}
                   />
                   <span>Revoke OAuth tokens (third-party app access)</span>
                 </label>
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.revokeAppPasswords}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, revokeAppPasswords: e.target.checked }))}
+                    checked={template.revoke_app_passwords}
+                    onChange={(e) => change({ revoke_app_passwords: e.target.checked })}
                   />
                   <span>Revoke app passwords</span>
                 </label>
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.signOutAllDevices}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, signOutAllDevices: e.target.checked }))}
+                    checked={template.sign_out_all_devices}
+                    onChange={(e) => change({ sign_out_all_devices: e.target.checked })}
                   />
                   <span>Sign out from all devices</span>
                 </label>
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.resetPassword}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, resetPassword: e.target.checked }))}
+                    checked={template.reset_password}
+                    onChange={(e) => change({ reset_password: e.target.checked })}
                   />
                   <span>Reset password to random value</span>
                 </label>
@@ -863,28 +801,28 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.removeSignature}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, removeSignature: e.target.checked }))}
+                    checked={template.remove_signature}
+                    onChange={(e) => change({ remove_signature: e.target.checked })}
                   />
                   <span>Remove email signature</span>
                 </label>
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.setOffboardingSignature}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, setOffboardingSignature: e.target.checked }))}
+                    checked={template.set_offboarding_signature}
+                    onChange={(e) => change({ set_offboarding_signature: e.target.checked })}
                   />
                   <span>Set offboarding signature (shows alternative contact)</span>
                 </label>
               </div>
 
-              {template.setOffboardingSignature && (
+              {template.set_offboarding_signature && (
                 <div className="form-group" style={{ marginTop: '16px' }}>
                   <label htmlFor="offboardingSignature">Offboarding Signature Text</label>
                   <textarea
                     id="offboardingSignature"
-                    value={template.offboardingSignatureText}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, offboardingSignatureText: e.target.value }))}
+                    value={template.offboarding_signature_text}
+                    onChange={(e) => change({ offboarding_signature_text: e.target.value })}
                     placeholder="This mailbox is no longer monitored. Please contact support@company.com for assistance."
                     rows={3}
                   />
@@ -913,20 +851,20 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.wipeMobileDevices}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, wipeMobileDevices: e.target.checked }))}
+                    checked={template.wipe_mobile_devices}
+                    onChange={(e) => change({ wipe_mobile_devices: e.target.checked })}
                   />
                   <span>Remote wipe mobile devices (company-owned devices only)</span>
                 </label>
               </div>
 
-              {template.wipeMobileDevices && (
+              {template.wipe_mobile_devices && (
                 <div className="form-group checkbox-group" style={{ marginTop: '12px', marginLeft: '28px' }}>
                   <label className="checkbox-label">
                     <input
                       type="checkbox"
-                      checked={template.wipeRequiresConfirmation}
-                      onChange={(e) => setTemplate((prev) => ({ ...prev, wipeRequiresConfirmation: e.target.checked }))}
+                      checked={template.wipe_requires_confirmation}
+                      onChange={(e) => change({ wipe_requires_confirmation: e.target.checked })}
                     />
                     <span>Require manual confirmation before wiping</span>
                   </label>
@@ -964,8 +902,8 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                         type="radio"
                         name="accountAction"
                         value={value}
-                        checked={template.accountAction === value}
-                        onChange={() => setTemplate((prev) => ({ ...prev, accountAction: value }))}
+                        checked={template.account_action === value}
+                        onChange={() => change({ account_action: value })}
                       />
                       <div className="radio-content">
                         <span className="radio-title">{info.label}</span>
@@ -985,8 +923,8 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                         type="radio"
                         name="licenseAction"
                         value={value}
-                        checked={template.licenseAction === value}
-                        onChange={() => setTemplate((prev) => ({ ...prev, licenseAction: value }))}
+                        checked={template.license_action === value}
+                        onChange={() => change({ license_action: value })}
                       />
                       <div className="radio-content">
                         <span className="radio-title">{info.label}</span>
@@ -1001,14 +939,14 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.deleteAccount}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, deleteAccount: e.target.checked }))}
+                    checked={template.delete_account}
+                    onChange={(e) => change({ delete_account: e.target.checked })}
                   />
                   <span>Schedule account for deletion</span>
                 </label>
               </div>
 
-              {template.deleteAccount && (
+              {template.delete_account && (
                 <div className="form-group" style={{ marginLeft: '28px' }}>
                   <label htmlFor="deleteAfterDays">Delete account after (days)</label>
                   <input
@@ -1016,8 +954,8 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                     type="number"
                     min="30"
                     max="365"
-                    value={template.deleteAfterDays}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, deleteAfterDays: parseInt(e.target.value) || 90 }))}
+                    value={template.delete_after_days}
+                    onChange={(e) => change({ delete_after_days: parseInt(e.target.value) || 90 })}
                   />
                   <p className="form-hint">Account will be permanently deleted after this retention period</p>
                 </div>
@@ -1049,24 +987,24 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.notifyManager}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, notifyManager: e.target.checked }))}
+                    checked={template.notify_manager}
+                    onChange={(e) => change({ notify_manager: e.target.checked })}
                   />
                   <span>Notify user's manager</span>
                 </label>
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.notifyItAdmin}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, notifyItAdmin: e.target.checked }))}
+                    checked={template.notify_it_admin}
+                    onChange={(e) => change({ notify_it_admin: e.target.checked })}
                   />
                   <span>Notify IT administrators</span>
                 </label>
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
-                    checked={template.notifyHr}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, notifyHr: e.target.checked }))}
+                    checked={template.notify_hr}
+                    onChange={(e) => change({ notify_hr: e.target.checked })}
                   />
                   <span>Notify HR department</span>
                 </label>
@@ -1091,9 +1029,9 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                     Add
                   </button>
                 </div>
-                {template.notificationEmailAddresses.length > 0 && (
+                {template.notification_email_addresses.length > 0 && (
                   <div className="email-tags" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
-                    {template.notificationEmailAddresses.map((email) => (
+                    {template.notification_email_addresses.map((email) => (
                       <span
                         key={email}
                         className="email-tag"
@@ -1132,8 +1070,8 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                 <label htmlFor="notificationMessage">Custom notification message (optional)</label>
                 <textarea
                   id="notificationMessage"
-                  value={template.notificationMessage}
-                  onChange={(e) => setTemplate((prev) => ({ ...prev, notificationMessage: e.target.value }))}
+                  value={template.notification_message}
+                  onChange={(e) => change({ notification_message: e.target.value })}
                   placeholder="Add any additional context for the notification recipients..."
                   rows={3}
                 />
@@ -1162,7 +1100,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
             <div className="section-content">
               <TimelineEditor
                 timeline={template.timeline}
-                onChange={(timeline) => setTemplate((prev) => ({ ...prev, timeline }))}
+                onChange={(timeline) => change({ timeline })}
                 requestType="offboard"
               />
             </div>

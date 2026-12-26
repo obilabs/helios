@@ -53,6 +53,7 @@ import {
   TriggeredBy,
 } from '../types/user-lifecycle.js';
 import { trimTrailing } from '../utils/strings.js';
+import { OFFBOARDING_POLICY_NAMES, retiredStoredName } from '../lib/lifecycle-names.js';
 import { readAllPages } from '../lib/list-paging.js';
 
 interface OffboardingResult {
@@ -192,48 +193,48 @@ class UserOffboardingService {
       organizationId,
       dto.name,
       dto.description || null,
-      dto.driveAction || 'transfer_manager',
-      dto.driveTransferToUserId || null,
-      dto.driveArchiveSharedDriveId || null,
-      dto.driveDeleteAfterDays ?? 90,
-      dto.emailAction || 'forward_manager',
-      dto.emailForwardToUserId || null,
-      dto.emailForwardDurationDays ?? 30,
-      dto.emailAutoReplyMessage || null,
-      dto.emailAutoReplySubject || null,
-      dto.emailAutoReplyEnabled ?? false,
-      dto.emailDelegateEnabled ?? true,
-      dto.calendarDeclineFutureMeetings ?? true,
-      dto.calendarTransferMeetingOwnership ?? true,
-      dto.calendarTransferToManager ?? true,
-      dto.calendarTransferToUserId || null,
-      dto.removeFromAllGroups ?? true,
-      dto.removeFromSharedDrives ?? true,
-      dto.revokeOauthTokens ?? true,
-      dto.revokeAppPasswords ?? true,
-      dto.signOutAllDevices ?? true,
-      dto.resetPassword ?? true,
-      dto.removeSignature ?? true,
-      dto.setOffboardingSignature ?? false,
-      dto.offboardingSignatureText || null,
-      dto.wipeMobileDevices ?? false,
-      dto.wipeRequiresConfirmation ?? true,
-      dto.accountAction || 'suspend_on_last_day',
-      dto.deleteAccount ?? false,
-      dto.deleteAfterDays ?? 90,
-      dto.licenseAction || 'remove_on_suspension',
-      dto.notifyManager ?? true,
-      dto.notifyItAdmin ?? true,
-      dto.notifyHr ?? false,
-      dto.notificationEmailAddresses || [],
-      dto.notificationMessage || null,
-      dto.isActive ?? true,
-      dto.isDefault ?? false,
+      dto.drive_action || 'transfer_manager',
+      dto.drive_transfer_to_person_id || null,
+      dto.drive_archive_shared_drive_id || null,
+      dto.drive_delete_after_days ?? 90,
+      dto.email_action || 'forward_manager',
+      dto.email_forward_to_person_id || null,
+      dto.email_forward_duration_days ?? 30,
+      dto.email_auto_reply_message || null,
+      dto.email_auto_reply_subject || null,
+      dto.email_auto_reply_enabled ?? false,
+      dto.email_delegate_enabled ?? true,
+      dto.calendar_decline_future_meetings ?? true,
+      dto.calendar_transfer_meeting_ownership ?? true,
+      dto.calendar_transfer_to_manager ?? true,
+      dto.calendar_transfer_to_person_id || null,
+      dto.remove_from_all_groups ?? true,
+      dto.remove_from_shared_drives ?? true,
+      dto.revoke_oauth_tokens ?? true,
+      dto.revoke_app_passwords ?? true,
+      dto.sign_out_all_devices ?? true,
+      dto.reset_password ?? true,
+      dto.remove_signature ?? true,
+      dto.set_offboarding_signature ?? false,
+      dto.offboarding_signature_text || null,
+      dto.wipe_mobile_devices ?? false,
+      dto.wipe_requires_confirmation ?? true,
+      dto.account_action || 'suspend_on_last_day',
+      dto.delete_account ?? false,
+      dto.delete_after_days ?? 90,
+      dto.license_action || 'remove_on_suspension',
+      dto.notify_manager ?? true,
+      dto.notify_it_admin ?? true,
+      dto.notify_hr ?? false,
+      dto.notification_email_addresses || [],
+      dto.notification_message || null,
+      dto.is_active ?? true,
+      dto.is_default ?? false,
       createdBy || null,
-      dto.emailReleaseAddress ?? false,
-      trimTrailing((dto.emailReleasePrefix || 'deprovisioned').trim(), '.'),
-      dto.emailReleaseGroupEnabled ?? true,
-      releaseGroupNameForStorage(dto.emailReleaseGroupName),
+      dto.email_release_address ?? false,
+      trimTrailing((dto.email_release_prefix || 'deprovisioned').trim(), '.'),
+      dto.email_release_group_enabled ?? true,
+      releaseGroupNameForStorage(dto.email_release_group_name),
     ];
 
     const result = await db.query(query, values);
@@ -261,54 +262,54 @@ class UserOffboardingService {
     const values: any[] = [];
     let paramIndex = 1;
 
-    const fieldMappings: Record<string, string> = {
+    const fieldMappings: Partial<Record<keyof UpdateOffboardingTemplateDTO, string>> = {
       name: 'name',
       description: 'description',
-      driveAction: 'drive_action',
-      driveTransferToUserId: 'drive_transfer_to_user_id',
-      driveArchiveSharedDriveId: 'drive_archive_shared_drive_id',
-      driveDeleteAfterDays: 'drive_delete_after_days',
-      emailAction: 'email_action',
-      emailForwardToUserId: 'email_forward_to_user_id',
-      emailForwardDurationDays: 'email_forward_duration_days',
-      emailAutoReplyMessage: 'email_auto_reply_message',
-      emailAutoReplySubject: 'email_auto_reply_subject',
-      emailAutoReplyEnabled: 'email_auto_reply_enabled',
-      emailDelegateEnabled: 'email_delegate_enabled',
-      emailReleaseAddress: 'email_release_address',
-      emailReleasePrefix: 'email_release_prefix',
-      emailReleaseGroupEnabled: 'email_release_group_enabled',
-      emailReleaseGroupName: 'email_release_group_name',
-      calendarDeclineFutureMeetings: 'calendar_decline_future_meetings',
-      calendarTransferMeetingOwnership: 'calendar_transfer_meeting_ownership',
-      calendarTransferToManager: 'calendar_transfer_to_manager',
-      calendarTransferToUserId: 'calendar_transfer_to_user_id',
-      removeFromAllGroups: 'remove_from_all_groups',
-      removeFromSharedDrives: 'remove_from_shared_drives',
-      revokeOauthTokens: 'revoke_oauth_tokens',
-      revokeAppPasswords: 'revoke_app_passwords',
-      signOutAllDevices: 'sign_out_all_devices',
-      resetPassword: 'reset_password',
-      removeSignature: 'remove_signature',
-      setOffboardingSignature: 'set_offboarding_signature',
-      offboardingSignatureText: 'offboarding_signature_text',
-      wipeMobileDevices: 'wipe_mobile_devices',
-      wipeRequiresConfirmation: 'wipe_requires_confirmation',
-      accountAction: 'account_action',
-      deleteAccount: 'delete_account',
-      deleteAfterDays: 'delete_after_days',
-      licenseAction: 'license_action',
-      notifyManager: 'notify_manager',
-      notifyItAdmin: 'notify_it_admin',
-      notifyHr: 'notify_hr',
-      notificationMessage: 'notification_message',
-      isActive: 'is_active',
-      isDefault: 'is_default',
+      drive_action: 'drive_action',
+      drive_transfer_to_person_id: 'drive_transfer_to_user_id',
+      drive_archive_shared_drive_id: 'drive_archive_shared_drive_id',
+      drive_delete_after_days: 'drive_delete_after_days',
+      email_action: 'email_action',
+      email_forward_to_person_id: 'email_forward_to_user_id',
+      email_forward_duration_days: 'email_forward_duration_days',
+      email_auto_reply_message: 'email_auto_reply_message',
+      email_auto_reply_subject: 'email_auto_reply_subject',
+      email_auto_reply_enabled: 'email_auto_reply_enabled',
+      email_delegate_enabled: 'email_delegate_enabled',
+      email_release_address: 'email_release_address',
+      email_release_prefix: 'email_release_prefix',
+      email_release_group_enabled: 'email_release_group_enabled',
+      email_release_group_name: 'email_release_group_name',
+      calendar_decline_future_meetings: 'calendar_decline_future_meetings',
+      calendar_transfer_meeting_ownership: 'calendar_transfer_meeting_ownership',
+      calendar_transfer_to_manager: 'calendar_transfer_to_manager',
+      calendar_transfer_to_person_id: 'calendar_transfer_to_user_id',
+      remove_from_all_groups: 'remove_from_all_groups',
+      remove_from_shared_drives: 'remove_from_shared_drives',
+      revoke_oauth_tokens: 'revoke_oauth_tokens',
+      revoke_app_passwords: 'revoke_app_passwords',
+      sign_out_all_devices: 'sign_out_all_devices',
+      reset_password: 'reset_password',
+      remove_signature: 'remove_signature',
+      set_offboarding_signature: 'set_offboarding_signature',
+      offboarding_signature_text: 'offboarding_signature_text',
+      wipe_mobile_devices: 'wipe_mobile_devices',
+      wipe_requires_confirmation: 'wipe_requires_confirmation',
+      account_action: 'account_action',
+      delete_account: 'delete_account',
+      delete_after_days: 'delete_after_days',
+      license_action: 'license_action',
+      notify_manager: 'notify_manager',
+      notify_it_admin: 'notify_it_admin',
+      notify_hr: 'notify_hr',
+      notification_message: 'notification_message',
+      is_active: 'is_active',
+      is_default: 'is_default',
     };
 
     // An empty group name means the default; refuse one too long to store.
-    if (dto.emailReleaseGroupName !== undefined) {
-      dto = { ...dto, emailReleaseGroupName: releaseGroupNameForStorage(dto.emailReleaseGroupName) };
+    if (dto.email_release_group_name !== undefined) {
+      dto = { ...dto, email_release_group_name: releaseGroupNameForStorage(dto.email_release_group_name) };
     }
 
     for (const [dtoKey, dbColumn] of Object.entries(fieldMappings)) {
@@ -320,9 +321,9 @@ class UserOffboardingService {
     }
 
     // Handle array field separately
-    if (dto.notificationEmailAddresses !== undefined) {
+    if (dto.notification_email_addresses !== undefined) {
       updates.push(`notification_email_addresses = $${paramIndex}`);
-      values.push(dto.notificationEmailAddresses);
+      values.push(dto.notification_email_addresses);
       paramIndex++;
     }
 
@@ -398,8 +399,8 @@ class UserOffboardingService {
       actionId: options.actionId,
       // A directory-only account has no Helios record; its "id" is then the
       // email, which the log's uuid column cannot hold.
-      userId: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(config.userId ?? '') ? config.userId : undefined,
-      userEmail: config.userEmail,
+      userId: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(config.person_id ?? '') ? config.person_id : undefined,
+      userEmail: config.person_email,
       triggeredBy: options.triggeredBy as any || 'system',
       triggeredByUserId: options.triggeredByUserId,
     };
@@ -414,7 +415,7 @@ class UserOffboardingService {
       try {
         await assertNotProtectedAdmin(
           null,
-          config.userEmail || config.userId,
+          config.person_email || config.person_id,
           protectedAdminEmail,
           'offboard'
         );
@@ -458,7 +459,7 @@ class UserOffboardingService {
       // No-orphans policy (enforced here as well as in the wizard): the
       // departing user's direct reports must have been reassigned before any
       // step runs, otherwise the org chart is left pointing at a suspended account.
-      const localUser = await orgPolicyService.resolveLocalUser(organizationId, config.userId, config.userEmail);
+      const localUser = await orgPolicyService.resolveLocalUser(organizationId, config.person_id, config.person_email);
       {
         const localId = localUser?.id;
         if (localId) {
@@ -480,7 +481,7 @@ class UserOffboardingService {
       // Step 1b: Snapshot the Google account BEFORE anything changes, so a
       // Restore after Google's 20-day undelete window can re-create it.
       // A failed snapshot is recorded but does not block the offboarding.
-      if (config.platformHint?.google !== false) {
+      if (config.platform_hint?.google !== false) {
         stepOrder++;
         const snapStart = Date.now();
         try {
@@ -489,14 +490,14 @@ class UserOffboardingService {
             const snap = await userSnapshotService.capture(organizationId, {
               userId: localUser?.id || null,
               googleWorkspaceId: googleId,
-              primaryEmail: config.userEmail,
+              primaryEmail: config.person_email,
               reason: 'offboard',
               takenBy: options.triggeredByUserId || null,
             });
             if (snap.success) {
               await lifecycleLogService.logSuccess(organizationId, 'offboard', 'snapshot_account', {
                 ...logOptions, stepOrder, durationMs: Date.now() - snapStart,
-                details: { snapshotId: snap.snapshot?.id, partial: snap.snapshot?.snapshot?.partial || [] },
+                details: { snapshot_id: snap.snapshot?.id, partial: snap.snapshot?.snapshot?.partial || [] },
               });
               result.stepsCompleted.push('snapshot_account');
             } else {
@@ -528,10 +529,10 @@ class UserOffboardingService {
       // to a Shared Drive" and "held for N days before permanent deletion"; neither
       // happened, and the offboarding record said it had. They are now recorded as
       // skipped with the reason, so the timeline tells the truth.
-      if (config.driveAction === 'archive' || config.driveAction === 'delete') {
+      if (config.drive_action === 'archive' || config.drive_action === 'delete') {
         stepOrder++;
         const reason =
-          config.driveAction === 'archive'
+          config.drive_action === 'archive'
             ? 'Archive to a Shared Drive is not implemented yet. No files were copied; they remain in the account.'
             : 'Timed deletion of Drive files is not implemented yet. Nothing was scheduled; files are removed only if and when the account itself is deleted.';
         await lifecycleLogService.logSkipped(organizationId, 'offboard', 'transfer_drive_files', reason, {
@@ -540,7 +541,7 @@ class UserOffboardingService {
         });
         result.stepsSkipped.push('transfer_drive_files');
         result.errors.push(`Drive: ${reason}`);
-      } else if (config.driveAction !== 'keep') {
+      } else if (config.drive_action !== 'keep') {
         stepOrder++;
         const driveStart = Date.now();
         try {
@@ -573,7 +574,7 @@ class UserOffboardingService {
       }
 
       // Step 3: Setup email forwarding
-      if (config.emailAction === 'forward_manager' || config.emailAction === 'forward_user') {
+      if (config.email_action === 'forward_manager' || config.email_action === 'forward_user') {
         stepOrder++;
         const emailStart = Date.now();
         try {
@@ -612,7 +613,7 @@ class UserOffboardingService {
       // the departing user's historical mail (forwarding only covers NEW mail).
       // Independent of forwarding: its own try/catch so a delegation failure
       // never rolls back the forwarding that already succeeded, and vice-versa.
-      if ((config.emailAction === 'forward_manager' || config.emailAction === 'forward_user') && (config.emailDelegateEnabled ?? true)) {
+      if ((config.email_action === 'forward_manager' || config.email_action === 'forward_user') && (config.email_delegate_enabled ?? true)) {
         stepOrder++;
         const delegateStart = Date.now();
         try {
@@ -655,11 +656,11 @@ class UserOffboardingService {
       // Step 3b: Clear the Gmail signature. The template flag existed and was
       // mapped to 'remove_signature' but no step ever ran (2026-09-08: the
       // departed mailbox kept its signature).
-      if (config.removeSignature) {
+      if (config.remove_signature) {
         stepOrder++;
         const sigStart = Date.now();
         try {
-          const sig = await googleWorkspaceService.setUserSignature(organizationId, config.userEmail, '');
+          const sig = await googleWorkspaceService.setUserSignature(organizationId, config.person_email, '');
           if (!sig.success) throw new Error(sig.error || 'setUserSignature failed');
           await lifecycleLogService.logSuccess(
             organizationId,
@@ -684,7 +685,7 @@ class UserOffboardingService {
       }
 
       // Step 4: Set auto-reply
-      if ((config.emailAction === 'auto_reply' || config.emailAutoReplyEnabled) && config.emailAutoReplyMessage) {
+      if ((config.email_action === 'auto_reply' || config.email_auto_reply_enabled) && config.email_auto_reply_message) {
         stepOrder++;
         const autoReplyStart = Date.now();
         try {
@@ -714,19 +715,19 @@ class UserOffboardingService {
       // Step 4b: Cancel/decline the departing user's future calendar events.
       // Organizer events are deleted; attendee events are declined. This is the
       // one genuinely-missing offboarding primitive. Activated by the explicit
-      // `cancelFutureEvents` flag OR the pre-existing (previously inert)
-      // `calendarDeclineFutureMeetings` template flag.
-      if (config.cancelFutureEvents || config.calendarDeclineFutureMeetings) {
+      // `cancel_future_events` flag OR the pre-existing (previously inert)
+      // `calendar_decline_future_meetings` template flag.
+      if (config.cancel_future_events || config.calendar_decline_future_meetings) {
         stepOrder++;
         const calStart = Date.now();
         try {
           const cancelResult = await googleWorkspaceService.cancelFutureEvents(
             organizationId,
-            config.userEmail,
+            config.person_email,
             {
               // With a transfer target, organized meetings belong to the new
               // owner: only the user's own invitations are declined.
-              skipOrganized: !!(config.calendarTransferMeetingOwnership || config.calendarTransferToUserId),
+              skipOrganized: !!(config.calendar_transfer_meeting_ownership || config.calendar_transfer_to_person_id),
             }
           );
           if (!cancelResult.success) {
@@ -739,7 +740,7 @@ class UserOffboardingService {
               organizationId,
               'offboard',
               'cancel_future_events',
-              `${config.userEmail} has no Google Calendar yet, so there were no events to cancel.`,
+              `${config.person_email} has no Google Calendar yet, so there were no events to cancel.`,
               { ...logOptions, stepOrder }
             );
             result.stepsSkipped.push('cancel_future_events');
@@ -753,8 +754,8 @@ class UserOffboardingService {
                 stepOrder,
                 durationMs: Date.now() - calStart,
                 details: {
-                  cancelledCount: cancelResult.cancelledCount ?? 0,
-                  declinedCount: cancelResult.declinedCount ?? 0,
+                  cancelled_count: cancelResult.cancelledCount ?? 0,
+                  declined_count: cancelResult.declinedCount ?? 0,
                 },
               }
             );
@@ -776,11 +777,11 @@ class UserOffboardingService {
       }
 
       // Step 5: Remove from groups
-      if (config.removeFromAllGroups) {
+      if (config.remove_from_all_groups) {
         stepOrder++;
         const groupsStart = Date.now();
         try {
-          await this.removeFromAllGroups(organizationId, config.userEmail);
+          await this.removeFromAllGroups(organizationId, config.person_email);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -810,7 +811,7 @@ class UserOffboardingService {
       // shared-drive membership while the template said they had been removed.
       // Until removal is built, a ticked box is recorded as a skipped step with the
       // reason, so nobody reads the timeline as having revoked access.
-      if (config.removeFromSharedDrives) {
+      if (config.remove_from_shared_drives) {
         stepOrder++;
         const reason =
           'Removing shared-drive membership is not implemented yet. The person was NOT removed from any shared drive; remove them in the Google Admin console.';
@@ -823,16 +824,16 @@ class UserOffboardingService {
       }
 
       // Step 5b: Add the departing user to a designated "offboarded" group (in
-      // ADDITION to removeFromAllGroups). Common pattern for applying a
+      // ADDITION to remove_from_all_groups). Common pattern for applying a
       // restricted group policy / retaining the mailbox under group control.
-      if (config.offboardedGroupEmail) {
+      if (config.offboarded_group_email) {
         stepOrder++;
         const addGroupStart = Date.now();
         try {
           const addResult = await googleWorkspaceService.addUserToGroup(
             organizationId,
-            config.userEmail,
-            config.offboardedGroupEmail
+            config.person_email,
+            config.offboarded_group_email
           );
           if (!addResult.success) {
             throw new Error(addResult.error || 'Failed to add user to offboarded group');
@@ -845,7 +846,7 @@ class UserOffboardingService {
               ...logOptions,
               stepOrder,
               durationMs: Date.now() - addGroupStart,
-              details: { group: config.offboardedGroupEmail },
+              details: { group: config.offboarded_group_email },
             }
           );
           result.stepsCompleted.push('add_to_offboarded_group');
@@ -865,11 +866,11 @@ class UserOffboardingService {
       }
 
       // Step 6: Revoke OAuth tokens
-      if (config.revokeOauthTokens) {
+      if (config.revoke_oauth_tokens) {
         stepOrder++;
         const revokeStart = Date.now();
         try {
-          await this.revokeOAuthTokens(organizationId, config.userEmail);
+          await this.revokeOAuthTokens(organizationId, config.person_email);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -893,11 +894,11 @@ class UserOffboardingService {
       }
 
       // Step 7: Sign out all devices
-      if (config.signOutAllDevices) {
+      if (config.sign_out_all_devices) {
         stepOrder++;
         const signOutStart = Date.now();
         try {
-          await this.signOutAllDevices(organizationId, config.userEmail);
+          await this.signOutAllDevices(organizationId, config.person_email);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -921,12 +922,12 @@ class UserOffboardingService {
       }
 
       // Step 8: Reset password
-      if (config.resetPassword) {
+      if (config.reset_password) {
         stepOrder++;
         const resetStart = Date.now();
         try {
           // Delegation needs a mailbox that is not waiting for a password change.
-          await this.resetPassword(organizationId, config.userEmail, !config.emailDelegateEnabled);
+          await this.resetPassword(organizationId, config.person_email, !config.email_delegate_enabled);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -952,14 +953,14 @@ class UserOffboardingService {
       // Step 8b: Move the departing user into an offboarding org unit (e.g.
       // "/Offboarded") so OU-scoped policies apply. Runs BEFORE suspension so the
       // OU move still succeeds on an active account.
-      if (config.orgUnitPath) {
+      if (config.org_unit_path) {
         stepOrder++;
         const ouStart = Date.now();
         try {
           const ouResult = await googleWorkspaceService.setOrgUnit(
             organizationId,
-            config.userEmail,
-            config.orgUnitPath
+            config.person_email,
+            config.org_unit_path
           );
           if (!ouResult.success) {
             throw new Error(ouResult.error || 'Failed to move user to org unit');
@@ -972,7 +973,7 @@ class UserOffboardingService {
               ...logOptions,
               stepOrder,
               durationMs: Date.now() - ouStart,
-              details: { orgUnitPath: config.orgUnitPath },
+              details: { org_unit_path: config.org_unit_path },
             }
           );
           result.stepsCompleted.push('move_to_org_unit');
@@ -993,29 +994,29 @@ class UserOffboardingService {
 
       // Google steps below apply only to users who exist in Google Workspace. A
       // user known to be Microsoft-only (M365 id, no Google id — resolved by the
-      // entrypoints into config.platformHint) is SKIPPED with an audit entry
+      // entrypoints into config.platform_hint) is SKIPPED with an audit entry
       // instead of failing on a "Not Authorized" Google call (recorded live
       // 2026-09-07). No hint = unknown = fail OPEN so a real Google error stays
       // visible in the log.
-      const microsoftOnly = !!config.platformHint && config.platformHint.microsoft && !config.platformHint.google;
+      const microsoftOnly = !!config.platform_hint && config.platform_hint.microsoft && !config.platform_hint.google;
 
       // Step 8b: Release the address (rename, drop alias, group on the old
       // address). Runs after every mailbox setting and before the suspend, so
       // the old address keeps delivering even once the account is gone.
-      if (config.emailReleaseAddress && !microsoftOnly) {
+      if (config.email_release_address && !microsoftOnly) {
         stepOrder++;
         const relStart = Date.now();
         try {
           const rel = await this.releaseAddress(organizationId, config, localUser, { ...logOptions, stepOrder });
           // Whatever happened after the rename, the account now has the new
           // address; every later step must use it.
-          if (rel.newEmail) config.userEmail = rel.newEmail;
+          if (rel.new_email) config.person_email = rel.new_email;
           // A group setting Google did not take, or a group this run did not
           // make, does not fail the step (mail still arrives), but the admin
           // is told which and why.
           const notDone = [
             ...(rel.note ? [rel.note] : []),
-            ...UserOffboardingService.groupSettingsProblems(rel.groupEmail, rel.groupSettings),
+            ...UserOffboardingService.groupSettingsProblems(rel.group_email, rel.group_settings),
           ];
           result.errors.push(...notDone);
           // The step's record: the row written at the rename (status
@@ -1059,7 +1060,7 @@ class UserOffboardingService {
       }
 
       // Step 9: Suspend account (if immediate)
-      if (config.accountAction === 'suspend_immediately' && microsoftOnly) {
+      if (config.account_action === 'suspend_immediately' && microsoftOnly) {
         stepOrder++;
         await lifecycleLogService.logSkipped(
           organizationId,
@@ -1069,11 +1070,11 @@ class UserOffboardingService {
           { ...logOptions, stepOrder }
         );
         result.stepsSkipped.push('suspend_account');
-      } else if (config.accountAction === 'suspend_immediately') {
+      } else if (config.account_action === 'suspend_immediately') {
         stepOrder++;
         const suspendStart = Date.now();
         try {
-          await this.suspendUser(organizationId, config.userEmail);
+          await this.suspendUser(organizationId, config.person_email);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -1083,7 +1084,7 @@ class UserOffboardingService {
           result.stepsCompleted.push('suspend_account');
 
           // Update Helios user status
-          await this.updateHeliosUserStatus(config.userId, 'suspended', options.triggeredByUserId || null);
+          await this.updateHeliosUserStatus(config.person_id, 'suspended', options.triggeredByUserId || null);
         } catch (error: any) {
           result.errors.push(`Failed to suspend account: ${error.message}`);
           await lifecycleLogService.logFailure(
@@ -1095,7 +1096,7 @@ class UserOffboardingService {
           );
           result.stepsFailed.push('suspend_account');
         }
-      } else if (config.accountAction === 'suspend_on_last_day') {
+      } else if (config.account_action === 'suspend_on_last_day') {
         result.stepsSkipped.push('suspend_account'); // Will be handled by scheduler
       } else {
         result.stepsSkipped.push('suspend_account');
@@ -1112,27 +1113,27 @@ class UserOffboardingService {
         try {
           const msRow = await db.query(
             'SELECT microsoft_365_id FROM person_directory WHERE (id = $1 OR email = $2) AND organization_id = $3 LIMIT 1',
-            [config.userId, config.userEmail, organizationId]
+            [config.person_id, config.person_email, organizationId]
           );
           const msId = msRow.rows[0]?.microsoft_365_id;
           const initialized = msId ? await microsoftGraphService.initialize(organizationId) : false;
           if (!msId || !initialized) {
             result.stepsSkipped.push('m365_offboard');
           } else {
-            const willDelete = config.deleteAccount && !!config.deleteImmediately;
+            const willDelete = config.delete_account && !!config.delete_immediately;
             // Each sub-op is independent: a redundant license-removal failure
             // (e.g. a group-inherited SKU Graph refuses to strip) must NOT block
             // the requested account delete, which is the operation of record.
             const subErrors: string[] = [];
-            if (config.accountAction === 'suspend_immediately') {
+            if (config.account_action === 'suspend_immediately') {
               try { await microsoftGraphService.disableUser(msId); }
               catch (e: any) { subErrors.push(`disable: ${e.message}`); }
             }
             // Skip license removal entirely when deleting — Graph strips direct
             // assignments on user deletion, so removing first is pointless and can
             // fail on group-inherited licenses.
-            if (!willDelete && (config.licenseAction === 'remove_immediately' ||
-                (config.licenseAction === 'remove_on_suspension' && config.accountAction === 'suspend_immediately'))) {
+            if (!willDelete && (config.license_action === 'remove_immediately' ||
+                (config.license_action === 'remove_on_suspension' && config.account_action === 'suspend_immediately'))) {
               try {
                 const lics = await microsoftGraphService.getUserLicenses(msId);
                 const skuIds = lics.map((l: any) => l.skuId).filter(Boolean);
@@ -1167,14 +1168,14 @@ class UserOffboardingService {
       // removal (a Vault hold is retained even after the account is deleted).
       // GATED to Vault-eligible editions (Business Plus+); on lower tiers it is
       // SKIPPED with a reason rather than failing the offboard.
-      if (config.preserveWithVault) {
+      if (config.preserve_with_vault) {
         stepOrder++;
         const preserveStart = Date.now();
         try {
           const vaultRes = await googleWorkspaceService.preserveUserWithVault(
             organizationId,
-            config.userEmail,
-            { matterName: config.vaultMatterName }
+            config.person_email,
+            { matterName: config.vault_matter_name }
           );
           if (vaultRes.success) {
             await lifecycleLogService.logSuccess(
@@ -1185,7 +1186,7 @@ class UserOffboardingService {
                 ...logOptions,
                 stepOrder,
                 durationMs: Date.now() - preserveStart,
-                details: { matterId: vaultRes.matterId, holdIds: vaultRes.holdIds },
+                details: { matter_id: vaultRes.matterId, hold_ids: vaultRes.holdIds },
               }
             );
             result.stepsCompleted.push('preserve_vault');
@@ -1221,16 +1222,16 @@ class UserOffboardingService {
         result.stepsSkipped.push('preserve_vault');
       }
 
-      // Step 9b: Account deletion — OPT-IN (config.deleteAccount) and GUARDED.
+      // Step 9b: Account deletion — OPT-IN (config.delete_account) and GUARDED.
       // Suspension (above) is the safe default; deletion is irreversible and frees
       // the license.
-      //   - deleteImmediately === true → HARD-DELETE inline now via
+      //   - delete_immediately === true → HARD-DELETE inline now via
       //     googleWorkspaceService.deleteUser, which itself re-runs the admin
       //     self-lockout guard (assertNotProtectedAdmin) before deleting.
       //   - otherwise → DEFERRED: record the intent + scheduled date
-      //     (now + deleteAfterDays) in the audit log; a scheduler performs the
+      //     (now + delete_after_days) in the audit log; a scheduler performs the
       //     actual deletion later. Nothing is deleted inline.
-      if (config.deleteAccount && config.deleteImmediately && microsoftOnly) {
+      if (config.delete_account && config.delete_immediately && microsoftOnly) {
         stepOrder++;
         await lifecycleLogService.logSkipped(
           organizationId,
@@ -1240,20 +1241,20 @@ class UserOffboardingService {
           { ...logOptions, stepOrder }
         );
         result.stepsSkipped.push('delete_account');
-      } else if (config.deleteAccount) {
+      } else if (config.delete_account) {
         stepOrder++;
         const deleteStart = Date.now();
-        const deleteStep = config.deleteImmediately ? 'delete_account' : 'schedule_account_deletion';
+        const deleteStep = config.delete_immediately ? 'delete_account' : 'schedule_account_deletion';
         try {
-          if (config.deleteImmediately) {
+          if (config.delete_immediately) {
             const deleteResult = await googleWorkspaceService.deleteUser(
               organizationId,
-              config.userEmail
+              config.person_email
             );
             if (!deleteResult.success) {
               throw new Error(deleteResult.error || 'Failed to delete account');
             }
-            await this.updateHeliosUserStatus(config.userId, 'deleted', options.triggeredByUserId || null);
+            await this.updateHeliosUserStatus(config.person_id, 'deleted', options.triggeredByUserId || null);
             await lifecycleLogService.logSuccess(
               organizationId,
               'offboard',
@@ -1269,7 +1270,7 @@ class UserOffboardingService {
           } else {
             // Deferral: record intent only. The audit log IS the durable record of
             // the scheduled deletion; nothing is deleted inline.
-            const days = config.deleteAfterDays ?? 90;
+            const days = config.delete_after_days ?? 90;
             const scheduledFor = new Date(
               Date.now() + days * 24 * 60 * 60 * 1000
             ).toISOString();
@@ -1281,14 +1282,14 @@ class UserOffboardingService {
                 ...logOptions,
                 stepOrder,
                 durationMs: Date.now() - deleteStart,
-                details: { deleted: false, deferred: true, deleteAfterDays: days, scheduledFor },
+                details: { deleted: false, deferred: true, delete_after_days: days, scheduled_for: scheduledFor },
               }
             );
             result.stepsCompleted.push('schedule_account_deletion');
           }
         } catch (error: any) {
           result.errors.push(
-            `Failed to ${config.deleteImmediately ? 'delete account' : 'schedule account deletion'}: ${error.message}`
+            `Failed to ${config.delete_immediately ? 'delete account' : 'schedule account deletion'}: ${error.message}`
           );
           await lifecycleLogService.logFailure(
             organizationId,
@@ -1304,7 +1305,7 @@ class UserOffboardingService {
       }
 
       // Step 10: Send notifications
-      if (config.notifyManager || config.notifyItAdmin || config.notifyHr) {
+      if (config.notify_manager || config.notify_it_admin || config.notify_hr) {
         stepOrder++;
         const notifyStart = Date.now();
         try {
@@ -1339,9 +1340,9 @@ class UserOffboardingService {
           ...logOptions,
           stepOrder,
           details: {
-            stepsCompleted: result.stepsCompleted.length,
-            stepsFailed: result.stepsFailed.length,
-            stepsSkipped: result.stepsSkipped.length,
+            steps_completed: result.stepsCompleted.length,
+            steps_failed: result.stepsFailed.length,
+            steps_skipped: result.stepsSkipped.length,
           },
         }
       );
@@ -1352,14 +1353,14 @@ class UserOffboardingService {
     } catch (error: any) {
       logger.error('Offboarding failed', {
         organizationId,
-        email: config.userEmail,
+        email: config.person_email,
         error: error.message,
       });
       result.success = false;
       result.errors.push(`Offboarding failed: ${error.message}`);
     }
 
-    await activityTracker.trackLifecycleRun(organizationId, 'offboarded', { userId: logOptions.userId, email: config.userEmail }, result, options.triggeredByUserId);
+    await activityTracker.trackLifecycleRun(organizationId, 'offboarded', { userId: logOptions.userId, email: config.person_email }, result, options.triggeredByUserId);
     return result;
   }
 
@@ -1437,66 +1438,66 @@ class UserOffboardingService {
 
     // Build config from template + user details
     const config: OffboardingConfig = {
-      userId,
-      userEmail: user.email,
-      platformHint: { google: !!user.google_workspace_id, microsoft: !!user.microsoft_365_id },
+      person_id: userId,
+      person_email: user.email,
+      platform_hint: { google: !!user.google_workspace_id, microsoft: !!user.microsoft_365_id },
       reports_to_id: user.reports_to_id,
-      managerEmail,
-      lastDay: options.lastDay,
+      manager_email: managerEmail,
+      last_day: options.lastDay,
 
       // Drive
-      driveAction: template.driveAction,
-      driveTransferToUserId: template.driveTransferToUserId || undefined,
-      driveArchiveSharedDriveId: template.driveArchiveSharedDriveId || undefined,
+      drive_action: template.drive_action,
+      drive_transfer_to_person_id: template.drive_transfer_to_person_id || undefined,
+      drive_archive_shared_drive_id: template.drive_archive_shared_drive_id || undefined,
 
       // Email
-      emailAction: template.emailAction,
-      emailForwardToUserId: template.emailForwardToUserId || undefined,
-      emailForwardDurationDays: template.emailForwardDurationDays,
-      emailAutoReplyMessage: template.emailAutoReplyMessage,
-      emailAutoReplySubject: template.emailAutoReplySubject,
-      emailAutoReplyEnabled: template.emailAutoReplyEnabled,
-      emailDelegateEnabled: template.emailDelegateEnabled,
-      emailReleaseAddress: template.emailReleaseAddress,
-      emailReleasePrefix: template.emailReleasePrefix,
-      emailReleaseGroupEnabled: template.emailReleaseGroupEnabled,
-      emailReleaseGroupName: template.emailReleaseGroupName,
+      email_action: template.email_action,
+      email_forward_to_person_id: template.email_forward_to_person_id || undefined,
+      email_forward_duration_days: template.email_forward_duration_days,
+      email_auto_reply_message: template.email_auto_reply_message,
+      email_auto_reply_subject: template.email_auto_reply_subject,
+      email_auto_reply_enabled: template.email_auto_reply_enabled,
+      email_delegate_enabled: template.email_delegate_enabled,
+      email_release_address: template.email_release_address,
+      email_release_prefix: template.email_release_prefix,
+      email_release_group_enabled: template.email_release_group_enabled,
+      email_release_group_name: template.email_release_group_name,
 
       // Calendar
-      calendarDeclineFutureMeetings: template.calendarDeclineFutureMeetings,
-      calendarTransferMeetingOwnership: template.calendarTransferMeetingOwnership,
-      calendarTransferToUserId: template.calendarTransferToUserId || undefined,
+      calendar_decline_future_meetings: template.calendar_decline_future_meetings,
+      calendar_transfer_meeting_ownership: template.calendar_transfer_meeting_ownership,
+      calendar_transfer_to_person_id: template.calendar_transfer_to_person_id || undefined,
 
       // Revocation
-      removeFromAllGroups: template.removeFromAllGroups,
-      removeFromSharedDrives: template.removeFromSharedDrives,
-      revokeOauthTokens: template.revokeOauthTokens,
-      revokeAppPasswords: template.revokeAppPasswords,
-      signOutAllDevices: template.signOutAllDevices,
-      resetPassword: template.resetPassword,
+      remove_from_all_groups: template.remove_from_all_groups,
+      remove_from_shared_drives: template.remove_from_shared_drives,
+      revoke_oauth_tokens: template.revoke_oauth_tokens,
+      revoke_app_passwords: template.revoke_app_passwords,
+      sign_out_all_devices: template.sign_out_all_devices,
+      reset_password: template.reset_password,
 
       // Signature
-      removeSignature: template.removeSignature,
-      setOffboardingSignature: template.setOffboardingSignature,
-      offboardingSignatureText: template.offboardingSignatureText,
+      remove_signature: template.remove_signature,
+      set_offboarding_signature: template.set_offboarding_signature,
+      offboarding_signature_text: template.offboarding_signature_text,
 
       // Mobile
-      wipeMobileDevices: template.wipeMobileDevices,
+      wipe_mobile_devices: template.wipe_mobile_devices,
 
       // Account
-      accountAction: template.accountAction,
-      deleteAccount: template.deleteAccount,
-      deleteAfterDays: template.deleteAfterDays,
+      account_action: template.account_action,
+      delete_account: template.delete_account,
+      delete_after_days: template.delete_after_days,
 
       // License
-      licenseAction: template.licenseAction,
+      license_action: template.license_action,
 
       // Notifications
-      notifyManager: template.notifyManager,
-      notifyItAdmin: template.notifyItAdmin,
-      notifyHr: template.notifyHr,
-      notificationEmailAddresses: template.notificationEmailAddresses,
-      notificationMessage: template.notificationMessage || undefined,
+      notify_manager: template.notify_manager,
+      notify_it_admin: template.notify_it_admin,
+      notify_hr: template.notify_hr,
+      notification_email_addresses: template.notification_email_addresses,
+      notification_message: template.notification_message || undefined,
 
       ...options.configOverrides,
     };
@@ -1504,8 +1505,23 @@ class UserOffboardingService {
     // Two-tier knobs: resolve the org policy (unless the caller pre-resolved it)
     // and hand it to the orchestrator, which fills any field the template/config
     // left unset. Template/config values always win over policy defaults.
-    const policy = options.policy ?? (await this.resolveOffboardingPolicy(organizationId));
+    return this.runWithPolicy(organizationId, config, options);
+  }
 
+  /** Resolve the org policy (unless pre-resolved) and run. A policy that cannot be used stops the run before its first step. */
+  private async runWithPolicy(
+    organizationId: string,
+    config: OffboardingConfig,
+    options: { actionId?: string; triggeredBy?: string; triggeredByUserId?: string; policy?: OffboardingPolicy },
+  ): Promise<OffboardingResult> {
+    let policy = options.policy;
+    if (!policy) {
+      try {
+        policy = await this.resolveOffboardingPolicy(organizationId);
+      } catch (error: any) {
+        return { success: false, errors: [error.message], stepsCompleted: [], stepsFailed: ['validate_config'], stepsSkipped: [] };
+      }
+    }
     return this.executeOffboarding(organizationId, config, {
       actionId: options.actionId,
       triggeredBy: options.triggeredBy,
@@ -1520,8 +1536,8 @@ class UserOffboardingService {
    * stored template. This is the single audited + guarded entrypoint the console
    * uses instead of running its own ad-hoc Google sequence.
    *
-   * Only `userEmail` is required on the input:
-   *   - `userId` is resolved from the email against person_directory when the
+   * Only `person_email` is required on the input:
+   *   - `person_id` is resolved from the email against person_directory when the
    *     caller omits it (the console works with Google emails). A missing Helios
    *     row is non-fatal — the Google-side steps only need the email, and the
    *     Helios status update simply matches nothing.
@@ -1539,7 +1555,7 @@ class UserOffboardingService {
       policy?: OffboardingPolicy;
     } = {}
   ): Promise<OffboardingResult> {
-    if (!input || !input.userEmail) {
+    if (!input || !input.person_email) {
       return {
         success: false,
         errors: ['User email is required'],
@@ -1550,13 +1566,13 @@ class UserOffboardingService {
     }
 
     // Resolve the Helios user id from the email when the caller didn't supply one.
-    let userId = input.userId;
-    let platformHint = input.platformHint;
+    let userId = input.person_id;
+    let platformHint = input.platform_hint;
     if (!userId || !platformHint) {
       try {
         const r = await db.query(
           'SELECT id, google_workspace_id, microsoft_365_id FROM person_directory WHERE email = $1 AND organization_id = $2',
-          [input.userEmail, organizationId]
+          [input.person_email, organizationId]
         );
         const row = r.rows[0];
         if (row) {
@@ -1570,27 +1586,22 @@ class UserOffboardingService {
 
     const config = this.normalizeConfig({
       ...input,
-      userId: userId || input.userEmail,
-      platformHint,
+      person_id: userId || input.person_email,
+      platform_hint: platformHint,
     });
 
-    const policy = options.policy ?? (await this.resolveOffboardingPolicy(organizationId));
-
-    return this.executeOffboarding(organizationId, config, {
-      actionId: options.actionId,
-      triggeredBy: options.triggeredBy,
-      triggeredByUserId: options.triggeredByUserId,
-      policy,
-    });
+    return this.runWithPolicy(organizationId, config, options);
   }
 
   /**
    * Resolve an organization's OFFBOARDING POLICY from
-   * `organization_settings.settings.offboardingPolicy`, merged over the built-in
-   * defaults. Never throws — an unreadable/absent policy yields the defaults so
-   * offboarding is never blocked by a missing policy row.
+   * `organization_settings` (key `offboarding.policy`), merged over the built-in
+   * defaults. An unreadable or absent policy yields the defaults so offboarding
+   * is never blocked by a missing policy row. A policy stored with the names of
+   * an earlier build throws: its settings would otherwise be left out unseen.
    */
   async resolveOffboardingPolicy(organizationId: string): Promise<OffboardingPolicy> {
+    let stored: Partial<OffboardingPolicy> | null = null;
     try {
       // organization_settings is a key/value store (key, value text) — not a
       // JSON blob. The policy lives in the row key='offboarding.policy'.
@@ -1599,17 +1610,19 @@ class UserOffboardingService {
         [organizationId]
       );
       const raw = result?.rows?.[0]?.value;
-      const stored = raw ? JSON.parse(raw) : null;
-      if (stored && typeof stored === 'object') {
-        return { ...DEFAULT_OFFBOARDING_POLICY, ...stored };
-      }
+      stored = raw ? JSON.parse(raw) : null;
     } catch (error: any) {
       logger.warn('Failed to load offboarding policy; using defaults', {
         organizationId,
         error: error?.message,
       });
     }
-    return { ...DEFAULT_OFFBOARDING_POLICY };
+    if (!stored || typeof stored !== 'object') return { ...DEFAULT_OFFBOARDING_POLICY };
+    const oldName = retiredStoredName(stored, OFFBOARDING_POLICY_NAMES);
+    if (oldName) {
+      throw new Error(`The stored offboarding policy uses ${oldName}, which is no longer read; use ${OFFBOARDING_POLICY_NAMES[oldName]}. Nothing was done. Save the policy again with the new names.`);
+    }
+    return { ...DEFAULT_OFFBOARDING_POLICY, ...stored };
   }
 
   /**
@@ -1624,91 +1637,91 @@ class UserOffboardingService {
   ): OffboardingConfig {
     return {
       ...config,
-      orgUnitPath: config.orgUnitPath ?? policy.targetOrgUnitPath,
-      offboardedGroupEmail: config.offboardedGroupEmail ?? policy.offboardedGroupEmail,
-      emailAutoReplyMessage: config.emailAutoReplyMessage ?? policy.autoReplyTemplate,
-      emailAutoReplySubject: config.emailAutoReplySubject ?? policy.autoReplySubject,
-      deleteAfterDays: config.deleteAfterDays ?? policy.deleteAfterDays,
-      cancelFutureEvents: config.cancelFutureEvents ?? policy.cancelFutureEvents,
+      org_unit_path: config.org_unit_path ?? policy.target_org_unit_path,
+      offboarded_group_email: config.offboarded_group_email ?? policy.offboarded_group_email,
+      email_auto_reply_message: config.email_auto_reply_message ?? policy.auto_reply_template,
+      email_auto_reply_subject: config.email_auto_reply_subject ?? policy.auto_reply_subject,
+      delete_after_days: config.delete_after_days ?? policy.delete_after_days,
+      cancel_future_events: config.cancel_future_events ?? policy.cancel_future_events,
     };
   }
 
   /**
    * Turn a loose `OffboardingConfigInput` into a fully-populated
    * `OffboardingConfig` with conservative, suspend-by-default values. Deletion
-   * stays opt-in (`deleteAccount` defaults false); the account action defaults to
+   * stays opt-in (`delete_account` defaults false); the account action defaults to
    * immediate suspension.
    */
   private normalizeConfig(
-    input: OffboardingConfigInput & { userId: string }
+    input: OffboardingConfigInput & { person_id: string }
   ): OffboardingConfig {
     return {
-      userId: input.userId,
-      userEmail: input.userEmail,
-      platformHint: input.platformHint,
+      person_id: input.person_id,
+      person_email: input.person_email,
+      platform_hint: input.platform_hint,
       reports_to_id: input.reports_to_id,
-      managerEmail: input.managerEmail,
-      lastDay: input.lastDay,
+      manager_email: input.manager_email,
+      last_day: input.last_day,
 
       // Drive
-      driveAction: input.driveAction ?? 'keep',
-      driveTransferToUserId: input.driveTransferToUserId,
-      driveArchiveSharedDriveId: input.driveArchiveSharedDriveId,
+      drive_action: input.drive_action ?? 'keep',
+      drive_transfer_to_person_id: input.drive_transfer_to_person_id,
+      drive_archive_shared_drive_id: input.drive_archive_shared_drive_id,
 
       // Email
-      emailAction: input.emailAction ?? 'keep',
-      emailForwardToUserId: input.emailForwardToUserId,
-      emailForwardDurationDays: input.emailForwardDurationDays ?? 30,
-      emailAutoReplyMessage: input.emailAutoReplyMessage,
-      emailAutoReplySubject: input.emailAutoReplySubject,
-      emailForwardAddress: input.emailForwardAddress,
-      delegateEmail: input.delegateEmail,
+      email_action: input.email_action ?? 'keep',
+      email_forward_to_person_id: input.email_forward_to_person_id,
+      email_forward_duration_days: input.email_forward_duration_days ?? 30,
+      email_auto_reply_message: input.email_auto_reply_message,
+      email_auto_reply_subject: input.email_auto_reply_subject,
+      email_forward_address: input.email_forward_address,
+      delegate_email: input.delegate_email,
 
       // Calendar
-      calendarDeclineFutureMeetings: input.calendarDeclineFutureMeetings ?? false,
-      calendarTransferMeetingOwnership: input.calendarTransferMeetingOwnership ?? false,
-      calendarTransferToUserId: input.calendarTransferToUserId,
-      cancelFutureEvents: input.cancelFutureEvents,
+      calendar_decline_future_meetings: input.calendar_decline_future_meetings ?? false,
+      calendar_transfer_meeting_ownership: input.calendar_transfer_meeting_ownership ?? false,
+      calendar_transfer_to_person_id: input.calendar_transfer_to_person_id,
+      cancel_future_events: input.cancel_future_events,
 
       // Access revocation
-      removeFromAllGroups: input.removeFromAllGroups ?? false,
-      removeFromSharedDrives: input.removeFromSharedDrives ?? false,
-      revokeOauthTokens: input.revokeOauthTokens ?? false,
-      revokeAppPasswords: input.revokeAppPasswords ?? false,
-      signOutAllDevices: input.signOutAllDevices ?? false,
-      resetPassword: input.resetPassword ?? false,
-      offboardedGroupEmail: input.offboardedGroupEmail,
+      remove_from_all_groups: input.remove_from_all_groups ?? false,
+      remove_from_shared_drives: input.remove_from_shared_drives ?? false,
+      revoke_oauth_tokens: input.revoke_oauth_tokens ?? false,
+      revoke_app_passwords: input.revoke_app_passwords ?? false,
+      sign_out_all_devices: input.sign_out_all_devices ?? false,
+      reset_password: input.reset_password ?? false,
+      offboarded_group_email: input.offboarded_group_email,
 
       // Signature
-      removeSignature: input.removeSignature ?? false,
-      setOffboardingSignature: input.setOffboardingSignature ?? false,
-      offboardingSignatureText: input.offboardingSignatureText,
+      remove_signature: input.remove_signature ?? false,
+      set_offboarding_signature: input.set_offboarding_signature ?? false,
+      offboarding_signature_text: input.offboarding_signature_text,
 
       // Mobile
-      wipeMobileDevices: input.wipeMobileDevices ?? false,
+      wipe_mobile_devices: input.wipe_mobile_devices ?? false,
 
       // Org unit
-      orgUnitPath: input.orgUnitPath,
+      org_unit_path: input.org_unit_path,
 
       // Data preservation (Vault) — opt-in, Business Plus+ gated at runtime
-      preserveWithVault: input.preserveWithVault ?? false,
-      vaultMatterName: input.vaultMatterName,
+      preserve_with_vault: input.preserve_with_vault ?? false,
+      vault_matter_name: input.vault_matter_name,
 
       // Account — suspend by default, delete opt-in
-      accountAction: input.accountAction ?? 'suspend_immediately',
-      deleteAccount: input.deleteAccount ?? false,
-      deleteAfterDays: input.deleteAfterDays,
-      deleteImmediately: input.deleteImmediately,
+      account_action: input.account_action ?? 'suspend_immediately',
+      delete_account: input.delete_account ?? false,
+      delete_after_days: input.delete_after_days,
+      delete_immediately: input.delete_immediately,
 
       // License
-      licenseAction: input.licenseAction ?? 'remove_on_suspension',
+      license_action: input.license_action ?? 'remove_on_suspension',
 
       // Notifications
-      notifyManager: input.notifyManager ?? false,
-      notifyItAdmin: input.notifyItAdmin ?? false,
-      notifyHr: input.notifyHr ?? false,
-      notificationEmailAddresses: input.notificationEmailAddresses ?? [],
-      notificationMessage: input.notificationMessage,
+      notify_manager: input.notify_manager ?? false,
+      notify_it_admin: input.notify_it_admin ?? false,
+      notify_hr: input.notify_hr ?? false,
+      notification_email_addresses: input.notification_email_addresses ?? [],
+      notification_message: input.notification_message,
     };
   }
 
@@ -1719,18 +1732,18 @@ class UserOffboardingService {
   private validateConfig(config: OffboardingConfig): string[] {
     const errors: string[] = [];
 
-    if (!config.userId) errors.push('User ID is required');
-    if (!config.userEmail) errors.push('User email is required');
+    if (!config.person_id) errors.push('User ID is required');
+    if (!config.person_email) errors.push('User email is required');
 
     // Fail BEFORE any step runs when the template relies on a manager the
     // user does not have (2026-09-08: the run got 13 steps in, then the Drive
     // transfer failed for want of a target).
     const needsManager: string[] = [];
-    if (config.driveAction === 'transfer_manager') needsManager.push('Drive transfer');
-    if (config.emailAction === 'forward_manager' && !config.emailForwardAddress) needsManager.push('mail forwarding');
-    if (config.calendarTransferMeetingOwnership && !config.calendarTransferToUserId) needsManager.push('calendar transfer');
-    if (needsManager.length > 0 && !config.managerEmail) {
-      errors.push(`${config.userEmail} has no reporting manager, but the template sends ${needsManager.join(', ')} to the manager. Set a manager first or pick a template with a named target.`);
+    if (config.drive_action === 'transfer_manager') needsManager.push('Drive transfer');
+    if (config.email_action === 'forward_manager' && !config.email_forward_address) needsManager.push('mail forwarding');
+    if (config.calendar_transfer_meeting_ownership && !config.calendar_transfer_to_person_id) needsManager.push('calendar transfer');
+    if (needsManager.length > 0 && !config.manager_email) {
+      errors.push(`${config.person_email} has no reporting manager, but the template sends ${needsManager.join(', ')} to the manager. Set a manager first or pick a template with a named target.`);
     }
 
     return errors;
@@ -1758,14 +1771,14 @@ class UserOffboardingService {
     organizationId: string,
     config: OffboardingConfig
   ): Promise<Record<string, unknown>> {
-    if (config.driveAction !== 'transfer_manager' && config.driveAction !== 'transfer_user') {
-      // 'archive' / 'delete' reach here (the step only runs for driveAction !==
+    if (config.drive_action !== 'transfer_manager' && config.drive_action !== 'transfer_user') {
+      // 'archive' / 'delete' reach here (the step only runs for drive_action !==
       // 'keep') but have no Data Transfer mapping. Don't fail the step for them.
       logger.info('Drive action has no Data Transfer mapping; skipping transfer', {
-        action: config.driveAction,
-        userEmail: config.userEmail,
+        action: config.drive_action,
+        userEmail: config.person_email,
       });
-      return { action: config.driveAction, transferred: false, reason: 'unsupported_action' };
+      return { action: config.drive_action, transferred: false, reason: 'unsupported_action' };
     }
 
     const credentials = await this.getCredentials(organizationId);
@@ -1775,9 +1788,9 @@ class UserOffboardingService {
     if (!adminEmail) throw new Error('Admin email not configured');
 
     const newOwnerEmail =
-      config.driveAction === 'transfer_user' && config.driveTransferToUserId
-        ? await this.getUserEmail(config.driveTransferToUserId)
-        : config.managerEmail;
+      config.drive_action === 'transfer_user' && config.drive_transfer_to_person_id
+        ? await this.getUserEmail(config.drive_transfer_to_person_id)
+        : config.manager_email;
 
     if (!newOwnerEmail) {
       throw new Error('No Drive transfer target available (manager or transfer user email missing)');
@@ -1787,7 +1800,7 @@ class UserOffboardingService {
 
     // Data Transfer needs the immutable numeric user IDs, not emails.
     const [fromUser, toUser] = await Promise.all([
-      directory.users.get({ userKey: config.userEmail }),
+      directory.users.get({ userKey: config.person_email }),
       directory.users.get({ userKey: newOwnerEmail }),
     ]);
 
@@ -1809,7 +1822,7 @@ class UserOffboardingService {
 
     // Fold Calendar into the same transfer when calendar-ownership transfer is
     // requested, so both Drive and Calendar data move to the same successor.
-    if (config.calendarTransferMeetingOwnership) {
+    if (config.calendar_transfer_meeting_ownership) {
       applicationDataTransfers.push({
         applicationId: DATA_TRANSFER_APPLICATION_IDS.calendar,
         applicationTransferParams: [],
@@ -1826,7 +1839,7 @@ class UserOffboardingService {
 
     const applicationIds = applicationDataTransfers.map((a) => a.applicationId);
     logger.info('Data transfer initiated', {
-      from: config.userEmail,
+      from: config.person_email,
       to: newOwnerEmail,
       transferId: transferResponse.data.id,
       applicationIds,
@@ -1856,14 +1869,14 @@ class UserOffboardingService {
       });
     }
     return {
-      action: config.driveAction,
+      action: config.drive_action,
       transferred: true,
-      newOwnerEmail,
-      transferId,
-      applicationIds,
-      transferStatus: confirmation.status,
-      transferConfirmed: confirmation.confirmed,
-      applicationStatuses: confirmation.applications,
+      new_owner_email: newOwnerEmail,
+      transfer_id: transferId,
+      application_ids: applicationIds,
+      transfer_status: confirmation.status,
+      transfer_confirmed: confirmation.confirmed,
+      application_statuses: confirmation.applications.map((a) => ({ application_id: a.applicationId, status: a.status })),
     };
   }
 
@@ -1899,7 +1912,7 @@ class UserOffboardingService {
    * Configure Gmail auto-forwarding for the departing user's mailbox.
    *
    * Gmail settings are PER-MAILBOX, so domain-wide delegation must impersonate
-   * the departing user (`subject = config.userEmail`) — impersonating the admin
+   * the departing user (`subject = config.person_email`) — impersonating the admin
    * (as the old stub did) cannot change another user's forwarding. Two calls:
    *   1. forwardingAddresses.create — register the target (auto-verified for a
    *      domain user via DWD).
@@ -1918,7 +1931,7 @@ class UserOffboardingService {
       throw new Error('No forwarding address available');
     }
 
-    const gmail = await this.createGmailClient(organizationId, credentials, config.userEmail);
+    const gmail = await this.createGmailClient(organizationId, credentials, config.person_email);
 
     // 1. Register the forwarding address on the departing user's mailbox.
     //    Google answers 409 "already exists" when it is already registered;
@@ -1926,17 +1939,17 @@ class UserOffboardingService {
     //    step failed because of it), so treat it as done.
     try {
       await gmail.users.settings.forwardingAddresses.create({
-        userId: config.userEmail,
+        userId: config.person_email,
         requestBody: { forwardingEmail: forwardTo },
       });
     } catch (error: any) {
       if (!isAlreadyExists(error)) throw error;
-      logger.info('Forwarding address already registered', { from: config.userEmail, to: forwardTo });
+      logger.info('Forwarding address already registered', { from: config.person_email, to: forwardTo });
     }
 
     // 2. Enable auto-forwarding to it (leave a copy in the inbox).
     await gmail.users.settings.updateAutoForwarding({
-      userId: config.userEmail,
+      userId: config.person_email,
       requestBody: {
         enabled: true,
         emailAddress: forwardTo,
@@ -1945,20 +1958,20 @@ class UserOffboardingService {
     });
 
     logger.info('Email forwarding configured', {
-      from: config.userEmail,
+      from: config.person_email,
       to: forwardTo,
-      durationDays: config.emailForwardDurationDays,
+      durationDays: config.email_forward_duration_days,
     });
 
     return {
-      from: config.userEmail,
-      forwardTo,
-      durationDays: config.emailForwardDurationDays,
+      from: config.person_email,
+      forward_to: forwardTo,
+      duration_days: config.email_forward_duration_days,
     };
   }
 
   /**
-   * Grant `delegateEmail` Gmail delegate access to the departing user's mailbox
+   * Grant `delegate_email` Gmail delegate access to the departing user's mailbox
    * (`users.settings.delegates.create`). Like forwarding, this operates on the
    * mailbox owner, so DWD impersonates the departing user; unlike forwarding it
    * needs the `gmail.settings.sharing` scope (both are minted by
@@ -1972,31 +1985,31 @@ class UserOffboardingService {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');
 
-    const gmail = await this.createGmailClient(organizationId, credentials, config.userEmail);
+    const gmail = await this.createGmailClient(organizationId, credentials, config.person_email);
 
     try {
       await gmail.users.settings.delegates.create({
-        userId: config.userEmail,
+        userId: config.person_email,
         requestBody: { delegateEmail },
       });
     } catch (error: any) {
       // "Delegate already exists (with any verification status)" — desired state.
       if (!isAlreadyExists(error)) throw error;
-      logger.info('Mailbox delegate already present', { mailbox: config.userEmail, delegate: delegateEmail });
+      logger.info('Mailbox delegate already present', { mailbox: config.person_email, delegate: delegateEmail });
     }
 
     logger.info('Mailbox delegation configured', {
-      mailbox: config.userEmail,
+      mailbox: config.person_email,
       delegate: delegateEmail,
     });
 
-    return { mailbox: config.userEmail, delegate: delegateEmail };
+    return { mailbox: config.person_email, delegate: delegateEmail };
   }
 
   /**
    * Resolve the email the departing user's mail is forwarded to, in precedence
-   * order: the explicit `emailForwardAddress` (the `--forward=` console flag),
-   * then the looked-up `emailForwardToUserId` (`forward_user`), then the
+   * order: the explicit `email_forward_address` (the `--forward=` console flag),
+   * then the looked-up `email_forward_to_person_id` (`forward_user`), then the
    * manager's email.
    */
   /**
@@ -2008,7 +2021,7 @@ class UserOffboardingService {
    *      named from the template's pattern, add the forwarding target, then
    *      apply RELEASED_ADDRESS_GROUP_SETTINGS, so mail keeps arriving after
    *      the account is deleted. A setting Google does not take is reported in
-   *      `groupSettings` and does not fail the step,
+   *      `group_settings` and does not fail the step,
    *   4. move the Helios row and the sync cache to the new address.
    *
    * What the account's address looks like decides nothing: a person's own
@@ -2037,9 +2050,9 @@ class UserOffboardingService {
       triggeredBy?: TriggeredBy; triggeredByUserId?: string;
     } = {},
   ): Promise<{
-    success: boolean; oldEmail?: string; newEmail?: string; groupEmail?: string | null; groupMember?: string | null;
+    success: boolean; old_email?: string; new_email?: string; group_email?: string | null; group_member?: string | null;
     /** The Google account's id: how a later run finds this record. */
-    googleId?: string;
+    google_workspace_id?: string;
     /** The step's log row written right after the rename; the caller settles it with the outcome. */
     recordId?: string;
     /** Something the run did not do that the admin should know, without failing the step. */
@@ -2047,28 +2060,31 @@ class UserOffboardingService {
     /** True when this run renamed the account; false when an earlier run had. */
     renamed?: boolean;
     /** True when an earlier run had already finished and this one did nothing. */
-    alreadyReleased?: boolean;
+    already_released?: boolean;
     /** The group's display name, as sent to Google (absent when the group was already there). */
-    groupName?: string;
+    group_name?: string;
     /** True when Google answered this run's create; false when the group was already there. */
-    groupCreated?: boolean;
+    group_created?: boolean;
     /** Each group setting and whether Google holds it. */
-    groupSettings?: SettingOutcome[];
+    group_settings?: SettingOutcome[];
     /** True once the forwarding target is a member; false if it could not be added; null when there was none to add. */
-    groupMemberAdded?: boolean | null;
+    group_member_added?: boolean | null;
     /** After the alias delete: true once Google no longer lists the old address on the account (or the group took it); false if it was still listed when the wait ended. */
-    addressFree?: boolean;
+    address_free?: boolean;
     error?: string;
   }> {
-    const currentEmail = config.userEmail.toLowerCase();
+    const currentEmail = config.person_email.toLowerCase();
     const googleId = localUser?.google_workspace_id;
     if (!googleId) return { success: false, error: 'User has no Google Workspace account' };
-    const prefix = trimTrailing((config.emailReleasePrefix || 'deprovisioned').trim(), '.') || 'deprovisioned';
+    const prefix = trimTrailing((config.email_release_prefix || 'deprovisioned').trim(), '.') || 'deprovisioned';
     const [currentLocal, domain] = currentEmail.split('@');
-    if (!currentLocal || !domain) return { success: false, googleId, error: `Not a mailbox address: ${currentEmail}` };
-    const wantGroup = config.emailReleaseGroupEnabled !== false;
+    if (!currentLocal || !domain) return { success: false, google_workspace_id: googleId, error: `Not a mailbox address: ${currentEmail}` };
+    const wantGroup = config.email_release_group_enabled !== false;
 
     const record = await this.releaseRecord(organizationId, googleId, currentEmail);
+    if (record.kind === 'old_names') {
+      return { success: false, google_workspace_id: googleId, error: `An earlier build of Helios released an address of this account, and this build does not read that record. Helios changed nothing. Check ${currentEmail} in Google and finish the release there if anything is missing.` };
+    }
     if (record.kind === 'finished') {
       // Nothing is done after a finished release. If that release made no
       // group and this template asks for one, no group is made now either:
@@ -2076,10 +2092,10 @@ class UserOffboardingService {
       const note = wantGroup && !record.groupEmail
         ? `${record.oldEmail} was released earlier without a group, so no group was made on it now. Create one in Google if mail to that address should still arrive.`
         : undefined;
-      return { success: true, googleId, oldEmail: record.oldEmail, newEmail: currentEmail, renamed: false, alreadyReleased: true, groupEmail: record.groupEmail, groupMember: null, ...(note ? { note } : {}) };
+      return { success: true, google_workspace_id: googleId, old_email: record.oldEmail, new_email: currentEmail, renamed: false, already_released: true, group_email: record.groupEmail, group_member: null, ...(note ? { note } : {}) };
     }
     if (record.kind === 'elsewhere') {
-      return { success: false, googleId, error: `An earlier release of this account stopped part way: it was renamed to ${record.newEmail}, and ${record.oldEmail} may still have no group. The account is now ${currentEmail}, so Helios changed nothing. To finish that release, rename the account back to ${record.newEmail} in Google and run this step again. Until then this step will not release ${currentEmail}.` };
+      return { success: false, google_workspace_id: googleId, error: `An earlier release of this account stopped part way: it was renamed to ${record.newEmail}, and ${record.oldEmail} may still have no group. The account is now ${currentEmail}, so Helios changed nothing. To finish that release, rename the account back to ${record.newEmail} in Google and run this step again. Until then this step will not release ${currentEmail}.` };
     }
 
     const resuming = record.kind === 'unfinished';
@@ -2089,9 +2105,9 @@ class UserOffboardingService {
 
     if (!resuming) {
       const renamed = await googleWorkspaceService.renameUserPrimaryEmail(organizationId, googleId, newEmail);
-      if (!renamed.success) return { success: false, googleId, error: `Rename refused: ${renamed.error}` };
+      if (!renamed.success) return { success: false, google_workspace_id: googleId, error: `Rename refused: ${renamed.error}` };
     }
-    const base = { googleId, oldEmail, newEmail, renamed: !resuming };
+    const base = { google_workspace_id: googleId, old_email: oldEmail, new_email: newEmail, renamed: !resuming };
     let recordId: string | undefined;
     // From here the result always carries the addresses, a thrown error
     // included, so the step's log record lets a later run carry on.
@@ -2134,15 +2150,15 @@ class UserOffboardingService {
   private async finishRelease(
     organizationId: string,
     config: OffboardingConfig,
-    base: { googleId: string; oldEmail: string; newEmail: string; renamed: boolean },
+    base: { google_workspace_id: string; old_email: string; new_email: string; renamed: boolean },
     local: string,
     wantGroup: boolean,
     resuming: boolean,
   ): Promise<Awaited<ReturnType<UserOffboardingService['releaseAddress']>>> {
-    const { googleId, oldEmail, newEmail } = base;
+    const { google_workspace_id: googleId, old_email: oldEmail, new_email: newEmail } = base;
     const description = releasedGroupDescription(oldEmail);
     const foreign = (): Awaited<ReturnType<UserOffboardingService['releaseAddress']>> => ({
-      success: false, ...base, groupEmail: null, groupMember: null,
+      success: false, ...base, group_email: null, group_member: null,
       error: `A different group already uses ${oldEmail}. Helios left it unchanged; mail to ${oldEmail} goes to that group.`,
     });
 
@@ -2164,7 +2180,7 @@ class UserOffboardingService {
 
     if (!wantGroup) {
       logger.info('Address released during offboarding', { organizationId, oldEmail, newEmail, addressFree });
-      return { success: true, ...base, groupEmail: null, groupMember: null, addressFree };
+      return { success: true, ...base, group_email: null, group_member: null, address_free: addressFree };
     }
 
     const groupEmail = oldEmail;
@@ -2172,7 +2188,7 @@ class UserOffboardingService {
     let groupName: string | undefined;
     let groupCreated = false;
     if (!groupThere) {
-      groupName = releaseGroupName(config.emailReleaseGroupName, await this.autoReplyVariables(organizationId, config), local);
+      groupName = releaseGroupName(config.email_release_group_name, await this.autoReplyVariables(organizationId, config), local);
       let ready = false;
       let lastError = '';
       for (let attempt = 0; attempt < 12 && !ready; attempt++) {
@@ -2193,7 +2209,7 @@ class UserOffboardingService {
           }
         }
       }
-      if (!ready) return { success: false, ...base, groupName, addressFree, error: `The account was renamed to ${newEmail}, but no group could be created on the old address (${lastError}), so mail to ${oldEmail} is not delivered. Run the step again to retry. A group or alias you create on that address yourself is left to you: Helios will not change it.` };
+      if (!ready) return { success: false, ...base, group_name: groupName, address_free: addressFree, error: `The account was renamed to ${newEmail}, but no group could be created on the old address (${lastError}), so mail to ${oldEmail} is not delivered. Run the step again to retry. A group or alias you create on that address yourself is left to you: Helios will not change it.` };
       // The group holds the address now, so the account no longer does.
       addressFree = true;
     }
@@ -2219,16 +2235,19 @@ class UserOffboardingService {
     // not the member could be added.
     const groupSettings = await this.applyReleasedGroupSettings(organizationId, oldEmail);
 
-    const group = { groupEmail, groupMember, groupName, groupCreated, groupSettings, groupMemberAdded };
+    const group: Partial<Awaited<ReturnType<UserOffboardingService['releaseAddress']>>> = {
+      group_email: groupEmail, group_member: groupMember, group_name: groupName,
+      group_created: groupCreated, group_settings: groupSettings, group_member_added: groupMemberAdded,
+    };
     if (groupMember && !groupMemberAdded) {
-      return { success: false, ...base, ...group, addressFree, error: `The group on ${oldEmail} ${groupCreated ? 'was created' : 'is there'} but ${groupMember} could not be added: ${memberError}` };
+      return { success: false, ...base, ...group, address_free: addressFree, error: `The group on ${oldEmail} ${groupCreated ? 'was created' : 'is there'} but ${groupMember} could not be added: ${memberError}` };
     }
     logger.info('Address released during offboarding', { organizationId, ...base, resuming, ...group, addressFree });
-    return { success: true, ...base, ...group, addressFree };
+    return { success: true, ...base, ...group, address_free: addressFree };
   }
 
   /**
-   * This step's own log records for a Google account (`details.googleId`),
+   * This step's own log records for a Google account (`details.google_workspace_id`),
    * newest first, read against the account's current address:
    *   - `finished`: the newest record whose new address is the current one
    *     is from a run that succeeded;
@@ -2240,27 +2259,32 @@ class UserOffboardingService {
    *   - `none`: no record of a rename, or the newest is finished and the
    *     account was renamed outside Helios since.
    * A run that failed before renaming records no new address and does not
-   * count.
+   * count. A record with the names an earlier build wrote is not read, and not
+   * passed over either (that would release the address a second time):
+   * `old_names`, and the step fails with nothing changed.
    */
   private async releaseRecord(organizationId: string, googleId: string, currentEmail: string): Promise<
     | { kind: 'none' }
+    | { kind: 'old_names' }
     | { kind: 'elsewhere'; newEmail: string; oldEmail: string }
     | { kind: 'finished' | 'unfinished'; oldEmail: string; groupEmail: string | null }
   > {
     const rows = await db.query(
       `SELECT status, details FROM user_lifecycle_logs
-        WHERE organization_id = $1 AND action_step = 'release_address' AND details->>'googleId' = $2
-          AND COALESCE(details->>'newEmail', '') <> ''
+        WHERE organization_id = $1 AND action_step = 'release_address'
+          AND ((details->>'google_workspace_id' = $2 AND COALESCE(details->>'new_email', '') <> '')
+            OR (details->>'googleId' = $2 AND COALESCE(details->>'newEmail', '') <> ''))
         ORDER BY executed_at DESC, created_at DESC
         LIMIT 50`,
       [organizationId, googleId],
     );
     const list = rows.rows as Array<{ status: string; details: any }>;
     if (!list.length) return { kind: 'none' };
+    if (list.some((r) => r.details?.googleId)) return { kind: 'old_names' };
     const isFinished = (r: { status: string }) => r.status === 'success' || r.status === 'warning';
-    const mine = list.find((r) => String(r.details?.newEmail).toLowerCase() === currentEmail && r.details?.oldEmail);
+    const mine = list.find((r) => String(r.details?.new_email).toLowerCase() === currentEmail && r.details?.old_email);
     if (mine) {
-      return { kind: isFinished(mine) ? 'finished' : 'unfinished', oldEmail: String(mine.details.oldEmail).toLowerCase(), groupEmail: mine.details.groupEmail ?? null };
+      return { kind: isFinished(mine) ? 'finished' : 'unfinished', oldEmail: String(mine.details.old_email).toLowerCase(), groupEmail: mine.details.group_email ?? null };
     }
     // The account has an address no record gave it: it was renamed outside
     // Helios since. After a finished release that is a new start (a person
@@ -2268,7 +2292,7 @@ class UserOffboardingService {
     // part way, its old address may still be half done: refuse.
     const newest = list[0];
     if (isFinished(newest)) return { kind: 'none' };
-    return { kind: 'elsewhere', newEmail: String(newest.details.newEmail).toLowerCase(), oldEmail: String(newest.details?.oldEmail ?? '').toLowerCase() };
+    return { kind: 'elsewhere', newEmail: String(newest.details.new_email).toLowerCase(), oldEmail: String(newest.details?.old_email ?? '').toLowerCase() };
   }
 
   /**
@@ -2428,32 +2452,32 @@ class UserOffboardingService {
   }
 
   private async resolveForwardTarget(config: OffboardingConfig): Promise<string | null> {
-    if (config.emailForwardAddress) {
-      return config.emailForwardAddress;
+    if (config.email_forward_address) {
+      return config.email_forward_address;
     }
-    // A stale emailForwardToUserId left on the template must not win over
+    // A stale email_forward_to_person_id left on the template must not win over
     // "forward to manager" (2026-09-08: it silently forwarded to a previous
     // named user). The named target counts only when the action asks for it.
-    if (config.emailAction === 'forward_user' && config.emailForwardToUserId) {
-      return this.getUserEmail(config.emailForwardToUserId);
+    if (config.email_action === 'forward_user' && config.email_forward_to_person_id) {
+      return this.getUserEmail(config.email_forward_to_person_id);
     }
-    if (config.emailAction === 'forward_manager') {
-      return config.managerEmail ?? null;
+    if (config.email_action === 'forward_manager') {
+      return config.manager_email ?? null;
     }
-    return config.emailForwardToUserId
-      ? this.getUserEmail(config.emailForwardToUserId)
-      : (config.managerEmail ?? null);
+    return config.email_forward_to_person_id
+      ? this.getUserEmail(config.email_forward_to_person_id)
+      : (config.manager_email ?? null);
   }
 
   /**
    * Resolve the Gmail delegate target, in precedence order: the explicit
-   * `delegateEmail` (the `--delegate=` console flag), then whatever the mail is
+   * `delegate_email` (the `--delegate=` console flag), then whatever the mail is
    * forwarded to (so the successor who receives forwarded mail can also read the
    * historical mailbox).
    */
   private async resolveDelegateTarget(config: OffboardingConfig): Promise<string | null> {
-    if (config.delegateEmail) {
-      return config.delegateEmail;
+    if (config.delegate_email) {
+      return config.delegate_email;
     }
     return this.resolveForwardTarget(config);
   }
@@ -2469,20 +2493,20 @@ class UserOffboardingService {
    */
   /** Values for the auto-reply template and the released address's group name: the leaver, the company and the manager. */
   private async autoReplyVariables(organizationId: string, config: OffboardingConfig): Promise<Record<string, string>> {
-    const vars: Record<string, string> = { manager_email: config.managerEmail || '' };
+    const vars: Record<string, string> = { manager_email: config.manager_email || '' };
     try {
       const u = await db.query(
         'SELECT first_name, last_name FROM person_directory WHERE organization_id = $1 AND (id = $2 OR lower(email) = lower($3)) LIMIT 1',
-        [organizationId, config.userId || null, config.userEmail]
+        [organizationId, config.person_id || null, config.person_email]
       );
       vars.first_name = u.rows[0]?.first_name || '';
       vars.last_name = u.rows[0]?.last_name || '';
       const o = await db.query('SELECT name FROM organizations WHERE id = $1', [organizationId]);
       vars.company_name = o.rows[0]?.name || '';
-      if (config.managerEmail) {
+      if (config.manager_email) {
         const m = await db.query(
           'SELECT first_name, last_name FROM person_directory WHERE organization_id = $1 AND lower(email) = lower($2) LIMIT 1',
-          [organizationId, config.managerEmail]
+          [organizationId, config.manager_email]
         );
         vars.manager_name = [m.rows[0]?.first_name, m.rows[0]?.last_name].filter(Boolean).join(' ');
       }
@@ -2503,10 +2527,10 @@ class UserOffboardingService {
     const variables = await this.autoReplyVariables(organizationId, config);
     const res = await googleWorkspaceService.setVacationResponder(
       organizationId,
-      config.userEmail,
+      config.person_email,
       {
-        subject: fillTemplateVariables(config.emailAutoReplySubject || 'Out of office', variables),
-        body: fillTemplateVariables(config.emailAutoReplyMessage || '', variables),
+        subject: fillTemplateVariables(config.email_auto_reply_subject || 'Out of office', variables),
+        body: fillTemplateVariables(config.email_auto_reply_message || '', variables),
       }
     );
 
@@ -2515,8 +2539,8 @@ class UserOffboardingService {
     }
 
     logger.info('Auto-reply (vacation responder) set', {
-      userEmail: config.userEmail,
-      subject: config.emailAutoReplySubject,
+      userEmail: config.person_email,
+      subject: config.email_auto_reply_subject,
     });
   }
 
@@ -2715,10 +2739,10 @@ class UserOffboardingService {
    */
   private async sendNotifications(config: OffboardingConfig): Promise<void> {
     logger.info('send_notifications is a no-op (mail infrastructure out of scope); no email sent', {
-      userEmail: config.userEmail,
-      notifyManager: config.notifyManager,
-      notifyItAdmin: config.notifyItAdmin,
-      notifyHr: config.notifyHr,
+      userEmail: config.person_email,
+      notifyManager: config.notify_manager,
+      notifyItAdmin: config.notify_it_admin,
+      notifyHr: config.notify_hr,
     });
   }
 
@@ -2835,76 +2859,76 @@ class UserOffboardingService {
   private mapRowToTemplate(row: any): OffboardingTemplate {
     return {
       id: row.id,
-      organizationId: row.organization_id,
+      organization_id: row.organization_id,
       timeline: timelineFromRow(row.timeline),
       name: row.name,
       description: row.description,
 
       // Drive
-      driveAction: row.drive_action,
-      driveTransferToUserId: row.drive_transfer_to_user_id,
-      driveArchiveSharedDriveId: row.drive_archive_shared_drive_id,
-      driveDeleteAfterDays: row.drive_delete_after_days,
+      drive_action: row.drive_action,
+      drive_transfer_to_person_id: row.drive_transfer_to_user_id,
+      drive_archive_shared_drive_id: row.drive_archive_shared_drive_id,
+      drive_delete_after_days: row.drive_delete_after_days,
 
       // Email
-      emailAction: row.email_action,
-      emailForwardToUserId: row.email_forward_to_user_id,
-      emailForwardDurationDays: row.email_forward_duration_days,
-      emailAutoReplyMessage: row.email_auto_reply_message,
-      emailAutoReplySubject: row.email_auto_reply_subject,
-      emailAutoReplyEnabled: row.email_auto_reply_enabled ?? false,
-      emailDelegateEnabled: row.email_delegate_enabled ?? true,
-      emailReleaseAddress: row.email_release_address ?? false,
-      emailReleasePrefix: row.email_release_prefix || 'deprovisioned',
-      emailReleaseGroupEnabled: row.email_release_group_enabled ?? true,
-      emailReleaseGroupName: row.email_release_group_name || DEFAULT_RELEASE_GROUP_NAME,
+      email_action: row.email_action,
+      email_forward_to_person_id: row.email_forward_to_user_id,
+      email_forward_duration_days: row.email_forward_duration_days,
+      email_auto_reply_message: row.email_auto_reply_message,
+      email_auto_reply_subject: row.email_auto_reply_subject,
+      email_auto_reply_enabled: row.email_auto_reply_enabled ?? false,
+      email_delegate_enabled: row.email_delegate_enabled ?? true,
+      email_release_address: row.email_release_address ?? false,
+      email_release_prefix: row.email_release_prefix || 'deprovisioned',
+      email_release_group_enabled: row.email_release_group_enabled ?? true,
+      email_release_group_name: row.email_release_group_name || DEFAULT_RELEASE_GROUP_NAME,
 
       // Calendar
-      calendarDeclineFutureMeetings: row.calendar_decline_future_meetings,
-      calendarTransferMeetingOwnership: row.calendar_transfer_meeting_ownership,
-      calendarTransferToManager: row.calendar_transfer_to_manager,
-      calendarTransferToUserId: row.calendar_transfer_to_user_id,
+      calendar_decline_future_meetings: row.calendar_decline_future_meetings,
+      calendar_transfer_meeting_ownership: row.calendar_transfer_meeting_ownership,
+      calendar_transfer_to_manager: row.calendar_transfer_to_manager,
+      calendar_transfer_to_person_id: row.calendar_transfer_to_user_id,
 
       // Revocation
-      removeFromAllGroups: row.remove_from_all_groups,
-      removeFromSharedDrives: row.remove_from_shared_drives,
-      revokeOauthTokens: row.revoke_oauth_tokens,
-      revokeAppPasswords: row.revoke_app_passwords,
-      signOutAllDevices: row.sign_out_all_devices,
-      resetPassword: row.reset_password,
+      remove_from_all_groups: row.remove_from_all_groups,
+      remove_from_shared_drives: row.remove_from_shared_drives,
+      revoke_oauth_tokens: row.revoke_oauth_tokens,
+      revoke_app_passwords: row.revoke_app_passwords,
+      sign_out_all_devices: row.sign_out_all_devices,
+      reset_password: row.reset_password,
 
       // Signature
-      removeSignature: row.remove_signature,
-      setOffboardingSignature: row.set_offboarding_signature,
-      offboardingSignatureText: row.offboarding_signature_text,
+      remove_signature: row.remove_signature,
+      set_offboarding_signature: row.set_offboarding_signature,
+      offboarding_signature_text: row.offboarding_signature_text,
 
       // Mobile
-      wipeMobileDevices: row.wipe_mobile_devices,
-      wipeRequiresConfirmation: row.wipe_requires_confirmation,
+      wipe_mobile_devices: row.wipe_mobile_devices,
+      wipe_requires_confirmation: row.wipe_requires_confirmation,
 
       // Account
-      accountAction: row.account_action,
-      deleteAccount: row.delete_account,
-      deleteAfterDays: row.delete_after_days,
+      account_action: row.account_action,
+      delete_account: row.delete_account,
+      delete_after_days: row.delete_after_days,
 
       // License
-      licenseAction: row.license_action,
+      license_action: row.license_action,
 
       // Notifications
-      notifyManager: row.notify_manager,
-      notifyItAdmin: row.notify_it_admin,
-      notifyHr: row.notify_hr,
-      notificationEmailAddresses: row.notification_email_addresses || [],
-      notificationMessage: row.notification_message,
+      notify_manager: row.notify_manager,
+      notify_it_admin: row.notify_it_admin,
+      notify_hr: row.notify_hr,
+      notification_email_addresses: row.notification_email_addresses || [],
+      notification_message: row.notification_message,
 
       // Status
-      isActive: row.is_active,
-      isDefault: row.is_default,
+      is_active: row.is_active,
+      is_default: row.is_default,
 
       // Audit
-      createdBy: row.created_by,
-      createdAt: new Date(row.created_at),
-      updatedAt: new Date(row.updated_at),
+      created_by: row.created_by,
+      created_at: new Date(row.created_at),
+      updated_at: new Date(row.updated_at),
     };
   }
 }

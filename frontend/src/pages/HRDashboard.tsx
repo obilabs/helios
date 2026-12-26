@@ -37,12 +37,12 @@ import './HRDashboard.css';
 import { formatDateOnly } from '../utils/dateOnly';
 
 interface DashboardMetrics {
-  pendingRequests: number;
-  activeOnboardings: number;
-  overdueTasksCount: number;
-  myTasksCount: number;
-  completedThisMonth: number;
-  avgOnboardingDays: number | null;
+  pending_requests: number;
+  active_onboardings: number;
+  overdue_tasks_count: number;
+  my_tasks_count: number;
+  completed_this_month: number;
+  avg_onboarding_days: number | null;
 }
 
 interface PendingRequest {
@@ -90,12 +90,12 @@ interface HRDashboardProps {
 
 const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) => {
   const [metrics, setMetrics] = useState<DashboardMetrics>({
-    pendingRequests: 0,
-    activeOnboardings: 0,
-    overdueTasksCount: 0,
-    myTasksCount: 0,
-    completedThisMonth: 0,
-    avgOnboardingDays: null,
+    pending_requests: 0,
+    active_onboardings: 0,
+    overdue_tasks_count: 0,
+    my_tasks_count: 0,
+    completed_this_month: 0,
+    avg_onboarding_days: null,
   });
   const [pendingRequests, setPendingRequests] = useState<PendingRequest[]>([]);
   const [activeOnboardings, setActiveOnboardings] = useState<ActiveOnboarding[]>([]);
@@ -221,7 +221,7 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
             <Clock size={24} />
           </div>
           <div className="metric-content">
-            <span className="metric-value">{metrics.pendingRequests}</span>
+            <span className="metric-value">{metrics.pending_requests}</span>
             <span className="metric-label">Pending Requests</span>
           </div>
         </div>
@@ -230,7 +230,7 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
             <UserPlus size={24} />
           </div>
           <div className="metric-content">
-            <span className="metric-value">{metrics.activeOnboardings}</span>
+            <span className="metric-value">{metrics.active_onboardings}</span>
             <span className="metric-label">Active Onboardings</span>
           </div>
         </div>
@@ -239,7 +239,7 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
             <AlertCircle size={24} />
           </div>
           <div className="metric-content">
-            <span className="metric-value">{metrics.overdueTasksCount}</span>
+            <span className="metric-value">{metrics.overdue_tasks_count}</span>
             <span className="metric-label">Overdue Tasks</span>
           </div>
         </div>
@@ -248,7 +248,7 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
             <CheckCircle2 size={24} />
           </div>
           <div className="metric-content">
-            <span className="metric-value">{metrics.myTasksCount}</span>
+            <span className="metric-value">{metrics.my_tasks_count}</span>
             <span className="metric-label">My Tasks</span>
           </div>
         </div>
@@ -259,14 +259,14 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
         <div className="secondary-metric">
           <TrendingUp size={16} />
           <span>
-            <strong>{metrics.completedThisMonth}</strong> completed this month
+            <strong>{metrics.completed_this_month}</strong> completed this month
           </span>
         </div>
-        {metrics.avgOnboardingDays != null && (
+        {metrics.avg_onboarding_days != null && (
           <div className="secondary-metric">
             <Calendar size={16} />
             <span>
-              <strong>{metrics.avgOnboardingDays}</strong> avg. days to complete
+              <strong>{metrics.avg_onboarding_days}</strong> avg. days to complete
             </span>
           </div>
         )}

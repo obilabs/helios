@@ -61,18 +61,18 @@ beforeEach(() => {
 describe('POST /lifecycle/offboard', () => {
   it('a refused run answers 207 with the reasons, and the record names the person', async () => {
     executeFromTemplate.mockResolvedValue(REFUSED);
-    const res = await request(app()).post('/api/v1/lifecycle/offboard').send({ userId: 'u-1', templateId: 't-1' });
+    const res = await request(app()).post('/api/v1/lifecycle/offboard').send({ person_id: 'u-1', template_id: 't-1' });
 
     expect(res.status).toBe(207);
     expect(res.body).toEqual({
-      data: { succeeded: false, stepsCompleted: [], stepsFailed: [], stepsSkipped: [], errors: [REASON] },
+      data: { succeeded: false, steps_completed: [], steps_failed: [], steps_skipped: [], errors: [REASON] },
     });
     expect(emailOfUser).toHaveBeenCalledWith('org-1', 'u-1');
     expect(named).toEqual(['pat@example.com']);
   });
 
   it('a clean template run names the person too', async () => {
-    const res = await request(app()).post('/api/v1/lifecycle/offboard').send({ userId: 'u-1', templateId: 't-1' });
+    const res = await request(app()).post('/api/v1/lifecycle/offboard').send({ person_id: 'u-1', template_id: 't-1' });
     expect(res.status).toBe(200);
     expect(named).toEqual(['pat@example.com']);
   });
@@ -80,7 +80,7 @@ describe('POST /lifecycle/offboard', () => {
   it('a scheduled offboarding names the person', async () => {
     const res = await request(app())
       .post('/api/v1/lifecycle/offboard')
-      .send({ userId: 'u-1', templateId: 't-1', scheduledFor: '2027-01-04T09:00:00Z' });
+      .send({ person_id: 'u-1', template_id: 't-1', scheduled_for: '2027-01-04T09:00:00Z' });
     expect(res.status).toBe(201);
     expect(named).toEqual(['pat@example.com']);
   });
@@ -88,7 +88,7 @@ describe('POST /lifecycle/offboard', () => {
   it('the console path names the address it was given, without a lookup', async () => {
     const res = await request(app())
       .post('/api/v1/lifecycle/offboard')
-      .send({ config: { userEmail: 'sam@example.com', driveAction: 'keep' } });
+      .send({ config: { person_email: 'sam@example.com', drive_action: 'keep' } });
     expect(res.status).toBe(200);
     expect(emailOfUser).not.toHaveBeenCalled();
     expect(named).toEqual(['sam@example.com']);
@@ -97,7 +97,7 @@ describe('POST /lifecycle/offboard', () => {
   it('an unknown person is still handled by the run itself', async () => {
     emailOfUser.mockResolvedValue(null);
     executeFromTemplate.mockResolvedValue({ success: false, errors: ['User not found'], stepsCompleted: [], stepsFailed: ['validate_config'], stepsSkipped: [] });
-    const res = await request(app()).post('/api/v1/lifecycle/offboard').send({ userId: 'nobody', templateId: 't-1' });
+    const res = await request(app()).post('/api/v1/lifecycle/offboard').send({ person_id: 'nobody', template_id: 't-1' });
     expect(res.status).toBe(207);
     expect(res.body.data.errors).toEqual(['User not found']);
     expect(named).toEqual([undefined]);

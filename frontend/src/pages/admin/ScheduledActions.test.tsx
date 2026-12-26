@@ -7,14 +7,15 @@ import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import ScheduledActions from './ScheduledActions';
 import { fakeApi, page, renderPage } from '../../test/renderPage';
+import type { ActionLog, ScheduledAction } from '../../hooks/queries/useScheduledActions';
 
 const ACTIONS = '/api/v1/lifecycle/scheduled-actions';
 const LOGS = '/api/v1/lifecycle/logs';
 
 const action = (id: string, email: string, status: string, errorMessage?: string) => ({
-  id, targetEmail: email, targetFirstName: id, targetLastName: 'Example', actionType: 'offboard',
-  scheduledFor: '2026-12-20T10:00:00Z', isRecurring: false, status, totalSteps: 3, completedSteps: 3,
-  errorMessage, requiresApproval: false, createdAt: '2026-12-19T10:00:00Z', updatedAt: '2026-12-20T10:05:00Z',
+  id, target_email: email, target_first_name: id, target_last_name: 'Example', action_type: 'offboard',
+  scheduled_for: '2026-12-20T10:00:00Z', is_recurring: false, status, total_steps: 3, completed_steps: 3,
+  error_message: errorMessage, requires_approval: false, created_at: '2026-12-19T10:00:00Z', updated_at: '2026-12-20T10:05:00Z',
 });
 
 describe('Scheduled actions: a run completed with items not done', () => {
@@ -53,5 +54,28 @@ describe('Scheduled actions: a run completed with items not done', () => {
     expect(await screen.findByRole('heading', { name: 'Error' })).toBeInTheDocument();
     expect(screen.getByText('Release address failed: Backend Error')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Not done by this run' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Scheduled actions: the fields the server sends', () => {
+  const ACTION: ScheduledAction = {
+    id: 'a1', person_id: 'p1', target_email: 'pat@example.net', target_first_name: 'Pat', target_last_name: 'Lee', action_type: 'offboard', onboarding_template_id: 't1', offboarding_template_id: 't2',
+    template_name: 'Leaver', scheduled_for: '2026-12-20T10:00:00Z', is_recurring: true, recurrence_interval: 'weekly', status: 'in_progress', total_steps: 7, completed_steps: 3, current_step: 'transfer_drive',
+    error_message: 'x', requires_approval: true, approved_by: 'u1', approved_at: '2026-12-20T09:00:00Z', rejected_by: 'u2', rejected_at: '2026-12-20T09:00:00Z', rejection_reason: 'r', created_by: 'u1',
+    created_at: '2026-12-19T10:00:00Z', updated_at: '2026-12-20T10:05:00Z',
+  };
+  const LOG: ActionLog = {
+    id: 'l1', action_step: 'suspend_account', step_description: 'Suspend the account', step_order: 1, status: 'failed', duration_ms: 1500, error_message: 'Google said no', executed_at: '2026-12-20T10:01:00Z', details: {},
+  };
+
+  it('the row and the panel show them, and the logs are asked for by action_id', async () => {
+    const api = fakeApi({ [`GET ${ACTIONS}`]: page([ACTION]), [`GET ${LOGS}`]: page([LOG]) });
+    const { user } = renderPage(<ScheduledActions organizationId="org-1" />, { permissions: ['admin:full'] });
+    const row = (await screen.findByText(/pat@example\.net/)).closest('tr')!;
+    expect(row.textContent).toContain('Pat Lee');
+    await user.click(within(row).getByText(/pat@example\.net/));
+    expect(await screen.findByText('Google said no')).toBeInTheDocument();
+    expect(screen.getByText('Suspend the account')).toBeInTheDocument();
+    expect(api.calls.find((c) => c.key === `GET ${LOGS}`)?.url).toContain('action_id=a1');
   });
 });

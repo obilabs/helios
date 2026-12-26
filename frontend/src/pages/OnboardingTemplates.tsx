@@ -33,14 +33,14 @@ interface OnboardingTemplate {
   name: string;
   description?: string;
   department_id?: string;
-  departmentName?: string;
-  googleOrgUnitPath?: string;
-  groupIds: string[];
-  sendWelcomeEmail: boolean;
-  isActive: boolean;
-  isDefault: boolean;
-  createdAt: string;
-  updatedAt: string;
+  department_name?: string;
+  google_org_unit_path?: string;
+  group_ids: string[];
+  send_welcome_email: boolean;
+  is_active: boolean;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 interface Department {
@@ -118,9 +118,9 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
           name: `${template.name} (Copy)`,
           description: template.description,
           department_id: template.department_id,
-          groupIds: template.groupIds,
-          sendWelcomeEmail: template.sendWelcomeEmail,
-          isActive: false, // Start as inactive
+          group_ids: template.group_ids,
+          send_welcome_email: template.send_welcome_email,
+          is_active: false, // Start as inactive
       });
       setTemplates((prev) => [...prev, copy]);
     } catch (err: any) {
@@ -132,7 +132,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
   // Set default template
   const handleSetDefault = async (templateId: string) => {
     try {
-      await saveTemplate('onboarding', { isDefault: true }, templateId);
+      await saveTemplate('onboarding', { is_default: true }, templateId);
 
       // Refresh templates to get updated default status
       fetchTemplates();
@@ -145,10 +145,10 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
   // Toggle active status
   const handleToggleActive = async (templateId: string, isActive: boolean) => {
     try {
-      await saveTemplate('onboarding', { isActive: !isActive }, templateId);
+      await saveTemplate('onboarding', { is_active: !isActive }, templateId);
 
       setTemplates((prev) =>
-        prev.map((t) => (t.id === templateId ? { ...t, isActive: !isActive } : t))
+        prev.map((t): OnboardingTemplate => (t.id === templateId ? { ...t, is_active: !isActive } : t))
       );
     } catch (err: any) {
       console.error('Error updating template:', err);
@@ -175,10 +175,10 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
     }
 
     // Active filter
-    if (filterActive === 'active' && !template.isActive) {
+    if (filterActive === 'active' && !template.is_active) {
       return false;
     }
-    if (filterActive === 'inactive' && template.isActive) {
+    if (filterActive === 'inactive' && template.is_active) {
       return false;
     }
 
@@ -299,12 +299,12 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
           {filteredTemplates.map((template) => (
             <div
               key={template.id}
-              className={`template-card ${template.isDefault ? 'is-default' : ''} ${!template.isActive ? 'is-inactive' : ''}`}
+              className={`template-card ${template.is_default ? 'is-default' : ''} ${!template.is_active ? 'is-inactive' : ''}`}
             >
               <div className="card-header">
                 <div className="card-title-row">
                   <h3>{template.name}</h3>
-                  {template.isDefault && (
+                  {template.is_default && (
                     <span className="default-badge">
                       <Star size={12} />
                       Default
@@ -312,7 +312,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
                   )}
                 </div>
                 <div className="card-status">
-                  {template.isActive ? (
+                  {template.is_active ? (
                     <span className="status-badge active">
                       <CheckCircle size={12} />
                       Active
@@ -337,11 +337,11 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
                 </div>
                 <div className="detail-item">
                   <Users size={14} />
-                  <span>{template.groupIds?.length || 0} groups</span>
+                  <span>{template.group_ids?.length || 0} groups</span>
                 </div>
                 <div className="detail-item">
                   <Mail size={14} />
-                  <span>{template.sendWelcomeEmail ? 'Welcome email enabled' : 'No welcome email'}</span>
+                  <span>{template.send_welcome_email ? 'Welcome email enabled' : 'No welcome email'}</span>
                 </div>
               </div>
 
@@ -362,7 +362,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
                   <Copy size={14} />
                   Copy
                 </button>
-                {!template.isDefault && (
+                {!template.is_default && (
                   <button
                     className="action-btn"
                     onClick={() => handleSetDefault(template.id)}
@@ -374,11 +374,11 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
                 )}
                 <button
                   className="action-btn toggle"
-                  onClick={() => handleToggleActive(template.id, template.isActive)}
-                  title={template.isActive ? 'Deactivate' : 'Activate'}
+                  onClick={() => handleToggleActive(template.id, template.is_active)}
+                  title={template.is_active ? 'Deactivate' : 'Activate'}
                 >
-                  {template.isActive ? <XCircle size={14} /> : <CheckCircle size={14} />}
-                  {template.isActive ? 'Deactivate' : 'Activate'}
+                  {template.is_active ? <XCircle size={14} /> : <CheckCircle size={14} />}
+                  {template.is_active ? 'Deactivate' : 'Activate'}
                 </button>
                 <button
                   className="action-btn danger"
@@ -391,7 +391,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
 
               <div className="card-footer">
                 <span className="timestamp">
-                  Updated {new Date(template.updatedAt).toLocaleDateString()}
+                  Updated {new Date(template.updated_at).toLocaleDateString()}
                 </span>
                 <ChevronRight size={14} className="chevron" />
               </div>

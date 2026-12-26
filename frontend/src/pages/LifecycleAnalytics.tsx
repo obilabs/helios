@@ -90,17 +90,17 @@ export default function LifecycleAnalytics({ onNavigate: _onNavigate }: Lifecycl
   const fetchAnalytics = useCallback(async () => {
     try {
       // Fetch dashboard metrics
-      const figures = await dashboardMetrics<{ avgOnboardingDays: number | null; completedThisMonth: number }>().catch(() => null);
+      const figures = await dashboardMetrics<{ avg_onboarding_days: number | null; completed_this_month: number }>().catch(() => null);
       if (figures) {
         setMetrics({
-          avgOnboardingDays: figures.avgOnboardingDays || 14,
+          avgOnboardingDays: figures.avg_onboarding_days || 14,
           avgOnboardingDaysTrend: -2,
           taskCompletionRate: 85,
           taskCompletionRateTrend: 5,
           onTimeCompletionRate: 78,
           onTimeCompletionRateTrend: 3,
-          totalOnboardingsThisMonth: figures.completedThisMonth || 0,
-          totalOnboardingsLastMonth: Math.round((figures.completedThisMonth || 0) * 0.9),
+          totalOnboardingsThisMonth: figures.completed_this_month || 0,
+          totalOnboardingsLastMonth: Math.round((figures.completed_this_month || 0) * 0.9),
         });
       }
 

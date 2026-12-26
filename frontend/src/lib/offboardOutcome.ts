@@ -1,7 +1,7 @@
 /**
  * Reading the answer of POST /api/v1/lifecycle/offboard (pure, side-effect free).
  * It takes `data`, as lib/lifecycleApi's runOffboarding returns it:
- * `{ succeeded, stepsCompleted, stepsFailed, stepsSkipped, errors }`, or the
+ * `{ succeeded, steps_completed, steps_failed, steps_skipped, errors }`, or the
  * scheduled action for a scheduled offboarding.
  *
  * The route answers 200 for a clean run and 207 for anything else, and 207 is
@@ -46,9 +46,9 @@ const PRE_RUN_STEP = 'validate_config';
 export function readOffboardAnswer(answer: unknown): OffboardOutcome {
   const data = (answer && typeof answer === 'object' ? answer : {}) as Record<string, unknown>;
   const run: OffboardRun = {
-    completed: strings(data.stepsCompleted),
-    failed: strings(data.stepsFailed),
-    skipped: strings(data.stepsSkipped),
+    completed: strings(data.steps_completed),
+    failed: strings(data.steps_failed),
+    skipped: strings(data.steps_skipped),
     errors: strings(data.errors),
   };
   const said = data.succeeded === false;

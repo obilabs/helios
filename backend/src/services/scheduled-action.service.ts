@@ -12,6 +12,7 @@ import { suspendAccount, reinstateAccount } from '../lib/accounts.js';
 import { endSessions } from '../lib/session-gate.js';
 import { checkTarget } from '../lib/account-guard.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
+import { OFFBOARDING_CONFIG_NAMES, ONBOARDING_CONFIG_NAMES, retiredStoredName } from '../lib/lifecycle-names.js';
 import { LifecycleStepStateError } from '../lib/lifecycle-step-error.js';
 import { userOnboardingService } from './user-onboarding.service.js';
 import { userOffboardingService } from './user-offboarding.service.js';
@@ -22,6 +23,7 @@ import {
   ActionType,
   ActionStatus,
   OnboardingConfig,
+  OffboardingConfig,
 } from '../types/user-lifecycle.js';
 
 interface ProcessResult {
@@ -216,32 +218,29 @@ class ScheduledActionService {
     createdBy?: string
   ): Promise<ScheduledUserAction> {
     // Build action config from template if provided
-    let actionConfig = dto.configOverrides || {};
+    let actionConfig = dto.config_overrides || {};
 
-    if (dto.actionType === 'onboard' && dto.onboardingTemplateId) {
-      const template = await userOnboardingService.getTemplate(dto.onboardingTemplateId);
+    if (dto.action_type === 'onboard' && dto.onboarding_template_id) {
+      const template = await userOnboardingService.getTemplate(dto.onboarding_template_id);
       if (template) {
-        // The stored config names the department `departmentId`, the person
-        // the new person reports to `reports_to_id` and the job title
-        // `job_title_name`, the names the executor reads; the template's own
-        // fields are `department_id`, `defaultManagerId` and `defaultJobTitle`.
-        // The admin's choices (the overrides) win.
+        // The stored config names the person the new person reports to
+        // `reports_to_id` and the job title `job_title_name`, the names the
+        // executor reads; the template's own fields are `default_manager_id`
+        // and `default_job_title`. The admin's choices (the overrides) win.
         const {
-          department_id: templateDepartment,
-          defaultManagerId: templateReportsTo,
-          defaultJobTitle: templateJobTitle,
+          default_manager_id: templateReportsTo,
+          default_job_title: templateJobTitle,
           ...templateConfig
         } = template;
         actionConfig = {
           ...templateConfig,
-          departmentId: templateDepartment ?? undefined, // vocabulary-allow: the stored config's key
           reports_to_id: templateReportsTo ?? undefined,
           job_title_name: templateJobTitle || undefined,
           ...actionConfig,
         };
       }
-    } else if (dto.actionType === 'offboard' && dto.offboardingTemplateId) {
-      const template = await userOffboardingService.getTemplate(dto.offboardingTemplateId);
+    } else if (dto.action_type === 'offboard' && dto.offboarding_template_id) {
+      const template = await userOffboardingService.getTemplate(dto.offboarding_template_id);
       if (template) {
         actionConfig = {
           ...template,
@@ -274,28 +273,28 @@ class ScheduledActionService {
       RETURNING *
     `;
 
-    const scheduledFor = typeof dto.scheduledFor === 'string'
-      ? new Date(dto.scheduledFor)
-      : dto.scheduledFor;
+    const scheduledFor = typeof dto.scheduled_for === 'string'
+      ? new Date(dto.scheduled_for)
+      : dto.scheduled_for;
 
-    const recurrenceUntil = dto.recurrenceUntil
-      ? typeof dto.recurrenceUntil === 'string'
-        ? new Date(dto.recurrenceUntil)
-        : dto.recurrenceUntil
+    const recurrenceUntil = dto.recurrence_until
+      ? typeof dto.recurrence_until === 'string'
+        ? new Date(dto.recurrence_until)
+        : dto.recurrence_until
       : null;
 
     // An action on an existing user (an offboard, say) arrives with only the
     // user id. Store who it is for as well, so the list can show a name instead
     // of a blank row, and still can after the account is gone.
     const target = {
-      email: dto.targetEmail || null,
-      firstName: dto.targetFirstName || null,
-      lastName: dto.targetLastName || null,
+      email: dto.target_email || null,
+      firstName: dto.target_first_name || null,
+      lastName: dto.target_last_name || null,
     };
-    if (dto.userId && (!target.email || !target.firstName || !target.lastName)) {
+    if (dto.person_id && (!target.email || !target.firstName || !target.lastName)) {
       const found = await db.query(
         'SELECT email, first_name, last_name FROM person_directory WHERE id = $1 AND organization_id = $2',
-        [dto.userId, organizationId]
+        [dto.person_id, organizationId]
       );
       const user = found.rows[0];
       if (user) {
@@ -307,22 +306,22 @@ class ScheduledActionService {
 
     const values = [
       organizationId,
-      dto.userId || null,
+      dto.person_id || null,
       target.email,
       target.firstName,
       target.lastName,
-      dto.targetPersonalEmail || null,
-      dto.actionType,
-      dto.onboardingTemplateId || null,
-      dto.offboardingTemplateId || null,
+      dto.target_personal_email || null,
+      dto.action_type,
+      dto.onboarding_template_id || null,
+      dto.offboarding_template_id || null,
       JSON.stringify(actionConfig),
-      JSON.stringify(dto.configOverrides || {}),
+      JSON.stringify(dto.config_overrides || {}),
       scheduledFor,
-      dto.isRecurring || false,
-      dto.recurrenceInterval || null,
+      dto.is_recurring || false,
+      dto.recurrence_interval || null,
       recurrenceUntil,
-      dto.requiresApproval || false,
-      dto.dependsOnActionId || null,
+      dto.requires_approval || false,
+      dto.depends_on_action_id || null,
       createdBy || null,
     ];
 
@@ -350,40 +349,40 @@ class ScheduledActionService {
     const values: any[] = [];
     let paramIndex = 1;
 
-    if (dto.scheduledFor !== undefined) {
+    if (dto.scheduled_for !== undefined) {
       updates.push(`scheduled_for = $${paramIndex}`);
       values.push(
-        typeof dto.scheduledFor === 'string'
-          ? new Date(dto.scheduledFor)
-          : dto.scheduledFor
+        typeof dto.scheduled_for === 'string'
+          ? new Date(dto.scheduled_for)
+          : dto.scheduled_for
       );
       paramIndex++;
     }
 
-    if (dto.configOverrides !== undefined) {
+    if (dto.config_overrides !== undefined) {
       updates.push(`config_overrides = $${paramIndex}`);
-      values.push(JSON.stringify(dto.configOverrides));
+      values.push(JSON.stringify(dto.config_overrides));
       paramIndex++;
 
       // Merge with action_config
       const newConfig = {
-        ...action.actionConfig,
-        ...dto.configOverrides,
+        ...action.action_config,
+        ...dto.config_overrides,
       };
       updates.push(`action_config = $${paramIndex}`);
       values.push(JSON.stringify(newConfig));
       paramIndex++;
     }
 
-    if (dto.requiresApproval !== undefined) {
+    if (dto.requires_approval !== undefined) {
       updates.push(`requires_approval = $${paramIndex}`);
-      values.push(dto.requiresApproval);
+      values.push(dto.requires_approval);
       paramIndex++;
     }
 
-    if (dto.approvalNotes !== undefined) {
+    if (dto.approval_notes !== undefined) {
       updates.push(`approval_notes = $${paramIndex}`);
-      values.push(dto.approvalNotes);
+      values.push(dto.approval_notes);
       paramIndex++;
     }
 
@@ -417,11 +416,11 @@ class ScheduledActionService {
       throw new LifecycleStepStateError('invalid_state', 'Can only approve pending actions', action.status);
     }
 
-    if (!action.requiresApproval) {
+    if (!action.requires_approval) {
       throw new LifecycleStepStateError('invalid_state', 'This action does not require approval', action.status);
     }
 
-    if (action.approvedAt) {
+    if (action.approved_at) {
       throw new LifecycleStepStateError('invalid_state', 'Action has already been approved', action.status);
     }
 
@@ -527,7 +526,7 @@ class ScheduledActionService {
         else result.failed++;
 
         // Handle recurring actions
-        if (action.isRecurring && action.recurrenceInterval) {
+        if (action.is_recurring && action.recurrence_interval) {
           await this.scheduleNextRecurrence(action);
         }
 
@@ -537,7 +536,7 @@ class ScheduledActionService {
           error: error.message,
         });
 
-        if (action.retryCount < action.maxRetries) {
+        if (action.retry_count < action.max_retries) {
           await this.scheduleRetry(action);
         } else {
           await this.updateStatus(action.id, 'failed', error.message);
@@ -562,8 +561,8 @@ class ScheduledActionService {
       await this.updateStatus(action.id, 'completed', notDone.length ? notDone.join('\n') : undefined);
       return;
     }
-    // A refusal by the target rule is final: retrying would not change it.
-    if (!execResult.refused && action.retryCount < action.maxRetries) {
+    // A refusal is final: retrying would not change it.
+    if (!execResult.refused && action.retry_count < action.max_retries) {
       await this.scheduleRetry(action);
     } else {
       await this.updateStatus(action.id, 'failed', execResult.error);
@@ -578,16 +577,25 @@ class ScheduledActionService {
   ): Promise<ExecOutcome> {
     // The target rule again, as the person who scheduled it: who the target
     // is (an owner, the last administrator) may have changed since.
-    if (action.userId && action.actionType !== 'onboard') {
-      if (!action.createdBy) {
+    if (action.person_id && action.action_type !== 'onboard') {
+      if (!action.created_by) {
         return { success: false, refused: true, error: 'Nobody scheduled this action, so there is no one to act as.' };
       }
-      const removesAccess = ['offboard', 'suspend', 'delete'].includes(action.actionType);
-      const d = await checkTarget(action.createdBy, action.userId, { removesAccess });
+      const removesAccess = ['offboard', 'suspend', 'delete'].includes(action.action_type);
+      const d = await checkTarget(action.created_by, action.person_id, { removesAccess });
       if (!d.ok) return { success: false, refused: true, error: d.error };
     }
 
-    switch (action.actionType) {
+    // Settings stored by an earlier build have names this one does not read.
+    // Running without them would do part of what was asked: refuse, for good.
+    const oldName = action.action_type === 'onboard'
+      ? retiredStoredName(action.action_config, ONBOARDING_CONFIG_NAMES)
+      : action.action_type === 'offboard' ? retiredStoredName(action.config_overrides, OFFBOARDING_CONFIG_NAMES) : null;
+    if (oldName) {
+      return { success: false, refused: true, error: `This action was scheduled by an earlier build of Helios, and its settings use ${oldName}, which is no longer read. Nothing was done. Schedule it again.` };
+    }
+
+    switch (action.action_type) {
       case 'onboard':
         return this.executeOnboarding(action);
 
@@ -609,7 +617,7 @@ class ScheduledActionService {
       default:
         return {
           success: false,
-          error: `Unknown action type: ${action.actionType}`,
+          error: `Unknown action type: ${action.action_type}`,
         };
     }
   }
@@ -617,7 +625,7 @@ class ScheduledActionService {
   private async executeOnboarding(
     action: ScheduledUserAction
   ): Promise<ExecOutcome> {
-    if (!action.targetEmail || !action.targetFirstName || !action.targetLastName) {
+    if (!action.target_email || !action.target_first_name || !action.target_last_name) {
       return {
         success: false,
         error: 'Missing required user details for onboarding',
@@ -625,28 +633,28 @@ class ScheduledActionService {
     }
 
     // The stored config uses OnboardingConfig's names (scheduleAction above).
-    const config = action.actionConfig as Partial<OnboardingConfig>;
+    const config = action.action_config as Partial<OnboardingConfig>;
 
     const result = await userOnboardingService.executeOnboarding(
-      action.organizationId,
+      action.organization_id,
       {
-        email: action.targetEmail,
-        firstName: action.targetFirstName,
-        lastName: action.targetLastName,
-        personalEmail: action.targetPersonalEmail || undefined,
+        email: action.target_email,
+        first_name: action.target_first_name,
+        last_name: action.target_last_name,
+        personal_email: action.target_personal_email || undefined,
         job_title_name: config.job_title_name,
         reports_to_id: config.reports_to_id,
-        departmentId: config.departmentId,
-        googleLicenseSku: config.googleLicenseSku,
-        googleOrgUnitPath: config.googleOrgUnitPath,
-        googleServices: config.googleServices,
-        groupIds: config.groupIds || [],
-        sharedDriveAccess: config.sharedDriveAccess || [],
-        calendarSubscriptions: config.calendarSubscriptions || [],
-        signatureTemplateId: config.signatureTemplateId,
-        sendWelcomeEmail: config.sendWelcomeEmail ?? true,
-        welcomeEmailSubject: config.welcomeEmailSubject,
-        welcomeEmailBody: config.welcomeEmailBody,
+        department_id: config.department_id,
+        google_license_sku: config.google_license_sku,
+        google_org_unit_path: config.google_org_unit_path,
+        google_services: config.google_services,
+        group_ids: config.group_ids || [],
+        shared_drive_access: config.shared_drive_access || [],
+        calendar_subscriptions: config.calendar_subscriptions || [],
+        signature_template_id: config.signature_template_id,
+        send_welcome_email: config.send_welcome_email ?? true,
+        welcome_email_subject: config.welcome_email_subject,
+        welcome_email_body: config.welcome_email_body,
       },
       {
         actionId: action.id,
@@ -668,7 +676,7 @@ class ScheduledActionService {
   private async executeOffboarding(
     action: ScheduledUserAction
   ): Promise<ExecOutcome> {
-    if (!action.userId) {
+    if (!action.person_id) {
       return {
         success: false,
         error: 'User ID is required for offboarding',
@@ -676,13 +684,13 @@ class ScheduledActionService {
     }
 
     const result = await userOffboardingService.executeFromTemplate(
-      action.organizationId,
-      action.offboardingTemplateId || '',
-      action.userId,
+      action.organization_id,
+      action.offboarding_template_id || '',
+      action.person_id,
       {
         actionId: action.id,
         triggeredBy: 'system',
-        configOverrides: action.configOverrides as any,
+        configOverrides: action.config_overrides as Partial<OffboardingConfig>,
       }
     );
 
@@ -693,13 +701,13 @@ class ScheduledActionService {
     action: ScheduledUserAction
   ): Promise<{ success: boolean; error?: string }> {
     // Get user email
-    if (!action.userId) {
+    if (!action.person_id) {
       return { success: false, error: 'User ID required' };
     }
 
     const userResult = await db.query(
       'SELECT email FROM person_directory WHERE id = $1',
-      [action.userId]
+      [action.person_id]
     );
 
     if (userResult.rows.length === 0) {
@@ -710,17 +718,17 @@ class ScheduledActionService {
 
     // Suspend the Helios account (a person without one has nothing to suspend)
     // and end its live sessions.
-    if (await suspendAccount(action.userId, action.createdBy ?? null, 'scheduled_suspension')) {
-      await endSessions(action.userId);
+    if (await suspendAccount(action.person_id, action.created_by ?? null, 'scheduled_suspension')) {
+      await endSessions(action.person_id);
     }
 
     await lifecycleLogService.logSuccess(
-      action.organizationId,
+      action.organization_id,
       'suspend',
       'suspend_account',
       {
         actionId: action.id,
-        userId: action.userId,
+        userId: action.person_id,
         userEmail,
       }
     );
@@ -731,19 +739,19 @@ class ScheduledActionService {
   private async executeUnsuspend(
     action: ScheduledUserAction
   ): Promise<{ success: boolean; error?: string }> {
-    if (!action.userId) {
+    if (!action.person_id) {
       return { success: false, error: 'User ID required' };
     }
 
-    await reinstateAccount(action.userId);
+    await reinstateAccount(action.person_id);
 
     await lifecycleLogService.logSuccess(
-      action.organizationId,
+      action.organization_id,
       'unsuspend',
       'unsuspend_account',
       {
         actionId: action.id,
-        userId: action.userId,
+        userId: action.person_id,
       }
     );
 
@@ -753,21 +761,21 @@ class ScheduledActionService {
   private async executeDelete(
     action: ScheduledUserAction
   ): Promise<{ success: boolean; error?: string }> {
-    if (!action.userId) {
+    if (!action.person_id) {
       return { success: false, error: 'User ID required' };
     }
 
     // Soft delete - mark as deleted instead of removing
     // Deleting suspends the account, ends its sessions and unlinks its Google sign-in.
-    await deletePerson(action.userId, action.createdBy ?? null, null);
+    await deletePerson(action.person_id, action.created_by ?? null, null);
 
     await lifecycleLogService.logSuccess(
-      action.organizationId,
+      action.organization_id,
       'delete',
       'delete_account',
       {
         actionId: action.id,
-        userId: action.userId,
+        userId: action.person_id,
       }
     );
 
@@ -777,19 +785,19 @@ class ScheduledActionService {
   private async executeRestore(
     action: ScheduledUserAction
   ): Promise<{ success: boolean; error?: string }> {
-    if (!action.userId) {
+    if (!action.person_id) {
       return { success: false, error: 'User ID required' };
     }
 
-    await restorePerson(action.userId, action.createdBy ?? null);
+    await restorePerson(action.person_id, action.created_by ?? null);
 
     await lifecycleLogService.logSuccess(
-      action.organizationId,
+      action.organization_id,
       'restore',
       'restore_account',
       {
         actionId: action.id,
-        userId: action.userId,
+        userId: action.person_id,
       }
     );
 
@@ -824,7 +832,7 @@ class ScheduledActionService {
 
   private async scheduleRetry(action: ScheduledUserAction): Promise<void> {
     // Exponential backoff: 5 min, 15 min, 45 min, etc.
-    const delayMinutes = Math.pow(3, action.retryCount) * 5;
+    const delayMinutes = Math.pow(3, action.retry_count) * 5;
     const nextRetryAt = new Date(Date.now() + delayMinutes * 60 * 1000);
 
     await db.query(`
@@ -838,17 +846,17 @@ class ScheduledActionService {
 
     logger.info('Scheduled retry', {
       actionId: action.id,
-      retryCount: action.retryCount + 1,
+      retryCount: action.retry_count + 1,
       nextRetryAt,
     });
   }
 
   private async scheduleNextRecurrence(action: ScheduledUserAction): Promise<void> {
-    if (!action.recurrenceInterval) return;
+    if (!action.recurrence_interval) return;
 
     // Calculate next scheduled time
-    let nextScheduled = new Date(action.scheduledFor);
-    switch (action.recurrenceInterval) {
+    let nextScheduled = new Date(action.scheduled_for);
+    switch (action.recurrence_interval) {
       case 'daily':
         nextScheduled.setDate(nextScheduled.getDate() + 1);
         break;
@@ -861,7 +869,7 @@ class ScheduledActionService {
     }
 
     // Check if past recurrence end date
-    if (action.recurrenceUntil && nextScheduled > new Date(action.recurrenceUntil)) {
+    if (action.recurrence_until && nextScheduled > new Date(action.recurrence_until)) {
       logger.info('Recurrence ended', { actionId: action.id });
       return;
     }
@@ -890,63 +898,63 @@ class ScheduledActionService {
   private mapRowToAction(row: any): ScheduledUserAction {
     return {
       id: row.id,
-      organizationId: row.organization_id,
+      organization_id: row.organization_id,
 
       // Target user
-      userId: row.user_id,
-      targetEmail: row.target_email,
-      targetFirstName: row.target_first_name,
-      targetLastName: row.target_last_name,
-      targetPersonalEmail: row.target_personal_email,
+      person_id: row.user_id,
+      target_email: row.target_email,
+      target_first_name: row.target_first_name,
+      target_last_name: row.target_last_name,
+      target_personal_email: row.target_personal_email,
 
       // Action
-      actionType: row.action_type,
-      onboardingTemplateId: row.onboarding_template_id,
-      offboardingTemplateId: row.offboarding_template_id,
-      actionConfig: row.action_config || {},
-      configOverrides: row.config_overrides || {},
+      action_type: row.action_type,
+      onboarding_template_id: row.onboarding_template_id,
+      offboarding_template_id: row.offboarding_template_id,
+      action_config: row.action_config || {},
+      config_overrides: row.config_overrides || {},
 
       // Schedule
-      scheduledFor: new Date(row.scheduled_for),
-      isRecurring: row.is_recurring,
-      recurrenceInterval: row.recurrence_interval,
-      recurrenceUntil: row.recurrence_until ? new Date(row.recurrence_until) : null,
-      lastRecurrenceAt: row.last_recurrence_at ? new Date(row.last_recurrence_at) : null,
+      scheduled_for: new Date(row.scheduled_for),
+      is_recurring: row.is_recurring,
+      recurrence_interval: row.recurrence_interval,
+      recurrence_until: row.recurrence_until ? new Date(row.recurrence_until) : null,
+      last_recurrence_at: row.last_recurrence_at ? new Date(row.last_recurrence_at) : null,
 
       // Status
       status: row.status,
-      startedAt: row.started_at ? new Date(row.started_at) : null,
-      completedAt: row.completed_at ? new Date(row.completed_at) : null,
-      totalSteps: row.total_steps,
-      completedSteps: row.completed_steps,
-      currentStep: row.current_step,
+      started_at: row.started_at ? new Date(row.started_at) : null,
+      completed_at: row.completed_at ? new Date(row.completed_at) : null,
+      total_steps: row.total_steps,
+      completed_steps: row.completed_steps,
+      current_step: row.current_step,
 
       // Error
-      errorMessage: row.error_message,
-      errorDetails: row.error_details,
-      retryCount: row.retry_count,
-      maxRetries: row.max_retries,
-      nextRetryAt: row.next_retry_at ? new Date(row.next_retry_at) : null,
+      error_message: row.error_message,
+      error_details: row.error_details,
+      retry_count: row.retry_count,
+      max_retries: row.max_retries,
+      next_retry_at: row.next_retry_at ? new Date(row.next_retry_at) : null,
 
       // Approval
-      requiresApproval: row.requires_approval,
-      approvedBy: row.approved_by,
-      approvedAt: row.approved_at ? new Date(row.approved_at) : null,
-      approvalNotes: row.approval_notes,
-      rejectedBy: row.rejected_by,
-      rejectedAt: row.rejected_at ? new Date(row.rejected_at) : null,
-      rejectionReason: row.rejection_reason,
+      requires_approval: row.requires_approval,
+      approved_by: row.approved_by,
+      approved_at: row.approved_at ? new Date(row.approved_at) : null,
+      approval_notes: row.approval_notes,
+      rejected_by: row.rejected_by,
+      rejected_at: row.rejected_at ? new Date(row.rejected_at) : null,
+      rejection_reason: row.rejection_reason,
 
       // Dependencies
-      dependsOnActionId: row.depends_on_action_id,
+      depends_on_action_id: row.depends_on_action_id,
 
       // Audit
-      createdBy: row.created_by,
-      createdAt: new Date(row.created_at),
-      updatedAt: new Date(row.updated_at),
-      cancelledBy: row.cancelled_by,
-      cancelledAt: row.cancelled_at ? new Date(row.cancelled_at) : null,
-      cancellationReason: row.cancellation_reason,
+      created_by: row.created_by,
+      created_at: new Date(row.created_at),
+      updated_at: new Date(row.updated_at),
+      cancelled_by: row.cancelled_by,
+      cancelled_at: row.cancelled_at ? new Date(row.cancelled_at) : null,
+      cancellation_reason: row.cancellation_reason,
     };
   }
 }

@@ -15,6 +15,7 @@ import { addGroupMember, peopleByEmail } from '../lib/group-members.js';
 import { createPerson, upsertPlatformAccount } from '../lib/person-store.js';
 import { createAccount, setPasswordHash, settleNewAccount } from '../lib/accounts.js';
 import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
+import { SHARED_DRIVE_NAMES, retiredStoredName } from '../lib/lifecycle-names.js';
 import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { activityTracker } from './activity-tracker.service.js';
@@ -175,9 +176,9 @@ class UserOnboardingService {
       dto.name,
       dto.description || null,
       dto.department_id || null,
-      dto.googleLicenseSku || null,
-      dto.googleOrgUnitPath || null,
-      JSON.stringify(dto.googleServices || {
+      dto.google_license_sku || null,
+      dto.google_org_unit_path || null,
+      JSON.stringify(dto.google_services || {
         gmail: true,
         drive: true,
         calendar: true,
@@ -187,20 +188,20 @@ class UserOnboardingService {
         sheets: true,
         slides: true,
       }),
-      dto.groupIds || [],
-      JSON.stringify(dto.sharedDriveAccess || []),
-      dto.calendarSubscriptions || [],
-      dto.signatureTemplateId || null,
-      dto.defaultJobTitle || null,
-      dto.defaultManagerId || null,
-      dto.sendWelcomeEmail ?? true,
-      dto.welcomeEmailSubject || 'Welcome to {{company_name}}',
-      dto.welcomeEmailBody || this.getDefaultWelcomeEmailBody(),
-      dto.isActive ?? true,
-      dto.isDefault ?? false,
+      dto.group_ids || [],
+      JSON.stringify(dto.shared_drive_access || []),
+      dto.calendar_subscriptions || [],
+      dto.signature_template_id || null,
+      dto.default_job_title || null,
+      dto.default_manager_id || null,
+      dto.send_welcome_email ?? true,
+      dto.welcome_email_subject || 'Welcome to {{company_name}}',
+      dto.welcome_email_body || this.getDefaultWelcomeEmailBody(),
+      dto.is_active ?? true,
+      dto.is_default ?? false,
       createdBy || null,
-      dto.createInMicrosoft ?? false,
-      dto.microsoftLicenseSku || null,
+      dto.create_in_microsoft ?? false,
+      dto.microsoft_license_sku || null,
     ];
 
     const result = await db.query(query, values);
@@ -228,22 +229,22 @@ class UserOnboardingService {
     const values: any[] = [];
     let paramIndex = 1;
 
-    const fieldMappings: Record<string, string> = {
+    const fieldMappings: Partial<Record<keyof UpdateOnboardingTemplateDTO, string>> = {
       name: 'name',
       description: 'description',
       department_id: 'department_id',
-      googleLicenseSku: 'google_license_sku',
-      googleOrgUnitPath: 'google_org_unit_path',
-      createInMicrosoft: 'create_in_microsoft',
-      microsoftLicenseSku: 'microsoft_license_sku',
-      defaultJobTitle: 'default_job_title',
-      defaultManagerId: 'default_manager_id',
-      signatureTemplateId: 'signature_template_id',
-      sendWelcomeEmail: 'send_welcome_email',
-      welcomeEmailSubject: 'welcome_email_subject',
-      welcomeEmailBody: 'welcome_email_body',
-      isActive: 'is_active',
-      isDefault: 'is_default',
+      google_license_sku: 'google_license_sku',
+      google_org_unit_path: 'google_org_unit_path',
+      create_in_microsoft: 'create_in_microsoft',
+      microsoft_license_sku: 'microsoft_license_sku',
+      default_job_title: 'default_job_title',
+      default_manager_id: 'default_manager_id',
+      signature_template_id: 'signature_template_id',
+      send_welcome_email: 'send_welcome_email',
+      welcome_email_subject: 'welcome_email_subject',
+      welcome_email_body: 'welcome_email_body',
+      is_active: 'is_active',
+      is_default: 'is_default',
     };
 
     for (const [dtoKey, dbColumn] of Object.entries(fieldMappings)) {
@@ -255,27 +256,27 @@ class UserOnboardingService {
     }
 
     // Handle JSON fields separately
-    if (dto.googleServices !== undefined) {
+    if (dto.google_services !== undefined) {
       updates.push(`google_services = $${paramIndex}`);
-      values.push(JSON.stringify(dto.googleServices));
+      values.push(JSON.stringify(dto.google_services));
       paramIndex++;
     }
 
-    if (dto.groupIds !== undefined) {
+    if (dto.group_ids !== undefined) {
       updates.push(`group_ids = $${paramIndex}`);
-      values.push(dto.groupIds);
+      values.push(dto.group_ids);
       paramIndex++;
     }
 
-    if (dto.sharedDriveAccess !== undefined) {
+    if (dto.shared_drive_access !== undefined) {
       updates.push(`shared_drive_access = $${paramIndex}`);
-      values.push(JSON.stringify(dto.sharedDriveAccess));
+      values.push(JSON.stringify(dto.shared_drive_access));
       paramIndex++;
     }
 
-    if (dto.calendarSubscriptions !== undefined) {
+    if (dto.calendar_subscriptions !== undefined) {
       updates.push(`calendar_subscriptions = $${paramIndex}`);
-      values.push(dto.calendarSubscriptions);
+      values.push(dto.calendar_subscriptions);
       paramIndex++;
     }
 
@@ -389,7 +390,7 @@ class UserOnboardingService {
       }
 
       // One first password for both accounts.
-      config.tempPassword = this.generateTempPassword();
+      config.temp_password = this.generateTempPassword();
 
       // Step 2: Create the Google Workspace account first. Helios adds the
       // person only once Google has accepted it. Until 2026-12-05 the Helios
@@ -500,7 +501,7 @@ class UserOnboardingService {
 
       // Step 3b: Create Microsoft 365 account — opt-in via the template
       // (create_in_microsoft). Best-effort like the Google step.
-      if (config.createInMicrosoft) {
+      if (config.create_in_microsoft) {
         stepOrder++;
         const msStart = Date.now();
         try {
@@ -537,12 +538,12 @@ class UserOnboardingService {
       }
 
       // Step 4: Set Org Unit (if Google account was created)
-      if (result.googleUserId && config.googleOrgUnitPath) {
+      if (result.googleUserId && config.google_org_unit_path) {
         stepOrder++;
         const ouStart = Date.now();
         try {
           // The account is created directly in this org unit (createGoogleUser
-          // passes orgUnitPath). A second call here ran before Google had
+          // passes org_unit_path). A second call here ran before Google had
           // finished creating the account and was refused, so the step is
           // recorded as done at creation and nothing more is sent.
           await lifecycleLogService.logSuccess(
@@ -554,7 +555,7 @@ class UserOnboardingService {
               userId: result.userId,
               stepOrder,
               durationMs: Date.now() - ouStart,
-              details: { orgUnitPath: config.googleOrgUnitPath, setAtCreation: true },
+              details: { google_org_unit_path: config.google_org_unit_path, set_at_creation: true },
             }
           );
           result.stepsCompleted.push('set_org_unit');
@@ -569,21 +570,21 @@ class UserOnboardingService {
           );
           result.stepsFailed.push('set_org_unit');
         }
-      } else if (config.googleOrgUnitPath) {
+      } else if (config.google_org_unit_path) {
         result.stepsSkipped.push('set_org_unit');
       }
 
       // Step 4b: Google licence from the template. Until 2026-12-01 the
       // template's licence was saved but never applied (only Microsoft
       // licences were), so a new person started without one and nothing said so.
-      if (result.googleUserId && config.googleLicenseSku) {
+      if (result.googleUserId && config.google_license_sku) {
         stepOrder++;
         const licStart = Date.now();
-        const skuName = GOOGLE_WORKSPACE_SKUS[config.googleLicenseSku]?.name ?? config.googleLicenseSku;
+        const skuName = GOOGLE_WORKSPACE_SKUS[config.google_license_sku]?.name ?? config.google_license_sku;
         // The account was created moments ago; Google may still be setting it
         // up. Wait on that one answer only, and record the wait with the step.
         const { result: lic, waits: setupWaits, waitedMs: setupWaitedMs } = await waitForGoogleSetup(
-          () => googleWorkspaceService.assignGoogleLicense(organizationId, config.email, config.googleLicenseSku!),
+          () => googleWorkspaceService.assignGoogleLicense(organizationId, config.email, config.google_license_sku!),
           (r) => !r.success && isGoogleSetupRefusal(r.error),
         );
         if (lic.success) {
@@ -592,7 +593,7 @@ class UserOnboardingService {
             userId: result.userId,
             stepOrder,
             durationMs: Date.now() - licStart,
-            details: { skuId: config.googleLicenseSku, skuName, action: lic.action, ...(setupWaits ? { waitedForGoogleSetupMs: setupWaitedMs } : {}) },
+            details: { google_license_sku: config.google_license_sku, sku_name: skuName, action: lic.action, ...(setupWaits ? { waited_for_google_setup_ms: setupWaitedMs } : {}) },
           });
           result.stepsCompleted.push('assign_google_license');
         } else {
@@ -608,15 +609,15 @@ class UserOnboardingService {
           );
           result.stepsFailed.push('assign_google_license');
         }
-      } else if (config.googleLicenseSku) {
+      } else if (config.google_license_sku) {
         result.stepsSkipped.push('assign_google_license');
       }
 
       // Step 5: Add to groups
-      if (config.groupIds && config.groupIds.length > 0) {
+      if (config.group_ids && config.group_ids.length > 0) {
         stepOrder++;
         const groupStart = Date.now();
-        const groupResults = await this.addToGroups(organizationId, config.email, config.groupIds);
+        const groupResults = await this.addToGroups(organizationId, config.email, config.group_ids);
 
         if (groupResults.failed.length === 0) {
           await lifecycleLogService.logSuccess(
@@ -652,11 +653,11 @@ class UserOnboardingService {
       }
 
       // Step 6: Add to Shared Drives
-      if (config.sharedDriveAccess && config.sharedDriveAccess.length > 0) {
+      if (config.shared_drive_access && config.shared_drive_access.length > 0) {
         stepOrder++;
         const driveStart = Date.now();
         try {
-          await this.addToSharedDrives(organizationId, config.email, config.sharedDriveAccess);
+          await this.addToSharedDrives(organizationId, config.email, config.shared_drive_access);
           await lifecycleLogService.logSuccess(
             organizationId,
             'onboard',
@@ -666,7 +667,7 @@ class UserOnboardingService {
               userId: result.userId,
               stepOrder,
               durationMs: Date.now() - driveStart,
-              details: { drives: config.sharedDriveAccess.map(d => d.driveId) },
+              details: { drives: config.shared_drive_access.map(d => d.drive_id) },
             }
           );
           result.stepsCompleted.push('add_to_shared_drives');
@@ -684,7 +685,7 @@ class UserOnboardingService {
       }
 
       // Step 7: Subscribe to calendars
-      if (config.calendarSubscriptions && config.calendarSubscriptions.length > 0) {
+      if (config.calendar_subscriptions && config.calendar_subscriptions.length > 0) {
         stepOrder++;
         // Calendar subscriptions require end-user consent, skip for now
         await lifecycleLogService.logSkipped(
@@ -698,7 +699,7 @@ class UserOnboardingService {
       }
 
       // Step 8: Set signature (placeholder - requires signature-management feature)
-      if (config.signatureTemplateId) {
+      if (config.signature_template_id) {
         stepOrder++;
         await lifecycleLogService.logSkipped(
           organizationId,
@@ -714,9 +715,9 @@ class UserOnboardingService {
       // never emailed, and was otherwise lost (nobody could sign in). Stored
       // encrypted; the admin reveals it once from the person's page
       // (Settings > Reveal Initial Password).
-      if (config.tempPassword && result.userId) {
+      if (config.temp_password && result.userId) {
         try {
-          await storeInitialPassword(organizationId, config.email, config.tempPassword, logOptions.triggeredByUserId ?? null);
+          await storeInitialPassword(organizationId, config.email, config.temp_password, logOptions.triggeredByUserId ?? null);
           result.stepsCompleted.push('store_initial_password');
         } catch (error: any) {
           result.errors.push(`The account was created, but its first password could not be kept for you to hand over: ${error.message}. Set a new password in the Google Admin console.`);
@@ -729,13 +730,13 @@ class UserOnboardingService {
       // skipped with the reason nothing could be sent. (Until 2026-12-06 it
       // was always recorded as skipped, "Helios does not send email yet",
       // also on an install where email was set up.)
-      if (config.sendWelcomeEmail && result.userId) {
+      if (config.send_welcome_email && result.userId) {
         stepOrder++;
         const welcomeStart = Date.now();
         const welcome = await this.sendWelcomeEmail(
           organizationId,
           result.userId,
-          config.personalEmail,
+          config.personal_email,
           result.stepsCompleted.includes('store_initial_password')
         );
         result.welcomeEmail = welcome;
@@ -744,7 +745,7 @@ class UserOnboardingService {
           await lifecycleLogService.logSuccess(organizationId, 'onboard', 'send_welcome_email', {
             ...stepLog,
             durationMs: Date.now() - welcomeStart,
-            details: { to: config.personalEmail, email: 'password_setup_link', linkValidHours: WELCOME_LINK_HOURS },
+            details: { to: config.personal_email, email: 'password_setup_link', link_valid_hours: WELCOME_LINK_HOURS },
           });
           result.stepsCompleted.push('send_welcome_email');
         } else if (welcome.outcome === 'failed') {
@@ -771,9 +772,9 @@ class UserOnboardingService {
           userId: result.userId,
           stepOrder,
           details: {
-            stepsCompleted: result.stepsCompleted.length,
-            stepsFailed: result.stepsFailed.length,
-            stepsSkipped: result.stepsSkipped.length,
+            steps_completed: result.stepsCompleted.length,
+            steps_failed: result.stepsFailed.length,
+            steps_skipped: result.stepsSkipped.length,
           },
         }
       );
@@ -830,24 +831,24 @@ class UserOnboardingService {
     // Build config from template + user details
     const config: OnboardingConfig = {
       email: userDetails.email,
-      firstName: userDetails.firstName,
-      lastName: userDetails.lastName,
-      personalEmail: userDetails.personalEmail,
-      job_title_name: userDetails.job_title_name || template.defaultJobTitle || undefined,
-      reports_to_id: userDetails.reports_to_id || template.defaultManagerId || undefined,
-      departmentId: userDetails.departmentId || template.department_id || undefined,
-      googleLicenseSku: template.googleLicenseSku || undefined,
-      googleOrgUnitPath: template.googleOrgUnitPath || undefined,
-      googleServices: template.googleServices,
-      createInMicrosoft: template.createInMicrosoft ?? false,
-      microsoftLicenseSku: template.microsoftLicenseSku || undefined,
-      groupIds: template.groupIds,
-      sharedDriveAccess: template.sharedDriveAccess,
-      calendarSubscriptions: template.calendarSubscriptions,
-      signatureTemplateId: template.signatureTemplateId || undefined,
-      sendWelcomeEmail: template.sendWelcomeEmail,
-      welcomeEmailSubject: template.welcomeEmailSubject,
-      welcomeEmailBody: template.welcomeEmailBody,
+      first_name: userDetails.firstName,
+      last_name: userDetails.lastName,
+      personal_email: userDetails.personalEmail,
+      job_title_name: userDetails.job_title_name || template.default_job_title || undefined,
+      reports_to_id: userDetails.reports_to_id || template.default_manager_id || undefined,
+      department_id: userDetails.departmentId || template.department_id || undefined,
+      google_license_sku: template.google_license_sku || undefined,
+      google_org_unit_path: template.google_org_unit_path || undefined,
+      google_services: template.google_services,
+      create_in_microsoft: template.create_in_microsoft ?? false,
+      microsoft_license_sku: template.microsoft_license_sku || undefined,
+      group_ids: template.group_ids,
+      shared_drive_access: template.shared_drive_access,
+      calendar_subscriptions: template.calendar_subscriptions,
+      signature_template_id: template.signature_template_id || undefined,
+      send_welcome_email: template.send_welcome_email,
+      welcome_email_subject: template.welcome_email_subject,
+      welcome_email_body: template.welcome_email_body,
       ...options.configOverrides,
     };
 
@@ -864,8 +865,13 @@ class UserOnboardingService {
     if (!config.email) errors.push('Email is required');
     else if ((config.email.length > 254 || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(config.email))) errors.push('Invalid email format');
 
-    if (!config.firstName) errors.push('First name is required');
-    if (!config.lastName) errors.push('Last name is required');
+    if (!config.first_name) errors.push('First name is required');
+    if (!config.last_name) errors.push('Last name is required');
+
+    const oldName = retiredStoredName({ shared_drive_access: config.shared_drive_access }, SHARED_DRIVE_NAMES);
+    if (oldName) {
+      errors.push(`The shared drives were saved by an earlier build of Helios with ${oldName}, which is no longer read; use ${SHARED_DRIVE_NAMES[oldName]}. Choose the shared drives in the template again.`);
+    }
 
     return errors;
   }
@@ -873,9 +879,9 @@ class UserOnboardingService {
   private async createHeliosUser(organizationId: string, config: OnboardingConfig, googleId?: string): Promise<{ id: string }> {
     // The first password, shared with the Google account (set by
     // executeOnboarding). The person replaces it at first sign-in.
-    const tempPassword = config.tempPassword || this.generateTempPassword();
+    const tempPassword = config.temp_password || this.generateTempPassword();
     const passwordHash = await bcrypt.hash(tempPassword, 12);
-    config.tempPassword = tempPassword;
+    config.temp_password = tempPassword;
 
     // The person, their Helios account (signs in with the first password and
     // must replace it) and the Google account made in step 2, in one
@@ -885,10 +891,10 @@ class UserOnboardingService {
       const personId = await createPerson({
         organization_id: organizationId,
         email: config.email,
-        first_name: config.firstName,
-        last_name: config.lastName,
+        first_name: config.first_name,
+        last_name: config.last_name,
         job_title_name: config.job_title_name || undefined,
-        department_id: config.departmentId || null,
+        department_id: config.department_id || null,
         reports_to_id: config.reports_to_id || null,
       });
       await createAccount({
@@ -935,7 +941,7 @@ class UserOnboardingService {
 
     const adminClient = this.createAdminClient(credentials, adminEmail);
 
-    const tempPassword = config.tempPassword || this.generateTempPassword();
+    const tempPassword = config.temp_password || this.generateTempPassword();
 
     // The manager goes to Google too, as editing a person in Helios does.
     // Until 2026-12-01 onboarding stored it in Helios only, so Google's
@@ -953,12 +959,12 @@ class UserOnboardingService {
       requestBody: {
         primaryEmail: config.email,
         name: {
-          givenName: config.firstName,
-          familyName: config.lastName,
+          givenName: config.first_name,
+          familyName: config.last_name,
         },
         password: tempPassword,
         changePasswordAtNextLogin: true,
-        orgUnitPath: config.googleOrgUnitPath || '/',
+        orgUnitPath: config.google_org_unit_path || '/',
         organizations: config.job_title_name ? toGoogleOrganizations({ job_title_name: config.job_title_name }) : undefined,
         relations: managerEmail ? toGoogleManager(managerEmail) : undefined,
       },
@@ -1021,9 +1027,9 @@ class UserOnboardingService {
       // fall back to the email as the UPN
     }
 
-    const password = config.tempPassword || this.generateTempPassword();
+    const password = config.temp_password || this.generateTempPassword();
     const created: any = await microsoftGraphService.createUser({
-      display_name: `${config.firstName} ${config.lastName}`.trim(),
+      display_name: `${config.first_name} ${config.last_name}`.trim(),
       mail_nickname: localPart,
       upn,
       password,
@@ -1034,11 +1040,11 @@ class UserOnboardingService {
     if (!id) throw new Error('Microsoft 365 create returned no id');
 
     // Optional license — set usageLocation first (Graph requires it for assign).
-    if (config.microsoftLicenseSku) {
+    if (config.microsoft_license_sku) {
       const lic = await db.query(
         `SELECT external_id AS sku_id FROM platform_licenses
           WHERE organization_id = $1 AND source = 'microsoft_365' AND (id::text = $2 OR external_id = $2 OR sku_code = $2) LIMIT 1`,
-        [organizationId, String(config.microsoftLicenseSku)]
+        [organizationId, String(config.microsoft_license_sku)]
       );
       const skuId = lic.rows[0]?.sku_id;
       if (skuId) {
@@ -1076,7 +1082,7 @@ class UserOnboardingService {
        VALUES ($1, $2, $3, $4, $5, true, NOW())
        ON CONFLICT (organization_id, ms_id) DO UPDATE SET
          upn = EXCLUDED.upn, display_name = EXCLUDED.display_name, email = EXCLUDED.email, last_sync_at = NOW()`,
-      [organizationId, microsoftId, upn, `${config.firstName} ${config.lastName}`.trim(), config.email.toLowerCase()]
+      [organizationId, microsoftId, upn, `${config.first_name} ${config.last_name}`.trim(), config.email.toLowerCase()]
     );
   }
 
@@ -1153,7 +1159,7 @@ class UserOnboardingService {
   private async addToSharedDrives(
     organizationId: string,
     email: string,
-    drives: Array<{ driveId: string; role: string }>
+    drives: Array<{ drive_id: string; role: string }>
   ): Promise<void> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');
@@ -1172,7 +1178,7 @@ class UserOnboardingService {
 
     for (const drive of drives) {
       await driveService.permissions.create({
-        fileId: drive.driveId,
+        fileId: drive.drive_id,
         supportsAllDrives: true,
         requestBody: {
           type: 'user',
@@ -1344,30 +1350,30 @@ Welcome to the team!`;
   private mapRowToTemplate(row: any): OnboardingTemplate {
     return {
       id: row.id,
-      organizationId: row.organization_id,
+      organization_id: row.organization_id,
       timeline: timelineFromRow(row.timeline),
       name: row.name,
       description: row.description,
       department_id: row.department_id,
-      googleLicenseSku: row.google_license_sku,
-      googleOrgUnitPath: row.google_org_unit_path,
-      googleServices: row.google_services || {},
-      createInMicrosoft: row.create_in_microsoft ?? false,
-      microsoftLicenseSku: row.microsoft_license_sku,
-      groupIds: row.group_ids || [],
-      sharedDriveAccess: row.shared_drive_access || [],
-      calendarSubscriptions: row.calendar_subscriptions || [],
-      signatureTemplateId: row.signature_template_id,
-      defaultJobTitle: row.default_job_title,
-      defaultManagerId: row.default_manager_id,
-      sendWelcomeEmail: row.send_welcome_email,
-      welcomeEmailSubject: row.welcome_email_subject,
-      welcomeEmailBody: row.welcome_email_body,
-      isActive: row.is_active,
-      isDefault: row.is_default,
-      createdBy: row.created_by,
-      createdAt: new Date(row.created_at),
-      updatedAt: new Date(row.updated_at),
+      google_license_sku: row.google_license_sku,
+      google_org_unit_path: row.google_org_unit_path,
+      google_services: row.google_services || {},
+      create_in_microsoft: row.create_in_microsoft ?? false,
+      microsoft_license_sku: row.microsoft_license_sku,
+      group_ids: row.group_ids || [],
+      shared_drive_access: row.shared_drive_access || [],
+      calendar_subscriptions: row.calendar_subscriptions || [],
+      signature_template_id: row.signature_template_id,
+      default_job_title: row.default_job_title,
+      default_manager_id: row.default_manager_id,
+      send_welcome_email: row.send_welcome_email,
+      welcome_email_subject: row.welcome_email_subject,
+      welcome_email_body: row.welcome_email_body,
+      is_active: row.is_active,
+      is_default: row.is_default,
+      created_by: row.created_by,
+      created_at: new Date(row.created_at),
+      updated_at: new Date(row.updated_at),
     };
   }
 }

@@ -2721,7 +2721,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     const config = buildOffboardConfigPayload(email, params);
 
     addOutput('info', `[OFFBOARD]Offboarding ${email} via the audited lifecycle engine...`);
-    if (config.deleteAccount) {
+    if (config.delete_account) {
       addOutput('info', '[WARN]--delete requested: the account will be DELETED (irreversible) after suspension.');
     } else {
       addOutput('info', '   Default action: suspend (no deletion).');
@@ -2730,9 +2730,9 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
     try {
       const data = await runOffboarding({ config });
-      const completed: string[] = data?.stepsCompleted || [];
-      const failed: string[] = data?.stepsFailed || [];
-      const skipped: string[] = data?.stepsSkipped || [];
+      const completed: string[] = data?.steps_completed || [];
+      const failed: string[] = data?.steps_failed || [];
+      const skipped: string[] = data?.steps_skipped || [];
       const errors: string[] = data?.errors || [];
 
       addOutput('info', '='.repeat(60));

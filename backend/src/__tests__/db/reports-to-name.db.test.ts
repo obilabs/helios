@@ -240,7 +240,7 @@ run('The person someone reports to is reports_to_id (real database)', () => {
 
     beforeAll(async () => {
       const { userOnboardingService } = await import('../../services/user-onboarding.service.js');
-      const template = await userOnboardingService.createTemplate(org, { name: `Reports to ben ${tag}`, defaultManagerId: ids.ben, sendWelcomeEmail: false });
+      const template = await userOnboardingService.createTemplate(org, { name: `Reports to ben ${tag}`, default_manager_id: ids.ben, send_welcome_email: false });
       templateId = template.id;
     });
 
@@ -262,7 +262,7 @@ run('The person someone reports to is reports_to_id (real database)', () => {
     it("a scheduled onboarding stores the template's manager as reports_to_id and the new person reports to them", async () => {
       const email = `ida@${domain}`;
       const res = await request(app).post(ON).set(as(ids.owner)).send({
-        templateId, email, firstName: 'Ida', lastName: 'Test', scheduledFor: '2099-01-01T09:00:00Z',
+        template_id: templateId, email, first_name: 'Ida', last_name: 'Test', scheduled_for: '2099-01-01T09:00:00Z',
       });
       expect(res.status).toBe(201);
       const stored = await db.query('SELECT action_config FROM scheduled_user_actions WHERE id = $1', [res.body.data.id]);
@@ -274,11 +274,11 @@ run('The person someone reports to is reports_to_id (real database)', () => {
       expect(await reportsToByEmail(email)).toBe(ids.ben);
     });
 
-    it("the admin's choice (configOverrides.reports_to_id) wins over the template's", async () => {
+    it("the admin's choice (config_overrides.reports_to_id) wins over the template's", async () => {
       const email = `jon@${domain}`;
       const res = await request(app).post(ON).set(as(ids.owner)).send({
-        templateId, email, firstName: 'Jon', lastName: 'Test', scheduledFor: '2099-01-01T09:00:00Z',
-        reports_to_id: ids.ana, configOverrides: { reports_to_id: ids.ana },
+        template_id: templateId, email, first_name: 'Jon', last_name: 'Test', scheduled_for: '2099-01-01T09:00:00Z',
+        reports_to_id: ids.ana, config_overrides: { reports_to_id: ids.ana },
       });
       expect(res.status).toBe(201);
       const ran = await runScheduled(String(res.body.data.id));
@@ -290,8 +290,8 @@ run('The person someone reports to is reports_to_id (real database)', () => {
       for (const [local, withTemplate] of [['mia', true], ['noa', false]] as const) {
         const email = `${local}@${domain}`;
         const res = await request(app).post(ON).set(as(ids.owner)).send({
-          ...(withTemplate ? { templateId } : {}), email, firstName: local, lastName: 'Test',
-          scheduledFor: '2099-01-01T09:00:00Z', reports_to_id: ids.ana,
+          ...(withTemplate ? { template_id: templateId } : {}), email, first_name: local, last_name: 'Test',
+          scheduled_for: '2099-01-01T09:00:00Z', reports_to_id: ids.ana,
         });
         expect(res.status).toBe(201);
         const stored = await db.query('SELECT action_config FROM scheduled_user_actions WHERE id = $1', [res.body.data.id]);
@@ -305,16 +305,16 @@ run('The person someone reports to is reports_to_id (real database)', () => {
     it('an onboarding run now takes reports_to_id', async () => {
       const email = `kim@${domain}`;
       const res = await request(app).post(ON).set(as(ids.owner)).send({
-        templateId, email, firstName: 'Kim', lastName: 'Test', reports_to_id: ids.ana,
+        template_id: templateId, email, first_name: 'Kim', last_name: 'Test', reports_to_id: ids.ana,
       });
       expect(res.status).toBeLessThan(300);
       expect(await reportsToByEmail(email)).toBe(ids.ana);
     });
 
-    it('an old name in the body or in configOverrides is refused', async () => {
-      const body = { templateId, email: `lea@${domain}`, firstName: 'Lea', lastName: 'Test', scheduledFor: '2099-01-01T09:00:00Z' };
+    it('an old name in the body or in config_overrides is refused', async () => {
+      const body = { template_id: templateId, email: `lea@${domain}`, first_name: 'Lea', last_name: 'Test', scheduled_for: '2099-01-01T09:00:00Z' };
       refusedOldName(await request(app).post(ON).set(as(ids.owner)).send({ ...body, managerId: ids.ana }), 'managerId'); // vocabulary-allow: the old name, refused
-      refusedOldName(await request(app).post(ON).set(as(ids.owner)).send({ ...body, configOverrides: { managerId: ids.ana } }), 'managerId'); // vocabulary-allow: the old name, refused
+      refusedOldName(await request(app).post(ON).set(as(ids.owner)).send({ ...body, config_overrides: { managerId: ids.ana } }), 'managerId'); // vocabulary-allow: the old name, refused
       const none = await db.query('SELECT 1 FROM scheduled_user_actions WHERE organization_id = $1 AND target_email = $2', [org, `lea@${domain}`]);
       expect(none.rows).toHaveLength(0);
     });

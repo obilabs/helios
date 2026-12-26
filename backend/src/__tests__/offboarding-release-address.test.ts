@@ -73,13 +73,13 @@ const DESC = 'Keeps mail to todd@example.net arriving after the account was offb
 let records: Array<{ status: string; details: Record<string, unknown> }> = [];
 const localUser = { id: 'u-1', email: 'todd@example.net', google_workspace_id: 'g-1' };
 const baseConfig: any = {
-  userId: 'u-1',
-  userEmail: 'todd@example.net',
-  emailAction: 'forward_user',
-  emailForwardAddress: 'mike@example.com',
-  emailReleaseAddress: true,
-  emailReleasePrefix: 'deprovisioned',
-  emailReleaseGroupEnabled: true,
+  person_id: 'u-1',
+  person_email: 'todd@example.net',
+  email_action: 'forward_user',
+  email_forward_address: 'mike@example.com',
+  email_release_address: true,
+  email_release_prefix: 'deprovisioned',
+  email_release_group_enabled: true,
 };
 
 beforeEach(() => {
@@ -116,15 +116,15 @@ describe('releaseAddress', () => {
     const svc = userOffboardingService;
     const r = await svc.releaseAddress(ORG, baseConfig, localUser);
     expect(r).toEqual({
-      success: true, googleId: 'g-1', oldEmail: 'todd@example.net', newEmail: 'deprovisioned.todd@example.net', groupEmail: 'todd@example.net', groupMember: 'mike@example.com',
-      renamed: true, groupName: 'todd (offboarded)', groupCreated: true, groupSettings: allApplied, groupMemberAdded: true, addressFree: true,
+      success: true, google_workspace_id: 'g-1', old_email: 'todd@example.net', new_email: 'deprovisioned.todd@example.net', group_email: 'todd@example.net', group_member: 'mike@example.com',
+      renamed: true, group_name: 'todd (offboarded)', group_created: true, group_settings: allApplied, group_member_added: true, address_free: true,
       recordId: 'rec-1',
     });
     // The step's record is written as soon as Google accepts the rename.
     const logs = await import('../services/lifecycle-log.service.js');
     expect(logs.lifecycleLogService.createLog).toHaveBeenCalledWith(ORG, expect.objectContaining({
       actionStep: 'release_address', status: 'pending',
-      details: expect.objectContaining({ googleId: 'g-1', oldEmail: OLD, newEmail: NEW, renamed: true }),
+      details: expect.objectContaining({ google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, renamed: true }),
     }));
     expect((logs.lifecycleLogService.createLog as any).mock.invocationCallOrder[0])
       .toBeLessThan(mockQuery.mock.invocationCallOrder[mockQuery.mock.calls.findIndex((c) => String(c[0]).startsWith('UPDATE people SET email'))]);
@@ -141,9 +141,9 @@ describe('releaseAddress', () => {
 
   it('skips the group when disabled, still renames and frees the address', async () => {
     const svc = userOffboardingService;
-    const r = await svc.releaseAddress(ORG, { ...baseConfig, emailReleaseGroupEnabled: false }, localUser);
+    const r = await svc.releaseAddress(ORG, { ...baseConfig, email_release_group_enabled: false }, localUser);
     expect(r.success).toBe(true);
-    expect(r.groupEmail).toBeNull();
+    expect(r.group_email).toBeNull();
     expect(gws.createGroup).not.toHaveBeenCalled();
   });
 
@@ -163,7 +163,7 @@ describe('releaseAddress', () => {
     const svc = userOffboardingService;
     const r = await svc.releaseAddress(ORG, baseConfig, localUser);
     expect(r.success).toBe(true);
-    expect(r.groupCreated).toBe(false);
+    expect(r.group_created).toBe(false);
     expect(gws.addGroupMember).toHaveBeenCalledTimes(1);
   });
 
@@ -187,7 +187,7 @@ describe('releaseAddress', () => {
     expect(gws.createGroup.mock.calls.length).toBeGreaterThan(1);
     expect(gws.addGroupMember).not.toHaveBeenCalled();
     expect(r.error).toContain('mail to todd@example.net is not delivered');
-    expect(r.newEmail).toBe('deprovisioned.todd@example.net');
+    expect(r.new_email).toBe('deprovisioned.todd@example.net');
   });
 
   it('records the new address as soon as the rename is accepted, even if a later step fails', async () => {
@@ -195,7 +195,7 @@ describe('releaseAddress', () => {
     gws.createGroup.mockResolvedValue({ success: false, error: 'Backend Error' });
     const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig }, localUser);
     expect(r.success).toBe(false);
-    expect(r.newEmail).toBe('deprovisioned.todd@example.net');
+    expect(r.new_email).toBe('deprovisioned.todd@example.net');
     const rowMove = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE people SET email = $2'));
     expect(rowMove?.[1]).toEqual(['u-1', 'deprovisioned.todd@example.net']);
     const link = mockQuery.mock.calls.find((c) => String(c[0]).includes('INSERT INTO platform_accounts'));
@@ -238,7 +238,7 @@ describe('releaseAddress: the alias delete and the wait for the address', () => 
       .mockResolvedValueOnce(read.aliasListed)
       .mockResolvedValue(read.aliasGone);
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
-    expect(r).toMatchObject({ success: true, addressFree: true });
+    expect(r).toMatchObject({ success: true, address_free: true });
     // The group is tried only after the fourth read, the first to show the rename without the alias.
     expect(gws.getUserRaw).toHaveBeenCalledTimes(4);
     expect(order(gws.createGroup)[0]).toBeGreaterThan(order(gws.getUserRaw)[3]);
@@ -251,7 +251,7 @@ describe('releaseAddress: the alias delete and the wait for the address', () => 
       .mockResolvedValue({ success: true });
     gws.getUserRaw.mockResolvedValueOnce(read.aliasListed).mockResolvedValue(read.aliasGone);
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
-    expect(r).toMatchObject({ success: true, addressFree: true });
+    expect(r).toMatchObject({ success: true, address_free: true });
     expect(gws.deleteUserAlias).toHaveBeenCalledTimes(2);
     expect(order(gws.createGroup)[0]).toBeGreaterThan(order(gws.deleteUserAlias)[1]);
   });
@@ -259,7 +259,7 @@ describe('releaseAddress: the alias delete and the wait for the address', () => 
   it('"not found" with the alias gone needs no second delete', async () => {
     gws.deleteUserAlias.mockResolvedValue({ success: false, error: 'Resource Not Found: alias' });
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
-    expect(r).toMatchObject({ success: true, addressFree: true });
+    expect(r).toMatchObject({ success: true, address_free: true });
     expect(gws.deleteUserAlias).toHaveBeenCalledTimes(1);
   });
 
@@ -267,7 +267,7 @@ describe('releaseAddress: the alias delete and the wait for the address', () => 
     gws.deleteUserAlias.mockResolvedValue({ success: false, error: 'Backend Error' });
     gws.getUserRaw.mockResolvedValueOnce(read.aliasListed).mockResolvedValue(read.aliasGone);
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
-    expect(r).toMatchObject({ success: true, addressFree: true });
+    expect(r).toMatchObject({ success: true, address_free: true });
     // Sent, refused, read (still listed), sent again, refused, read (gone).
     expect(gws.deleteUserAlias).toHaveBeenCalledTimes(2);
   });
@@ -278,15 +278,15 @@ describe('releaseAddress: the alias delete and the wait for the address', () => 
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
     expect(r.success).toBe(false);
     expect(r.error).toBe('Old address is still an alias of the renamed account (Invalid Input)');
-    expect(r.newEmail).toBe(NEW);
+    expect(r.new_email).toBe(NEW);
     expect(gws.deleteUserAlias).toHaveBeenCalledTimes(12);
     expect(gws.createGroup).not.toHaveBeenCalled();
   });
 
   it('the wait is bounded, and the result says when the address was still listed at its end', async () => {
     gws.getUserRaw.mockResolvedValue(read.aliasListed);
-    const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig, emailReleaseGroupEnabled: false }, localUser);
-    expect(r).toMatchObject({ success: true, addressFree: false, groupEmail: null });
+    const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig, email_release_group_enabled: false }, localUser);
+    expect(r).toMatchObject({ success: true, address_free: false, group_email: null });
     expect(gws.getUserRaw).toHaveBeenCalledTimes(24);
     // An accepted delete is not sent again while reads catch up.
     expect(gws.deleteUserAlias).toHaveBeenCalledTimes(1);
@@ -295,7 +295,7 @@ describe('releaseAddress: the alias delete and the wait for the address', () => 
   it('a group created on the old address shows the address was free, whatever the reads said', async () => {
     gws.getUserRaw.mockResolvedValue(read.aliasListed);
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
-    expect(r).toMatchObject({ success: true, addressFree: true, groupEmail: OLD });
+    expect(r).toMatchObject({ success: true, address_free: true, group_email: OLD });
   });
 });
 
@@ -311,14 +311,14 @@ describe('releaseAddress: the group\'s name', () => {
   it('defaults to "<name> (offboarded)" with the person\'s name', async () => {
     withName();
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
-    expect(r.groupName).toBe('Todd Example (offboarded)');
+    expect(r.group_name).toBe('Todd Example (offboarded)');
     expect(gws.createGroup).toHaveBeenCalledWith(ORG, OLD, 'Todd Example (offboarded)', expect.any(String));
   });
 
   it('uses the template\'s pattern', async () => {
     withName();
-    const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig, emailReleaseGroupName: 'Mail for {{first_name}} {{last_name}}' }, localUser);
-    expect(r.groupName).toBe('Mail for Todd Example');
+    const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig, email_release_group_name: 'Mail for {{first_name}} {{last_name}}' }, localUser);
+    expect(r.group_name).toBe('Mail for Todd Example');
   });
 });
 
@@ -327,16 +327,16 @@ describe('releaseAddress: the group\'s settings', () => {
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
     expect(settingsApi.patch).toHaveBeenCalledWith({ groupUniqueId: OLD, requestBody: QUIET });
     expect(settingsApi.get).toHaveBeenCalledWith(expect.objectContaining({ groupUniqueId: OLD }));
-    expect(r.groupSettings).toEqual(allApplied);
+    expect(r.group_settings).toEqual(allApplied);
   });
 
   it('a refused settings call does not fail the step; each setting says why', async () => {
     settingsApi.patch.mockRejectedValue({ response: { status: 403, data: { error: { message: 'Not Authorized to access this resource/api' } } } });
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
     expect(r.success).toBe(true);
-    expect(r.groupMemberAdded).toBe(true);
-    expect(r.groupSettings).toHaveLength(8);
-    for (const o of r.groupSettings!) {
+    expect(r.group_member_added).toBe(true);
+    expect(r.group_settings).toHaveLength(8);
+    for (const o of r.group_settings!) {
       expect(o.status).toBe('not_applied');
       expect(o.reason).toContain('Not Authorized to access this resource/api');
     }
@@ -346,15 +346,15 @@ describe('releaseAddress: the group\'s settings', () => {
     settingsApi.get.mockResolvedValue({ data: { ...QUIET, includeInGlobalAddressList: 'true' } });
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
     expect(r.success).toBe(true);
-    const gal = r.groupSettings!.find((o) => o.field === 'includeInGlobalAddressList');
+    const gal = r.group_settings!.find((o) => o.field === 'includeInGlobalAddressList');
     expect(gal).toMatchObject({ status: 'not_applied', reason: 'Google holds true after the change.' });
-    expect(r.groupSettings!.filter((o) => o.status === 'applied')).toHaveLength(7);
+    expect(r.group_settings!.filter((o) => o.status === 'applied')).toHaveLength(7);
   });
 
   it('settings Google accepted but that could not be read back are unconfirmed, not applied', async () => {
     settingsApi.get.mockRejectedValue({ response: { status: 400, data: { error: { message: 'Bad Request' } } } });
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
-    expect(r.groupSettings!.every((o) => o.status === 'unconfirmed')).toBe(true);
+    expect(r.group_settings!.every((o) => o.status === 'unconfirmed')).toBe(true);
   });
 
   it('a group created a moment ago that answers 404 is retried, then configured', async () => {
@@ -363,13 +363,13 @@ describe('releaseAddress: the group\'s settings', () => {
       .mockResolvedValue({ data: {} });
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
     expect(settingsApi.patch).toHaveBeenCalledTimes(2);
-    expect(r.groupSettings).toEqual(allApplied);
+    expect(r.group_settings).toEqual(allApplied);
   });
 
   it('nothing is sent to Groups Settings when the group option is off', async () => {
-    const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig, emailReleaseGroupEnabled: false }, localUser);
+    const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig, email_release_group_enabled: false }, localUser);
     expect(settingsApi.patch).not.toHaveBeenCalled();
-    expect(r.groupSettings).toBeUndefined();
+    expect(r.group_settings).toBeUndefined();
   });
 
   it('a group that could not be created gets no settings call', async () => {
@@ -413,7 +413,7 @@ describe('executeOffboarding: what the admin sees about the group\'s settings', 
     settingsApi.get.mockResolvedValue({ data: { ...QUIET, messageModerationLevel: 'MODERATE_NON_MEMBERS', spamModerationLevel: 'MODERATE' } });
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
     expect(r.success).toBe(true);
-    expect(svcClass.groupSettingsProblems(OLD, r.groupSettings)).toEqual([
+    expect(svcClass.groupSettingsProblems(OLD, r.group_settings)).toEqual([
       `The group on ${OLD} was not set to "Message moderation: No moderation". Messages may be held for a moderator; nobody moderates this group, so they would not be seen. Google: Google holds MODERATE_NON_MEMBERS after the change.`,
       `The group on ${OLD} was not set to "Spam message handling: Post suspicious messages to the group". Messages Google suspects of spam may be held for a moderator; nobody moderates this group, so they would not be seen. Google: Google holds MODERATE after the change.`,
     ]);
@@ -422,16 +422,16 @@ describe('executeOffboarding: what the admin sees about the group\'s settings', 
 
 describe('executeOffboarding: a group setting that did not apply', () => {
   const runConfig: any = {
-    userId: 'u-1',
-    userEmail: OLD,
-    driveAction: 'keep',
-    emailAction: 'keep',
-    accountAction: 'keep_active',
-    licenseAction: 'keep',
-    emailReleaseAddress: true,
-    emailReleasePrefix: 'deprovisioned',
-    emailReleaseGroupEnabled: true,
-    emailForwardAddress: 'mike@example.com',
+    person_id: 'u-1',
+    person_email: OLD,
+    drive_action: 'keep',
+    email_action: 'keep',
+    account_action: 'keep_active',
+    license_action: 'keep',
+    email_release_address: true,
+    email_release_prefix: 'deprovisioned',
+    email_release_group_enabled: true,
+    email_forward_address: 'mike@example.com',
   };
 
   it('is listed for the admin, and the run and the step still succeed', async () => {
@@ -454,7 +454,7 @@ describe('executeOffboarding: a group setting that did not apply', () => {
     expect(settled[0][1]).toBe('rec-1');
     expect(settled[0][2]).toMatchObject({ status: 'warning', errorMessage: line });
     expect(settled[0][2].details.recordId).toBeUndefined();
-    expect(settled[0][2].details.groupSettings).toEqual(expect.arrayContaining([
+    expect(settled[0][2].details.group_settings).toEqual(expect.arrayContaining([
       { field: 'whoCanJoin', value: 'INVITED_CAN_JOIN', status: 'not_applied', reason: 'Google holds ALL_IN_DOMAIN_CAN_JOIN after the change.' },
     ]));
   });
@@ -469,14 +469,14 @@ describe('executeOffboarding: a group setting that did not apply', () => {
     expect(logs.lifecycleLogService.logFailure).not.toHaveBeenCalledWith(ORG, 'offboard', 'release_address', expect.anything(), expect.anything());
     const settled = (logs.lifecycleLogService.updateLog as any).mock.calls[0];
     expect(settled[1]).toBe('rec-1');
-    expect(settled[2]).toMatchObject({ status: 'failed', details: { googleId: 'g-1', oldEmail: OLD, newEmail: NEW, renamed: true } });
+    expect(settled[2]).toMatchObject({ status: 'failed', details: { google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, renamed: true } });
   });
 
   it('a group the template asks for but an earlier finished release did not make is a "not done" line, not a failure', async () => {
     const policy = await import('../services/org-policy.service.js');
     (policy.orgPolicyService.resolveLocalUser as any).mockResolvedValue({ ...localUser, email: NEW });
-    records = [{ status: 'success', details: { googleId: 'g-1', oldEmail: OLD, newEmail: NEW, groupEmail: null } }];
-    const result = await userOffboardingService.executeOffboarding(ORG, { ...runConfig, userEmail: NEW });
+    records = [{ status: 'success', details: { google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, group_email: null } }];
+    const result = await userOffboardingService.executeOffboarding(ORG, { ...runConfig, person_email: NEW });
     expect(result.stepsCompleted).toContain('release_address');
     expect(result.success).toBe(true);
     expect(result.errors).toEqual([`${OLD} was released earlier without a group, so no group was made on it now. Create one in Google if mail to that address should still arrive.`]);
@@ -510,8 +510,8 @@ describe('releaseAddress: settings come after the member', () => {
     gws.addGroupMember.mockResolvedValue({ success: false, error: 'Invalid Input: memberKey' });
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
     expect(r.success).toBe(false);
-    expect(r.groupMemberAdded).toBe(false);
-    expect(r.groupSettings).toEqual(allApplied);
+    expect(r.group_member_added).toBe(false);
+    expect(r.group_settings).toEqual(allApplied);
     expect(r.error).toContain('mike@example.com could not be added');
   });
 
@@ -520,7 +520,7 @@ describe('releaseAddress: settings come after the member', () => {
     settingsApi.patch.mockRejectedValueOnce(notFound).mockRejectedValueOnce(notFound).mockRejectedValueOnce(notFound).mockRejectedValueOnce(notFound).mockResolvedValue({ data: {} });
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
     expect(settingsApi.patch).toHaveBeenCalledTimes(5);
-    expect(r.groupSettings).toEqual(allApplied);
+    expect(r.group_settings).toEqual(allApplied);
   });
 });
 
@@ -542,7 +542,7 @@ describe('releaseAddress: the group name keeps out characters Google refuses', (
       return { rows: [], rowCount: 1 };
     });
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
-    expect(r.groupName).toBe('Todd IT Example (offboarded)');
+    expect(r.group_name).toBe('Todd IT Example (offboarded)');
     expect(gws.createGroup).toHaveBeenCalledWith(ORG, OLD, 'Todd IT Example (offboarded)', expect.any(String));
   });
 });
@@ -551,10 +551,10 @@ describe('releaseAddress: the group name keeps out characters Google refuses', (
 // log records, never from the shape of the address (a person's own address
 // may start with the prefix).
 describe('releaseAddress: a second run decides from its own record', () => {
-  const rerun = { ...baseConfig, userEmail: NEW };
+  const rerun = { ...baseConfig, person_email: NEW };
   const renamedUser = { ...localUser, email: NEW };
   const failedAfterRename = (extra: Record<string, unknown> = {}) =>
-    ({ status: 'failed', details: { googleId: 'g-1', oldEmail: OLD, newEmail: NEW, renamed: true, ...extra } });
+    ({ status: 'failed', details: { google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, renamed: true, ...extra } });
   const nothingTouched = () => {
     expect(gws.renameUserPrimaryEmail).not.toHaveBeenCalled();
     expect(gws.deleteUserAlias).not.toHaveBeenCalled();
@@ -567,9 +567,9 @@ describe('releaseAddress: a second run decides from its own record', () => {
     gws.readGroup.mockImplementation(async (_org: string, email: string) =>
       email === 'sales@example.net' ? { exists: true, description: 'Sales enquiries' } : { exists: false });
     const r = await userOffboardingService.releaseAddress(ORG,
-      { ...baseConfig, userEmail: 'team.sales@example.net', emailReleasePrefix: 'team' },
+      { ...baseConfig, person_email: 'team.sales@example.net', email_release_prefix: 'team' },
       { ...localUser, email: 'team.sales@example.net' });
-    expect(r).toMatchObject({ success: true, renamed: true, oldEmail: 'team.sales@example.net', newEmail: 'team.team.sales@example.net', groupEmail: 'team.sales@example.net' });
+    expect(r).toMatchObject({ success: true, renamed: true, old_email: 'team.sales@example.net', new_email: 'team.team.sales@example.net', group_email: 'team.sales@example.net' });
     expect(gws.renameUserPrimaryEmail).toHaveBeenCalledWith(ORG, 'g-1', 'team.team.sales@example.net');
     for (const m of [gws.createGroup, gws.addGroupMember, gws.deleteUserAlias, gws.readGroup]) {
       expect(m.mock.calls.every((c: any[]) => c[1] !== 'sales@example.net' && c[2] !== 'sales@example.net')).toBe(true);
@@ -580,8 +580,8 @@ describe('releaseAddress: a second run decides from its own record', () => {
 
   it('the newest record is a release that stopped part way at another address: nothing is touched and the step fails', async () => {
     records = [
-      { status: 'pending', details: { googleId: 'g-1', oldEmail: 'pat@example.net', newEmail: 'deprovisioned.pat@example.net', renamed: true } },
-      { status: 'success', details: { googleId: 'g-1', oldEmail: OLD, newEmail: 'left.todd@example.net', groupEmail: OLD } },
+      { status: 'pending', details: { google_workspace_id: 'g-1', old_email: 'pat@example.net', new_email: 'deprovisioned.pat@example.net', renamed: true } },
+      { status: 'success', details: { google_workspace_id: 'g-1', old_email: OLD, new_email: 'left.todd@example.net', group_email: OLD } },
     ];
     gws.readGroup.mockResolvedValue({ exists: true, description: DESC });
     const r = await userOffboardingService.releaseAddress(ORG, rerun, renamedUser);
@@ -596,10 +596,10 @@ describe('releaseAddress: a second run decides from its own record', () => {
     for (const status of ['success', 'warning']) {
       for (const there of [{ exists: false }, { exists: true, description: 'Another team' }, { exists: true, description: DESC }]) {
         jest.clearAllMocks();
-        records = [{ status, details: { googleId: 'g-1', oldEmail: OLD, newEmail: NEW, groupEmail: OLD, groupMemberAdded: true } }];
+        records = [{ status, details: { google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, group_email: OLD, group_member_added: true } }];
         gws.readGroup.mockResolvedValue(there);
         const r = await userOffboardingService.releaseAddress(ORG, rerun, renamedUser);
-        expect(r).toMatchObject({ success: true, alreadyReleased: true, renamed: false, oldEmail: OLD, newEmail: NEW });
+        expect(r).toMatchObject({ success: true, already_released: true, renamed: false, old_email: OLD, new_email: NEW });
         nothingTouched();
         expect(gws.readGroup).not.toHaveBeenCalled();
       }
@@ -607,16 +607,16 @@ describe('releaseAddress: a second run decides from its own record', () => {
   });
 
   it('released, renamed back (a re-hire), offboarded again: released normally, with a new record', async () => {
-    records = [{ status: 'success', details: { googleId: 'g-1', oldEmail: OLD, newEmail: NEW, groupEmail: OLD, groupMemberAdded: true } }];
+    records = [{ status: 'success', details: { google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, group_email: OLD, group_member_added: true } }];
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
-    expect(r).toMatchObject({ success: true, renamed: true, oldEmail: OLD, newEmail: NEW, groupCreated: true, recordId: 'rec-1' });
+    expect(r).toMatchObject({ success: true, renamed: true, old_email: OLD, new_email: NEW, group_created: true, recordId: 'rec-1' });
     expect(gws.renameUserPrimaryEmail).toHaveBeenCalledWith(ORG, 'g-1', NEW);
     const logs = await import('../services/lifecycle-log.service.js');
     expect(logs.lifecycleLogService.createLog).toHaveBeenCalledWith(ORG, expect.objectContaining({ status: 'pending' }));
   });
 
   it('a re-hire whose old address now holds a group it did not make: renamed, the group left alone, the step fails', async () => {
-    records = [{ status: 'success', details: { googleId: 'g-1', oldEmail: OLD, newEmail: NEW, groupEmail: OLD } }];
+    records = [{ status: 'success', details: { google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, group_email: OLD } }];
     gws.createGroup.mockResolvedValue({ success: false, error: 'Entity already exists.' });
     gws.readGroup.mockResolvedValue({ exists: true, description: 'Sales enquiries' });
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
@@ -627,9 +627,9 @@ describe('releaseAddress: a second run decides from its own record', () => {
   });
 
   it('the process stopped right after the rename (only the pending record): resumes, no second rename', async () => {
-    records = [{ status: 'pending', details: { googleId: 'g-1', oldEmail: OLD, newEmail: NEW, renamed: true, phase: 'renamed' } }];
+    records = [{ status: 'pending', details: { google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, renamed: true, phase: 'renamed' } }];
     const r = await userOffboardingService.releaseAddress(ORG, rerun, renamedUser);
-    expect(r).toMatchObject({ success: true, renamed: false, oldEmail: OLD, newEmail: NEW, groupCreated: true, groupMemberAdded: true });
+    expect(r).toMatchObject({ success: true, renamed: false, old_email: OLD, new_email: NEW, group_created: true, group_member_added: true });
     expect(gws.renameUserPrimaryEmail).not.toHaveBeenCalled();
     const logs = await import('../services/lifecycle-log.service.js');
     expect(logs.lifecycleLogService.createLog).not.toHaveBeenCalled();
@@ -647,22 +647,22 @@ describe('releaseAddress: a second run decides from its own record', () => {
         return inner(text, params);
       });
       const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
-      expect(r).toMatchObject({ success: false, googleId: 'g-1', oldEmail: OLD, newEmail: NEW, renamed: true, recordId: 'rec-1', error: `write failed: ${what}` });
+      expect(r).toMatchObject({ success: false, google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, renamed: true, recordId: 'rec-1', error: `write failed: ${what}` });
       const logs = await import('../services/lifecycle-log.service.js');
       expect(logs.lifecycleLogService.createLog).toHaveBeenCalledWith(ORG, expect.objectContaining({
-        status: 'pending', details: expect.objectContaining({ googleId: 'g-1', oldEmail: OLD, newEmail: NEW }),
+        status: 'pending', details: expect.objectContaining({ google_workspace_id: 'g-1', old_email: OLD, new_email: NEW }),
       }));
     });
   }
 
   it('a finished release without a group, then a template that asks for one: no group made, the admin is told', async () => {
-    records = [{ status: 'success', details: { googleId: 'g-1', oldEmail: OLD, newEmail: NEW, groupEmail: null } }];
+    records = [{ status: 'success', details: { google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, group_email: null } }];
     const r = await userOffboardingService.releaseAddress(ORG, rerun, renamedUser);
-    expect(r).toMatchObject({ success: true, alreadyReleased: true });
+    expect(r).toMatchObject({ success: true, already_released: true });
     expect(r.note).toContain(`${OLD} was released earlier without a group, so no group was made on it now`);
     nothingTouched();
     // With the group off as well, there is nothing to say.
-    const quiet = await userOffboardingService.releaseAddress(ORG, { ...rerun, emailReleaseGroupEnabled: false }, renamedUser);
+    const quiet = await userOffboardingService.releaseAddress(ORG, { ...rerun, email_release_group_enabled: false }, renamedUser);
     expect(quiet.note).toBeUndefined();
   });
 
@@ -670,7 +670,7 @@ describe('releaseAddress: a second run decides from its own record', () => {
     records = [failedAfterRename()];
     gws.deleteUserAlias.mockResolvedValue({ success: false, error: 'Resource Not Found: alias' });
     const r = await userOffboardingService.releaseAddress(ORG, rerun, renamedUser);
-    expect(r).toMatchObject({ success: true, oldEmail: OLD, newEmail: NEW, renamed: false, groupEmail: OLD, groupCreated: true, groupMemberAdded: true, groupSettings: allApplied });
+    expect(r).toMatchObject({ success: true, old_email: OLD, new_email: NEW, renamed: false, group_email: OLD, group_created: true, group_member_added: true, group_settings: allApplied });
     expect(gws.renameUserPrimaryEmail).not.toHaveBeenCalled();
     expect(gws.createGroup).toHaveBeenCalledWith(ORG, OLD, 'todd (offboarded)', DESC);
     expect(gws.addGroupMember).toHaveBeenCalledWith(ORG, OLD, 'mike@example.com');
@@ -679,16 +679,16 @@ describe('releaseAddress: a second run decides from its own record', () => {
 
   it('takes the old address from the record even if the template\'s prefix changed since', async () => {
     records = [failedAfterRename()];
-    const r = await userOffboardingService.releaseAddress(ORG, { ...rerun, emailReleasePrefix: 'left' }, renamedUser);
-    expect(r).toMatchObject({ success: true, oldEmail: OLD, newEmail: NEW, renamed: false });
+    const r = await userOffboardingService.releaseAddress(ORG, { ...rerun, email_release_prefix: 'left' }, renamedUser);
+    expect(r).toMatchObject({ success: true, old_email: OLD, new_email: NEW, renamed: false });
     expect(gws.renameUserPrimaryEmail).not.toHaveBeenCalled();
   });
 
   it('after the member could not be added: keeps its own group, adds the member, applies the settings', async () => {
-    records = [failedAfterRename({ groupEmail: OLD, groupCreated: true, groupMemberAdded: false })];
+    records = [failedAfterRename({ group_email: OLD, group_created: true, group_member_added: false })];
     gws.readGroup.mockResolvedValue({ exists: true, description: DESC });
     const r = await userOffboardingService.releaseAddress(ORG, rerun, renamedUser);
-    expect(r).toMatchObject({ success: true, renamed: false, groupCreated: false, groupMemberAdded: true, groupSettings: allApplied });
+    expect(r).toMatchObject({ success: true, renamed: false, group_created: false, group_member_added: true, group_settings: allApplied });
     expect(gws.createGroup).not.toHaveBeenCalled();
     expect(gws.deleteUserAlias).not.toHaveBeenCalled();
     expect(gws.addGroupMember).toHaveBeenCalledTimes(1);
@@ -717,7 +717,7 @@ describe('releaseAddress: a second run decides from its own record', () => {
     gws.readGroup.mockResolvedValueOnce(null).mockResolvedValue({ exists: true, description: DESC });
     gws.createGroup.mockResolvedValue({ success: false, error: 'Entity already exists.' });
     const r = await userOffboardingService.releaseAddress(ORG, rerun, renamedUser);
-    expect(r).toMatchObject({ success: true, groupCreated: false, groupMemberAdded: true });
+    expect(r).toMatchObject({ success: true, group_created: false, group_member_added: true });
   });
 
   it('never reports success while the group is still missing', async () => {
@@ -731,7 +731,7 @@ describe('releaseAddress: a second run decides from its own record', () => {
   it('an error thrown after the rename still returns the addresses, so the log record lets a later run carry on', async () => {
     gws.addGroupMember.mockRejectedValue(new Error('socket hang up'));
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
-    expect(r).toMatchObject({ success: false, googleId: 'g-1', oldEmail: OLD, newEmail: NEW, renamed: true, error: 'socket hang up' });
+    expect(r).toMatchObject({ success: false, google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, renamed: true, error: 'socket hang up' });
   });
 });
 
@@ -741,6 +741,6 @@ describe('releaseAddress: settings read-back after a successful write', () => {
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
     expect(settingsApi.patch).toHaveBeenCalledTimes(1);
     expect(settingsApi.get).toHaveBeenCalledTimes(4);
-    expect(r.groupSettings!.every((o) => o.status === 'unconfirmed')).toBe(true);
+    expect(r.group_settings!.every((o) => o.status === 'unconfirmed')).toBe(true);
   });
 });

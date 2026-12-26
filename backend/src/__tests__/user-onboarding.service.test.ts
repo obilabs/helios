@@ -169,8 +169,8 @@ describe('UserOnboardingService', () => {
         expect(mockQuery).toHaveBeenCalledTimes(1);
         expect(templates).toHaveLength(1);
         expect(templates[0].name).toBe('Default Template');
-        expect(templates[0].isActive).toBe(true);
-        expect(templates[0].isDefault).toBe(true);
+        expect(templates[0].is_active).toBe(true);
+        expect(templates[0].is_default).toBe(true);
       });
 
       it('should filter by isActive when provided', async () => {
@@ -263,13 +263,13 @@ describe('UserOnboardingService', () => {
 
         expect(mockQuery).toHaveBeenCalledTimes(1);
         expect(template.name).toBe('New Template');
-        expect(template.organizationId).toBe(testOrgId);
+        expect(template.organization_id).toBe(testOrgId);
       });
 
       it('should create a template with custom group IDs', async () => {
         const dto: CreateOnboardingTemplateDTO = {
           name: 'Template with Groups',
-          groupIds: ['group-1', 'group-2', 'group-3'],
+          group_ids: ['group-1', 'group-2', 'group-3'],
         };
 
         const createdTemplate = {
@@ -293,8 +293,8 @@ describe('UserOnboardingService', () => {
 
         const template = await userOnboardingService.createTemplate(testOrgId, dto);
 
-        expect(template.groupIds).toHaveLength(3);
-        expect(template.groupIds).toContain('group-1');
+        expect(template.group_ids).toHaveLength(3);
+        expect(template.group_ids).toContain('group-1');
       });
     });
 
@@ -363,14 +363,14 @@ describe('UserOnboardingService', () => {
   describe('Onboarding Execution', () => {
     const validConfig: OnboardingConfig = {
       email: 'newuser@obilabs.dev',
-      firstName: 'John',
-      lastName: 'Doe',
-      personalEmail: 'john.doe@personal.com',
+      first_name: 'John',
+      last_name: 'Doe',
+      personal_email: 'john.doe@personal.com',
       job_title_name: 'Software Engineer',
-      groupIds: [],
-      sharedDriveAccess: [],
-      calendarSubscriptions: [],
-      sendWelcomeEmail: true,
+      group_ids: [],
+      shared_drive_access: [],
+      calendar_subscriptions: [],
+      send_welcome_email: true,
     };
 
     describe('validateConfig', () => {
@@ -403,7 +403,7 @@ describe('UserOnboardingService', () => {
       });
 
       it('should fail validation when firstName is missing', async () => {
-        const config = { ...validConfig, firstName: '' };
+        const config = { ...validConfig, first_name: '' };
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, config);
 
@@ -412,7 +412,7 @@ describe('UserOnboardingService', () => {
       });
 
       it('should fail validation when lastName is missing', async () => {
-        const config = { ...validConfig, lastName: '' };
+        const config = { ...validConfig, last_name: '' };
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, config);
 
@@ -528,7 +528,7 @@ describe('UserOnboardingService', () => {
         answerQueries({ google: true });
         mockUsersInsert.mockRejectedValueOnce(new Error('Domain not found.'));
 
-        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, groupIds: ['group-1'], googleLicenseSku: '1010020025' });
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, group_ids: ['group-1'], google_license_sku: '1010020025' });
 
         expect(result.success).toBe(false);
         expect(result.userId).toBeUndefined();
@@ -625,7 +625,7 @@ describe('UserOnboardingService', () => {
       it("assigns the template's Google licence to the new account", async () => {
         mockGoogleCreated();
         mockAssignGoogleLicense.mockResolvedValueOnce({ success: true, action: 'assigned' });
-        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, googleLicenseSku: '1010020025' });
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, google_license_sku: '1010020025' });
         expect(mockAssignGoogleLicense).toHaveBeenCalledWith(testOrgId, validConfig.email, '1010020025');
         expect(result.stepsCompleted).toContain('assign_google_license');
       });
@@ -633,7 +633,7 @@ describe('UserOnboardingService', () => {
       it('reports a refused licence as a failed step, naming the licence', async () => {
         mockGoogleCreated();
         mockAssignGoogleLicense.mockResolvedValueOnce({ success: false, error: 'No licences left' });
-        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, googleLicenseSku: '1010020025' });
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, google_license_sku: '1010020025' });
         expect(result.stepsFailed).toContain('assign_google_license');
         expect(result.success).toBe(false);
         expect(result.errors.some((e) => e.includes('Business Plus licence was not assigned') && e.includes('No licences left'))).toBe(true);
@@ -645,11 +645,30 @@ describe('UserOnboardingService', () => {
         mockAssignGoogleLicense
           .mockResolvedValueOnce({ success: false, error: 'User creation is not complete.' })
           .mockResolvedValueOnce({ success: true, action: 'assigned' });
-        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, googleLicenseSku: '1010020025' });
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, google_license_sku: '1010020025' });
         expect(mockAssignGoogleLicense).toHaveBeenCalledTimes(2);
         expect(result.stepsCompleted).toContain('assign_google_license');
         const logged = mockLogSuccess.mock.calls.find((c) => c[2] === 'assign_google_license');
-        expect((logged?.[3] as any)?.details?.waitedForGoogleSetupMs).toBeGreaterThanOrEqual(0);
+        expect((logged?.[3] as any)?.details?.waited_for_google_setup_ms).toBeGreaterThanOrEqual(0);
+      });
+
+      it('writes snake_case details for each step it logs', async () => {
+        mockGoogleCreated();
+        mockAssignGoogleLicense.mockResolvedValueOnce({ success: true, action: 'assigned' });
+        mockIsEmailConfigured.mockResolvedValue(true);
+        mockSendPasswordSetupEmail.mockResolvedValue(SENT);
+        await userOnboardingService.executeOnboarding(testOrgId, {
+          ...validConfig, google_license_sku: '1010020025', google_org_unit_path: '/Staff', shared_drive_access: [{ drive_id: 'sd1', drive_name: 'Team', role: 'reader' }],
+          send_welcome_email: true, personal_email: 'home@home.example',
+        });
+        const details = Object.fromEntries(mockLogSuccess.mock.calls.map((c) => [c[2], (c[3] as any).details]));
+        expect(details).toMatchObject({
+          set_org_unit: { google_org_unit_path: '/Staff', set_at_creation: true },
+          assign_google_license: { google_license_sku: '1010020025', sku_name: expect.any(String), action: 'assigned' },
+          add_to_shared_drives: { drives: ['sd1'] },
+          send_welcome_email: { to: 'home@home.example', email: 'password_setup_link', link_valid_hours: 48 },
+        });
+        expect(details.finalize).toEqual({ steps_completed: expect.any(Number), steps_failed: expect.any(Number), steps_skipped: expect.any(Number) });
       });
 
       it('marks the new account as still being set up in Google (2026-12-05)', async () => {
@@ -661,7 +680,7 @@ describe('UserOnboardingService', () => {
 
       it('does not try a licence when the Google account was not created', async () => {
         answerQueries({ google: false });
-        await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, googleLicenseSku: '1010020025' });
+        await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, google_license_sku: '1010020025' });
         expect(mockAssignGoogleLicense).not.toHaveBeenCalled();
       });
 
@@ -696,7 +715,7 @@ describe('UserOnboardingService', () => {
       it('should add user to specified groups', async () => {
         const configWithGroups: OnboardingConfig = {
           ...validConfig,
-          groupIds: ['group-1', 'group-2'],
+          group_ids: ['group-1', 'group-2'],
         };
 
         answerQueries({
@@ -717,7 +736,7 @@ describe('UserOnboardingService', () => {
 
     describe('sendWelcomeEmail', () => {
       const PERSONAL = 'john@personal.com';
-      const withWelcome: OnboardingConfig = { ...validConfig, sendWelcomeEmail: true, personalEmail: PERSONAL };
+      const withWelcome: OnboardingConfig = { ...validConfig, send_welcome_email: true, personal_email: PERSONAL };
       const welcomeLogs = () => ({
         success: mockLogSuccess.mock.calls.filter((c) => c[2] === 'send_welcome_email'),
         failure: mockLogFailure.mock.calls.filter((c) => c[2] === 'send_welcome_email'),
@@ -824,7 +843,7 @@ describe('UserOnboardingService', () => {
         answerQueries({ google: false });
         mockIsEmailConfigured.mockResolvedValue(true);
 
-        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...withWelcome, personalEmail: undefined });
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...withWelcome, personal_email: undefined });
 
         expect(mockSendPasswordSetupEmail).not.toHaveBeenCalled();
         expect(result.stepsSkipped).toContain('send_welcome_email');
@@ -837,7 +856,7 @@ describe('UserOnboardingService', () => {
         answerQueries({ google: false });
         mockIsEmailConfigured.mockResolvedValue(true);
 
-        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...withWelcome, sendWelcomeEmail: false });
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...withWelcome, send_welcome_email: false });
 
         expect(mockSendPasswordSetupEmail).not.toHaveBeenCalled();
         expect(result.welcomeEmail).toBeUndefined();
@@ -851,8 +870,8 @@ describe('UserOnboardingService', () => {
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, {
           ...withWelcome,
-          welcomeEmailSubject: 'Welcome',
-          welcomeEmailBody: 'Email: {{work_email}} Temporary Password: {{temp_password}}',
+          welcome_email_subject: 'Welcome',
+          welcome_email_body: 'Email: {{work_email}} Temporary Password: {{temp_password}}',
         });
 
         const firstPassword = String(mockStoreInitialPassword.mock.calls[0]?.[2]);
@@ -942,12 +961,12 @@ describe('UserOnboardingService', () => {
   describe('Error Handling', () => {
     const config: OnboardingConfig = {
       email: 'test@obilabs.dev',
-      firstName: 'Test',
-      lastName: 'User',
-      groupIds: [],
-      sharedDriveAccess: [],
-      calendarSubscriptions: [],
-      sendWelcomeEmail: false,
+      first_name: 'Test',
+      last_name: 'User',
+      group_ids: [],
+      shared_drive_access: [],
+      calendar_subscriptions: [],
+      send_welcome_email: false,
     };
 
     it('should handle database errors gracefully', async () => {
@@ -979,12 +998,12 @@ describe('UserOnboardingService', () => {
 
       const config: OnboardingConfig = {
         email: 'test@obilabs.dev',
-        firstName: 'Test',
-        lastName: 'User',
-        groupIds: [],
-        sharedDriveAccess: [],
-        calendarSubscriptions: [],
-        sendWelcomeEmail: false,
+        first_name: 'Test',
+        last_name: 'User',
+        group_ids: [],
+        shared_drive_access: [],
+        calendar_subscriptions: [],
+        send_welcome_email: false,
       };
 
       await userOnboardingService.executeOnboarding(testOrgId, config);
@@ -1014,12 +1033,12 @@ describe('UserOnboardingService', () => {
 
       const config: OnboardingConfig = {
         email: 'test@obilabs.dev',
-        firstName: 'Test',
-        lastName: 'User',
-        groupIds: [],
-        sharedDriveAccess: [],
-        calendarSubscriptions: [],
-        sendWelcomeEmail: false,
+        first_name: 'Test',
+        last_name: 'User',
+        group_ids: [],
+        shared_drive_access: [],
+        calendar_subscriptions: [],
+        send_welcome_email: false,
       };
 
       await userOnboardingService.executeOnboarding(testOrgId, config);

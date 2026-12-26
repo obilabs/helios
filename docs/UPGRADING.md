@@ -143,6 +143,60 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The lifecycle routes use snake_case field names**: onboarding and
+  offboarding templates, runs, scheduled actions, logs and the dashboards.
+  Permissions do not change. A request that still uses an old name is refused
+  with 400 and the new name in the message. Paths are under
+  `/api/v1/lifecycle`.
+  - **Before updating**, let scheduled onboardings and offboardings that are
+    due run, or cancel them and schedule them again on the new build. An
+    onboarding an earlier build scheduled from a template or with its own
+    settings, and an offboarding scheduled with its own `configOverrides`, fail
+    with a message that names the old field, and nothing is done for that
+    person. An offboarding scheduled with only a template runs as before.
+  - Onboarding templates that add people to shared drives: choose the shared
+    drives again and save. Until then an onboarding from that template stops
+    before its first step and says so.
+  - An offboarding policy saved under the setting `offboarding.policy` needs the
+    new names (`target_org_unit_path`, `offboarded_group_email`,
+    `auto_reply_template`, `auto_reply_subject`, `delete_after_days`,
+    `cancel_future_events`). With an old name in it, an offboarding stops before
+    its first step.
+  - The step that releases a leaver's address does not read the record an
+    earlier build wrote. Running it again for such an account fails with
+    nothing changed; finish that release in Google.
+  - `/onboarding-templates`: every field is snake_case (`google_license_sku`,
+    `google_org_unit_path`, `group_ids`, `default_job_title`,
+    `default_manager_id`, `send_welcome_email`, `is_active`, `is_default` and
+    the others). An entry of `shared_drive_access` has `drive_id` and
+    `drive_name`.
+  - `/offboarding-templates`: every field is snake_case (`drive_action`,
+    `email_action`, `account_action`, `delete_after_days` and the others).
+    `driveTransferToUserId`, `emailForwardToUserId` and
+    `calendarTransferToUserId` are now `drive_transfer_to_person_id`,
+    `email_forward_to_person_id` and `calendar_transfer_to_person_id`.
+  - `POST /onboard`: `template_id`, `first_name`, `last_name`,
+    `personal_email`, `department_id`, `scheduled_for` and `config_overrides`.
+  - `POST /offboard`: `person_id` (it was `userId`), `template_id`,
+    `scheduled_for`, `last_day` and `config_overrides`; in `config`,
+    `person_email` (it was `userEmail`) and the other settings in snake_case.
+  - A run answers `steps_completed`, `steps_failed` and `steps_skipped`; an
+    onboarding also `person_id`, `google_workspace_id` (they were `userId` and
+    `googleUserId`) and `welcome_email`.
+  - `/scheduled-actions`, `/logs` and `/actions/{id}/summary` answer snake_case
+    fields. The person is `person_id` (it was `userId`), in a log also
+    `person_email`, and in the activity feed `person_display_name`. The filters
+    are `action_type`, `person_id`, `action_id`, `from_date` and `to_date`. The
+    `details` of new log entries are snake_case; older entries keep theirs.
+  - `/dashboard`, `/dashboard/metrics` and `/dashboard/manager`: the blocks and
+    figures are snake_case (`active_onboardings`, `overdue_tasks`,
+    `pending_requests`, `team_onboardings`, `my_tasks`, `upcoming_starts` and
+    the others).
+  - Assistant (MCP) tools: the arguments of
+    `helios_list_onboarding_templates`, `helios_list_offboarding_templates`,
+    `helios_create_onboard`, `helios_create_offboard`,
+    `helios_list_scheduled_actions` and `helios_list_logs` are renamed the same
+    way. The tool names do not change.
 - **The security routes use snake_case field names**: two-factor status,
   connected apps, the app register, sign-in activity, Mail Search, external
   sharing, initial passwords and the Google sign-in settings. Permissions and
@@ -477,7 +531,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     named a table Helios does not have and always failed.
 - **The group an offboarding leaves on a released address is named by the
   template and set up as a quiet mail catcher.** The offboarding template has a
-  new field, `emailReleaseGroupName` (column `email_release_group_name`), a
+  new field, `email_release_group_name`, a
   pattern with `{{full_name}}`, `{{first_name}}` and `{{last_name}}`; empty
   means the default `{{full_name}} (offboarded)`, which replaces the old
   `Former: <name>` wording; Google's refused characters `=`, `<`, `>` are
@@ -510,7 +564,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   missing, as before). Values, permissions and behaviour do not change, except
   that a scheduled onboarding now uses the job title and the department given
   when it was scheduled (before, it always used the template's job title and
-  dropped a department sent outside `configOverrides`). The old names are
+  dropped a department sent outside `config_overrides`). The old names are
   refused with 400, not ignored. Start from an empty database: a database from
   an earlier build keeps the old column names.
   - `POST /api/v1/organization/users` and `PUT /api/v1/organization/users/{id}`:
@@ -535,14 +589,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     dashboards' onboardings). Schema: `user_requests.job_title` is now
     `user_requests.job_title_name`.
   - `POST /api/v1/lifecycle/onboard`: `jobTitle` (in the body and in
-    `configOverrides`) is now `job_title_name`. A scheduled onboarding takes it
-    as one that runs now does: `configOverrides` first, then the body, then the
+    `config_overrides`) is now `job_title_name`. A scheduled onboarding takes it
+    as one that runs now does: `config_overrides` first, then the body, then the
     template's default job title (an empty value falls back to the template).
-    A department sent in the body (`departmentId`) now reaches a scheduled
+    A department sent in the body (`department_id`) now reaches a scheduled
     onboarding too. `PUT /api/v1/lifecycle/scheduled-actions/{id}` takes
-    `job_title_name` in `configOverrides` and refuses the old job title and
-    manager names there; both routes also refuse `defaultJobTitle` in
-    `configOverrides` (it is the template's field, not an override). A scheduled onboarding stores the title as `job_title_name`;
+    `job_title_name` in `config_overrides` and refuses the old job title and
+    manager names there; both routes also refuse `default_job_title` in
+    `config_overrides` (it is the template's field, not an override). A scheduled onboarding stores the title as `job_title_name`;
     onboardings scheduled on an earlier build need to be scheduled again.
   - Bulk operations: the CSV column `jobTitle` (`title` and `job_title` were
     also read) is now `job_title_name`, in the templates too. A file with one
@@ -562,7 +616,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     own decision: the group rule field `job_title`, the automation rule fact
     `jobTitle`, the sync field-ownership key `jobTitle`, the signature value
     `{{job_title}}`, the workflow variable `{{user.jobTitle}}`, the profile
-    privacy field `job_title`, and the onboarding template's `defaultJobTitle`.
+    privacy field `job_title`, and the onboarding template's `default_job_title`.
 - **The person someone reports to is `reports_to_id` everywhere**, with
   `reports_to_name` beside it where a reply shows the name. Values, permissions
   and behaviour do not change, except that a scheduled onboarding now uses the
@@ -583,8 +637,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     onboardings). Schema: `user_requests.manager_id` is now
     `user_requests.reports_to_id`.
   - `POST /api/v1/lifecycle/onboard`: `managerId` (in the body and in
-    `configOverrides`) is now `reports_to_id`; a scheduled onboarding takes it
-    from either place, `configOverrides` first. A scheduled onboarding stores it
+    `config_overrides`) is now `reports_to_id`; a scheduled onboarding takes it
+    from either place, `config_overrides` first. A scheduled onboarding stores it
     as `reports_to_id`; onboardings scheduled on an earlier build need to be
     scheduled again. The raw offboarding settings' `managerId` (never read) is
     now `reports_to_id`.
@@ -708,8 +762,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     columns.
   - Not renamed yet (stored in saved data): the rule fact names `departmentId`,
     `locationId`, `costCenter` and `employeeType` in saved automation rules,
-    the group rule field names above, and `departmentId` in
-    `POST /api/v1/lifecycle/onboard` and scheduled onboarding settings.
+    and the group rule field names above.
 - **Counts use the shared names inside Helios; no reply, column or parameter
   changes.** The count of Google Workspace or Microsoft 365 accounts Helios has
   synced is named `platform_account_count` where it is read from the database
@@ -1403,8 +1456,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `/reject`, and `GET /actions/{id}/summary`, like every other lifecycle
   route. The logs and the summary of an action are read within the session's
   organization only.
-  - A run answers `{ "data": { "succeeded", "stepsCompleted", "stepsFailed",
-    "stepsSkipped", "errors", ... } }`: 200 (offboard) or 201 (onboard) when
+  - A run answers `{ "data": { "succeeded", "steps_completed", "steps_failed",
+    "steps_skipped", "errors", ... } }`: 200 (offboard) or 201 (onboard) when
     every step went, 207 when any did not or the run was refused before its
     first step, as before. `success` and the top-level `errors` are gone; the
     reasons are `data.errors`. A scheduled run answers the scheduled action

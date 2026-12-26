@@ -26,6 +26,9 @@ import {
   scheduledActionPath,
 } from '../config/apiPaths';
 
+import type { OffboardOrchestratorConfig } from './offboardConfig';
+import type { OffboardingTemplateFields, OnboardingTemplateFields } from './lifecycleTemplates';
+
 export type TemplateKind = 'onboarding' | 'offboarding';
 
 /** The largest page the server sends. */
@@ -35,9 +38,9 @@ const templatesPath = (kind: TemplateKind, id?: string) =>
   kind === 'onboarding' ? onboardingTemplatesPath(id) : offboardingTemplatesPath(id);
 
 /** Every template of a kind, following the cursor. */
-export function listTemplates<T = any>(kind: TemplateKind, opts: { isActive?: boolean } = {}): Promise<T[]> {
+export function listTemplates<T = any>(kind: TemplateKind, opts: { is_active?: boolean } = {}): Promise<T[]> {
   const q = new URLSearchParams({ limit: String(PAGE) });
-  if (opts.isActive !== undefined) q.set('isActive', String(opts.isActive));
+  if (opts.is_active !== undefined) q.set('is_active', String(opts.is_active));
   return apiAll<T>(`${templatesPath(kind)}?${q.toString()}`);
 }
 
@@ -46,6 +49,8 @@ export function getTemplate<T = any>(kind: TemplateKind, id: string): Promise<T>
 }
 
 /** Create (no id) or change (id) a template; answers the saved template. */
+export function saveTemplate<T = any>(kind: 'onboarding', body: Partial<OnboardingTemplateFields>, id?: string): Promise<T>;
+export function saveTemplate<T = any>(kind: 'offboarding', body: Partial<OffboardingTemplateFields>, id?: string): Promise<T>;
 export function saveTemplate<T = any>(kind: TemplateKind, body: unknown, id?: string): Promise<T> {
   return api<T>(templatesPath(kind, id), { method: id ? 'PUT' : 'POST', json: body });
 }
@@ -114,32 +119,61 @@ function query(filter: Record<string, string | number | boolean | undefined>): s
 
 export interface RunResult {
   succeeded: boolean;
-  stepsCompleted: string[];
-  stepsFailed: string[];
-  stepsSkipped: string[];
+  steps_completed: string[];
+  steps_failed: string[];
+  steps_skipped: string[];
   errors: string[];
-  userId?: string;
-  googleUserId?: string;
-  welcomeEmail?: unknown;
+  person_id?: string;
+  google_workspace_id?: string;
+  welcome_email?: unknown;
 }
 
-export function runOnboarding<T = RunResult>(body: unknown): Promise<T> {
+/** What POST /lifecycle/onboard takes. */
+export interface OnboardBody {
+  email: string;
+  first_name: string;
+  last_name: string;
+  personal_email?: string;
+  job_title_name?: string;
+  department_id?: string;
+  reports_to_id?: string;
+  template_id?: string;
+  /** These win over the template's settings. */
+  config_overrides?: Partial<Pick<OnboardingTemplateFields, 'department_id' | 'group_ids' | 'send_welcome_email'>> & {
+    job_title_name?: string;
+    reports_to_id?: string;
+  };
+  scheduled_for?: string;
+}
+
+/** What POST /lifecycle/offboard takes: a person and a template, or a whole `config` (the console). */
+export type OffboardBody =
+  | { config: OffboardOrchestratorConfig }
+  | {
+      person_id: string | null;
+      template_id: string | null;
+      scheduled_for?: string;
+      last_day?: string;
+      config_overrides?: Partial<Pick<OffboardingTemplateFields, 'notify_manager' | 'notification_message'>>;
+    };
+
+export function runOnboarding<T = RunResult>(body: OnboardBody): Promise<T> {
   return api<T>(LIFECYCLE_ONBOARD_PATH, { method: 'POST', json: body });
 }
 
-export function runOffboarding<T = RunResult>(body: unknown): Promise<T> {
+export function runOffboarding<T = RunResult>(body: OffboardBody): Promise<T> {
   return api<T>(LIFECYCLE_OFFBOARD_PATH, { method: 'POST', json: body });
 }
 
 // Scheduled actions and their logs.
 
-export function listScheduledActions<T = any>(filter: { status?: string; actionType?: string } = {}): Promise<T[]> {
+export function listScheduledActions<T = any>(filter: { status?: string; action_type?: string } = {}): Promise<T[]> {
   return apiAll<T>(`${LIFECYCLE_SCHEDULED_ACTIONS_PATH}?${query(filter)}`);
 }
 
 /** The steps logged for one action. */
 export function actionLogs<T = any>(actionId: string): Promise<T[]> {
-  return apiAll<T>(`${LIFECYCLE_LOGS_PATH}?${query({ actionId })}`);
+  return apiAll<T>(`${LIFECYCLE_LOGS_PATH}?${query({ action_id: actionId })}`);
 }
 
 export function approveScheduledAction<T = any>(id: string, notes?: string): Promise<T> {
