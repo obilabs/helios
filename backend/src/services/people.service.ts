@@ -55,7 +55,7 @@ export interface PersonProfile {
   expertise_topics?: Array<{
     id: string;
     topic: string;
-    skill_level?: string;
+    skill_level: string | null;
   }>;
   media?: {
     has_voice_intro: boolean;
@@ -82,6 +82,27 @@ export interface PersonCard {
   interest_count: number;
   expertise_count: number;
   is_new_joiner: boolean;
+}
+
+/** The card the directory lists show for one row of any of their queries. */
+function personCard(row: Record<string, any>): PersonCard {
+  return {
+    id: row.id,
+    email: row.email,
+    first_name: row.first_name,
+    last_name: row.last_name,
+    full_name: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
+    job_title_name: row.job_title_name,
+    department: row.department,
+    location: row.location,
+    photo_url: row.photo_url,
+    has_media: row.has_voice_intro || row.has_video_intro,
+    has_voice_intro: row.has_voice_intro,
+    has_video_intro: row.has_video_intro,
+    interest_count: parseInt(row.interest_count, 10),
+    expertise_count: parseInt(row.expertise_count, 10),
+    is_new_joiner: row.is_new_joiner,
+  };
 }
 
 class PeopleService {
@@ -188,23 +209,7 @@ class PeopleService {
       params.push(limit, offset);
       const result = await db.query(query, params);
 
-      const people: PersonCard[] = result.rows.map((row: any) => ({
-        id: row.id,
-        email: row.email,
-        first_name: row.first_name,
-        last_name: row.last_name,
-        full_name: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
-        job_title_name: row.job_title_name,
-        department: row.department,
-        location: row.location,
-        photo_url: row.photo_url,
-        has_media: row.has_voice_intro || row.has_video_intro,
-        has_voice_intro: row.has_voice_intro,
-        has_video_intro: row.has_video_intro,
-        interest_count: parseInt(row.interest_count, 10),
-        expertise_count: parseInt(row.expertise_count, 10),
-        is_new_joiner: row.is_new_joiner,
-      }));
+      const people: PersonCard[] = result.rows.map(personCard);
 
       return { people };
     } catch (error: any) {
@@ -432,23 +437,7 @@ class PeopleService {
         [...params, limit, offset]
       );
 
-      return result.rows.map((row: any) => ({
-        id: row.id,
-        email: row.email,
-        first_name: row.first_name,
-        last_name: row.last_name,
-        full_name: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
-        job_title_name: row.job_title_name,
-        department: row.department,
-        location: row.location,
-        photo_url: row.photo_url,
-        has_media: row.has_voice_intro || row.has_video_intro,
-        has_voice_intro: row.has_voice_intro,
-        has_video_intro: row.has_video_intro,
-        interest_count: parseInt(row.interest_count, 10),
-        expertise_count: parseInt(row.expertise_count, 10),
-        is_new_joiner: row.is_new_joiner,
-      }));
+      return result.rows.map(personCard);
     } catch (error: any) {
       logger.error('Error searching people:', error);
       throw error;
@@ -547,23 +536,7 @@ class PeopleService {
         [organizationId, `%${topic}%`, limit, offset]
       );
 
-      return result.rows.map((row: any) => ({
-        id: row.id,
-        email: row.email,
-        first_name: row.first_name,
-        last_name: row.last_name,
-        full_name: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
-        job_title_name: row.job_title_name,
-        department: row.department,
-        location: row.location,
-        photo_url: row.photo_url,
-        has_media: row.has_voice_intro || row.has_video_intro,
-        has_voice_intro: row.has_voice_intro,
-        has_video_intro: row.has_video_intro,
-        interest_count: parseInt(row.interest_count, 10),
-        expertise_count: parseInt(row.expertise_count, 10),
-        is_new_joiner: row.is_new_joiner,
-      }));
+      return result.rows.map(personCard);
     } catch (error: any) {
       logger.error('Error finding people by expertise:', error);
       throw error;

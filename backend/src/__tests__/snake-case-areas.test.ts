@@ -164,6 +164,15 @@ describe('converted route files use snake_case fields', () => {
   });
 });
 
+it("the guard on a route's target person reads a placeholder that is in the route's own path", () => {
+  // Under any other name the guard finds nobody, and the route refuses everyone.
+  const guarded = typeScriptFiles(ROUTES).flatMap((file) =>
+    [...readFileSync(join(ROUTES, file), 'utf8').matchAll(/^router\.\w+\('([^']+)'.*?guardTarget\((?:'(\w+)')?/gm)]
+      .map(([, path, param = 'userId']) => ({ route: `${file} ${path}`, found: path.split('/').includes(`:${param}`) })));
+  expect(guarded.length).toBeGreaterThan(14);
+  expect(guarded.filter((g) => !g.found)).toEqual([]);
+});
+
 describe('the check itself', () => {
   /** Runs the check on one made-up route file beside the real ones. */
   function check(route: string, service = 'export {};'): { findings: string[]; allowed: string[] } {
