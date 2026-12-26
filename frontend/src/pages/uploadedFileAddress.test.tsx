@@ -18,8 +18,8 @@ const PROFILE = '/api/v1/me/profile';
 it('My Profile saves the chosen photo\'s address', async () => {
   const api = fakeApi({
     [`GET ${PROFILE}`]: ok({
-      profile: { id: 'u1', email: 'pat@example.com', firstName: 'Pat', lastName: 'Lee', photo_url: null },
-      funFacts: [], interests: [], expertiseTopics: [], media: {}, completeness: { score: 10, suggestions: [] },
+      profile: { id: 'u1', email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', photo_url: null },
+      fun_facts: [], interests: [], expertise_topics: [], media: {}, completeness: { score: 10, suggestions: [] },
     }),
     [`PUT ${PROFILE}`]: ok({ updated: true }),
     'GET /api/v1/media-files': page([FILE]),

@@ -31,16 +31,16 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
 
   // Form state
   const [formData, setFormData] = useState({
-    firstName: '',
-    lastName: '',
+    first_name: '',
+    last_name: '',
     bio: '',
     pronouns: '',
-    professionalDesignation: '',
-    currentStatus: '',
+    professional_designation: '',
+    current_status: '',
     mobile_phone: '',
     work_phone: '',
     timezone: '',
-    preferredLanguage: '',
+    preferred_language: '',
   });
   const [hasChanges, setHasChanges] = useState(false);
   const [funFactToDelete, setFunFactToDelete] = useState<string | null>(null);
@@ -68,16 +68,16 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
     if (data) {
       setProfileData(data);
       setFormData({
-        firstName: data.profile.firstName || '',
-        lastName: data.profile.lastName || '',
+        first_name: data.profile.first_name || '',
+        last_name: data.profile.last_name || '',
         bio: data.profile.bio || '',
         pronouns: data.profile.pronouns || '',
-        professionalDesignation: data.profile.professionalDesignation || '',
-        currentStatus: data.profile.currentStatus || '',
+        professional_designation: data.profile.professional_designation || '',
+        current_status: data.profile.current_status || '',
         mobile_phone: data.profile.mobile_phone || '',
         work_phone: data.profile.work_phone || '',
         timezone: data.profile.timezone || '',
-        preferredLanguage: data.profile.preferredLanguage || '',
+        preferred_language: data.profile.preferred_language || '',
       });
       setHasChanges(false);
     }
@@ -89,7 +89,7 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
   }, [loadProfile]);
 
   // Track form changes
-  const handleInputChange = (field: string, value: string) => {
+  const handleInputChange = (field: keyof typeof formData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
     setHasChanges(true);
   };
@@ -221,7 +221,7 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
     );
   }
 
-  const { profile, funFacts, interests, expertiseTopics, media } = profileData;
+  const { profile, fun_facts: funFacts, interests, expertise_topics: expertiseTopics, media } = profileData;
 
   return (
     <div className="my-profile-page">
@@ -232,9 +232,9 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
           <div className="completeness-badge">
             <div
               className="completeness-ring"
-              style={{ '--progress': `${profile.profileCompleteness}%` } as React.CSSProperties}
+              style={{ '--progress': `${profile.profile_completeness}%` } as React.CSSProperties}
             >
-              <span>{profile.profileCompleteness}%</span>
+              <span>{profile.profile_completeness}%</span>
             </div>
             <span className="completeness-label">Complete</span>
           </div>
@@ -279,7 +279,7 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
         </div>
         <div className="profile-info">
           <h2>
-            {profile.firstName} {profile.lastName}
+            {profile.first_name} {profile.last_name}
           </h2>
           <p className="job-title">{profile.job_title_name || 'No title set'}</p>
           <p className="department">{profile.department || 'No department'}</p>
@@ -327,8 +327,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
                   <label>First Name</label>
                   <input
                     type="text"
-                    value={formData.firstName}
-                    onChange={(e) => handleInputChange('firstName', e.target.value)}
+                    value={formData.first_name}
+                    onChange={(e) => handleInputChange('first_name', e.target.value)}
                     placeholder="Enter first name"
                   />
                 </div>
@@ -336,8 +336,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
                   <label>Last Name</label>
                   <input
                     type="text"
-                    value={formData.lastName}
-                    onChange={(e) => handleInputChange('lastName', e.target.value)}
+                    value={formData.last_name}
+                    onChange={(e) => handleInputChange('last_name', e.target.value)}
                     placeholder="Enter last name"
                   />
                 </div>
@@ -363,8 +363,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
                   id="professional-designation"
                   type="text"
                   maxLength={50}
-                  value={formData.professionalDesignation}
-                  onChange={(e) => handleInputChange('professionalDesignation', e.target.value)}
+                  value={formData.professional_designation}
+                  onChange={(e) => handleInputChange('professional_designation', e.target.value)}
                   placeholder="For example PhD, CPA, P.Eng."
                 />
                 <span className="form-hint">Shown after your name in your email signature.</span>
@@ -386,8 +386,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
                 <label>Currently Working On</label>
                 <input
                   type="text"
-                  value={formData.currentStatus}
-                  onChange={(e) => handleInputChange('currentStatus', e.target.value)}
+                  value={formData.current_status}
+                  onChange={(e) => handleInputChange('current_status', e.target.value)}
                   placeholder="What project or initiative are you working on?"
                 />
               </div>
@@ -438,8 +438,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
                 <div className="form-group">
                   <label>Preferred Language</label>
                   <select
-                    value={formData.preferredLanguage}
-                    onChange={(e) => handleInputChange('preferredLanguage', e.target.value)}
+                    value={formData.preferred_language}
+                    onChange={(e) => handleInputChange('preferred_language', e.target.value)}
                   >
                     <option value="">Select language</option>
                     <option value="en">English</option>
@@ -597,8 +597,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
                 maxDuration={10}
                 onUploadSuccess={loadProfile}
                 onDelete={loadProfile}
-                existingMediaUrl={media.name_pronunciation?.presignedUrl}
-                existingDuration={media.name_pronunciation?.durationSeconds || undefined}
+                existingMediaUrl={media.name_pronunciation?.presigned_url}
+                existingDuration={media.name_pronunciation?.duration_seconds || undefined}
               />
             </div>
 
@@ -608,8 +608,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
                 maxDuration={60}
                 onUploadSuccess={loadProfile}
                 onDelete={loadProfile}
-                existingMediaUrl={media.voice_intro?.presignedUrl}
-                existingDuration={media.voice_intro?.durationSeconds || undefined}
+                existingMediaUrl={media.voice_intro?.presigned_url}
+                existingDuration={media.voice_intro?.duration_seconds || undefined}
               />
             </div>
 
@@ -621,9 +621,9 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
               <div className="media-card">
                 {media.video_intro ? (
                   <div className="media-preview">
-                    <video controls src={media.video_intro.presignedUrl} />
+                    <video controls src={media.video_intro.presigned_url} />
                     <span className="duration">
-                      {media.video_intro.durationSeconds}s
+                      {media.video_intro.duration_seconds}s
                     </span>
                     <button className="btn-text delete" onClick={() => {
                       profileService.deleteMedia('video_intro').then(() => loadProfile());

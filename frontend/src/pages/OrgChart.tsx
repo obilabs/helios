@@ -12,7 +12,7 @@ import { orgChartUserLink } from '../lib/orgChartLinks';
 import { useIsAdminView } from '../contexts/ViewContext';
 
 interface OrgNode {
-  userId: string;
+  person_id: string;
   name: string;
   email: string;
   job_title_name: string;
@@ -20,19 +20,18 @@ interface OrgNode {
   photo_url?: string;
   reports_to_id?: string | null;
   level: number;
-  directReports: OrgNode[];
-  totalReports: number;
+  direct_reports: OrgNode[];
+  total_reports: number;
 }
 
 interface OrgChartData {
   root: OrgNode | null;
   orphans: OrgNode[];
   stats: {
-    totalUsers: number;
-    maxDepth: number;
-    avgSpan: number;
+    max_depth: number;
+    avg_span: number;
   };
-  isEmpty?: boolean;
+  is_empty?: boolean;
   message?: string;
 }
 
@@ -69,8 +68,8 @@ const OrgChart: React.FC = () => {
       const nodesToExpand = new Set<string>();
       const expandLevel = (node: OrgNode, level: number) => {
         if (level < 2) {
-          nodesToExpand.add(node.userId);
-          node.directReports.forEach(child => expandLevel(child, level + 1));
+          nodesToExpand.add(node.person_id);
+          node.direct_reports.forEach(child => expandLevel(child, level + 1));
         }
       };
       if (chart.root) {
@@ -180,8 +179,8 @@ const OrgChart: React.FC = () => {
 
   // Collect all node IDs from the tree
   const collectAllNodeIds = useCallback((node: OrgNode): string[] => {
-    const ids = [node.userId];
-    node.directReports.forEach(child => {
+    const ids = [node.person_id];
+    node.direct_reports.forEach(child => {
       ids.push(...collectAllNodeIds(child));
     });
     return ids;
@@ -190,10 +189,10 @@ const OrgChart: React.FC = () => {
   // Collect nodes at a specific level
   const collectNodesAtLevel = useCallback((node: OrgNode, targetLevel: number, currentLevel: number = 0): string[] => {
     if (currentLevel === targetLevel) {
-      return [node.userId];
+      return [node.person_id];
     }
     const ids: string[] = [];
-    node.directReports.forEach(child => {
+    node.direct_reports.forEach(child => {
       ids.push(...collectNodesAtLevel(child, targetLevel, currentLevel + 1));
     });
     return ids;
@@ -204,9 +203,9 @@ const OrgChart: React.FC = () => {
     if (!data?.root) return 0;
     let maxLevel = 0;
     const checkLevel = (node: OrgNode, level: number) => {
-      if (expandedNodes.has(node.userId)) {
+      if (expandedNodes.has(node.person_id)) {
         maxLevel = Math.max(maxLevel, level);
-        node.directReports.forEach(child => checkLevel(child, level + 1));
+        node.direct_reports.forEach(child => checkLevel(child, level + 1));
       }
     };
     checkLevel(data.root, 0);
@@ -222,7 +221,7 @@ const OrgChart: React.FC = () => {
   const handleCollapseAll = () => {
     // Keep only root expanded
     if (data?.root) {
-      setExpandedNodes(new Set([data.root.userId]));
+      setExpandedNodes(new Set([data.root.person_id]));
     } else {
       setExpandedNodes(new Set());
     }
@@ -255,14 +254,14 @@ const OrgChart: React.FC = () => {
                    (node.job_title_name && node.job_title_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
                    (node.department && node.department.toLowerCase().includes(searchTerm.toLowerCase()));
 
-    const filteredChildren = node.directReports
+    const filteredChildren = node.direct_reports
       .map(child => filterNodes(child))
       .filter(child => child !== null) as OrgNode[];
 
     if (matches || filteredChildren.length > 0) {
       return {
         ...node,
-        directReports: filteredChildren
+        direct_reports: filteredChildren
       };
     }
 
@@ -291,8 +290,8 @@ const OrgChart: React.FC = () => {
     );
   }
 
-  // Handle empty state - no data or isEmpty flag
-  if (!data || data.isEmpty || !data.root) {
+  // Handle empty state - no data or the is_empty flag
+  if (!data || data.is_empty || !data.root) {
     return (
       <div className="org-chart-empty">
         <Network size={64} strokeWidth={1} />
@@ -331,8 +330,8 @@ const OrgChart: React.FC = () => {
             {/* Counted from the tree the views show, without the placeholder root,
                 so the header and the list always agree. */}
             <span>{peopleCount} {peopleCount === 1 ? 'employee' : 'employees'}</span>
-            <span>{data.stats.maxDepth} levels</span>
-            <span>{Math.round(data.stats.avgSpan)} avg. reports</span>
+            <span>{data.stats.max_depth} levels</span>
+            <span>{Math.round(data.stats.avg_span)} avg. reports</span>
           </div>
         </div>
 
@@ -468,7 +467,7 @@ const OrgChart: React.FC = () => {
             </h3>
             <div className="orphans-list">
               {data.orphans.map(orphan => (
-                <div key={orphan.userId} className="orphan-item">
+                <div key={orphan.person_id} className="orphan-item">
                   <Users size={16} />
                   <span>{orphan.name}</span>
                   <span className="orphan-email">{orphan.email}</span>

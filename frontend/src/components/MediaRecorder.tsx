@@ -225,7 +225,7 @@ export function MediaRecorderComponent({
     try {
       const result = await profileService.uploadMedia(type, audioBlob, duration);
       if (result) {
-        setAudioUrl(result.presignedUrl);
+        setAudioUrl(result.presigned_url);
         setAudioBlob(null); // Clear blob since we have server URL now
         setState('recorded');
         if (onUploadSuccess) {

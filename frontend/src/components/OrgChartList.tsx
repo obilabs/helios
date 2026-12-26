@@ -5,7 +5,7 @@ import type { ListPerson } from '../lib/orgChartList';
 import './OrgChartList.css';
 
 interface OrgNode {
-  userId: string;
+  person_id: string;
   name: string;
   email: string;
   job_title_name: string;
@@ -13,8 +13,8 @@ interface OrgNode {
   photo_url?: string;
   reports_to_id?: string | null;
   level: number;
-  directReports: OrgNode[];
-  totalReports: number;
+  direct_reports: OrgNode[];
+  total_reports: number;
 }
 
 interface OrgChartListProps {
@@ -74,15 +74,15 @@ const OrgChartList: React.FC<OrgChartListProps> = ({
   };
 
   const renderUserRow = ({ node, managerName }: ListPerson<OrgNode>) => {
-    const isSelected = selectedNode === node.userId;
+    const isSelected = selectedNode === node.person_id;
     const isMatch = !!searchTerm && matchesTerm(node, searchTerm);
-    const reportCount = node.directReports.length;
+    const reportCount = node.direct_reports.length;
 
     return (
       <div
-        key={node.userId}
+        key={node.person_id}
         className={`org-list-row ${isSelected ? 'selected' : ''} ${isMatch ? 'highlighted' : ''}`}
-        onClick={() => onNodeClick(node.userId)}
+        onClick={() => onNodeClick(node.person_id)}
       >
         <div className="row-avatar">
           {node.photo_url ? (

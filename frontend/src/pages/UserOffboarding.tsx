@@ -63,7 +63,7 @@ interface DirectReport {
 
 /** One row of GET /organization/users/{id}/direct-reports. */
 interface DirectReportRow {
-  userId: string;
+  person_id: string;
   name: string | null;
   email: string;
   job_title_name: string | null;
@@ -247,10 +247,10 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
 
     // Transform API response to match DirectReport interface
     const reports = rows.map((r) => {
-      // Backend returns userId, name, job_title_name - need to transform
+      // Backend returns person_id, name, job_title_name - need to transform
       const nameParts = (r.name || '').split(' ');
       return {
-        id: r.userId,
+        id: r.person_id,
         firstName: nameParts[0] || '',
         lastName: nameParts.slice(1).join(' ') || '',
         email: r.email,

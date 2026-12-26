@@ -128,13 +128,13 @@ run('Me, people and org chart lists (real database)', () => {
     const ids = rows.map((r) => r.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.sort()).toEqual([boss, viewer, ...twins, newcomer].sort());
-    const annIds = rows.filter((r) => r.firstName === 'Ann').map((r) => r.id);
+    const annIds = rows.filter((r) => r.first_name === 'Ann').map((r) => r.id);
     expect(annIds).toEqual([...twins].sort());
     expect(ids).not.toContain(outsider);
     // Sorted another way, still complete.
-    for (const sortBy of ['department', 'startDate']) {
+    for (const sortBy of ['department', 'start_date']) {
       for (const sortOrder of ['asc', 'desc']) {
-        const sorted = await all(`/api/v1/people?sortBy=${sortBy}&sortOrder=${sortOrder}`, 2);
+        const sorted = await all(`/api/v1/people?sort_by=${sortBy}&sort_order=${sortOrder}`, 2);
         expect(sorted.map((r) => r.id).sort()).toEqual([boss, viewer, ...twins, newcomer].sort());
       }
     }
@@ -142,8 +142,8 @@ run('Me, people and org chart lists (real database)', () => {
 
   it('directory filters and the media filter run', async () => {
     expect((await all('/api/v1/people?search=same', 1)).map((r) => r.id).sort()).toEqual([...twins].sort());
-    expect(await all('/api/v1/people?hasMedia=true', 5)).toEqual([]);
-    expect((await all('/api/v1/people?newJoinersOnly=true', 5)).map((r) => r.id)).toEqual([newcomer]);
+    expect(await all('/api/v1/people?has_media=true', 5)).toEqual([]);
+    expect((await all('/api/v1/people?new_joiners_only=true', 5)).map((r) => r.id)).toEqual([newcomer]);
   });
 
   it('search: every match once across pages; none of B', async () => {
@@ -165,15 +165,15 @@ run('Me, people and org chart lists (real database)', () => {
     const rows = await all('/api/v1/me/groups', 1);
     expect(rows.map((r) => r.name)).toEqual(['Alpha', 'Beta', 'Gamma']);
     expect(new Set(rows.map((r) => r.id)).size).toBe(3);
-    expect(rows.every((r) => r.memberCount === 1)).toBe(true);
+    expect(rows.every((r) => r.member_count === 1)).toBe(true);
     // The same session in B is in no group there.
     expect(await all('/api/v1/me/groups', 5, 'B')).toEqual([]);
   });
 
   it('direct reports: each once, by name then id, with their own counts; none of B', async () => {
     const rows = await all(`/api/v1/organization/users/${boss}/direct-reports`, 2);
-    expect(rows.map((r) => r.userId)).toEqual([...twins].sort().concat(viewer));
-    expect(rows.every((r) => r.directReportsCount === 0)).toBe(true);
+    expect(rows.map((r) => r.person_id)).toEqual([...twins].sort().concat(viewer));
+    expect(rows.every((r) => r.direct_reports_count === 0)).toBe(true);
     expect(await all(`/api/v1/organization/users/${boss}/direct-reports`, 5, 'B')).toEqual([]);
   });
 
@@ -181,7 +181,7 @@ run('Me, people and org chart lists (real database)', () => {
     const res = await get('/api/v1/organization/org-chart');
     expect(res.status).toBe(200);
     expect(JSON.stringify(res.body)).not.toContain(outsider);
-    expect(res.body.data.stats.totalUsers).toBeGreaterThanOrEqual(6);
+    expect(res.body.data.stats.person_count).toBeGreaterThanOrEqual(6);
   });
 
   it('a bad limit or cursor is 400 before the database is asked', async () => {

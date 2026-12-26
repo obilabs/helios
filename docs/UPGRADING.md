@@ -143,6 +143,47 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The people directory, My Profile, the organization chart and the signed-in
+  person's preferences use snake_case field names.** Permissions do not change.
+  A request that still uses an old name is refused with 400 and the new name in
+  the message. Paths are under `/api/v1`.
+  - `GET /people`: `sortBy`, `sortOrder`, `newJoinersOnly` and `hasMedia` are now
+    `sort_by`, `sort_order`, `new_joiners_only` and `has_media`, and the sort
+    value `startDate` is now `start_date`. A person in the lists has
+    `first_name`, `last_name`, `full_name`, `has_media`, `has_voice_intro`,
+    `has_video_intro`, `interest_count`, `expertise_count` and `is_new_joiner`.
+    `/people/{id}` also has `current_status`, `start_date`, `fun_facts`,
+    `expertise_topics` (each with `skill_level`), `profile_completeness` and,
+    under `media`, `has_name_pronunciation`.
+  - A recording (`/people/{id}/media/{type}` and `/me/media`) has `media_type`,
+    `file_name`, `duration_seconds`, `presigned_url` and `created_at`; an upload
+    answers `media_id` and `presigned_url`; `/me/media/constraints` answers
+    `max_duration_seconds`, `max_size_bytes` and `allowed_mime_types`.
+  - `/me/profile`: requests and replies have `first_name`, `last_name`,
+    `professional_designation`, `current_status` and `preferred_language`. The
+    reply also has `start_date`, `profile_completeness`, `profile_updated_at`,
+    `created_at`, `fun_facts` (each with `display_order`) and
+    `expertise_topics`. `POST /me/expertise` takes `skill_level`.
+  - `/me/team` answers `direct_reports`. `/me/groups` answers `group_type`,
+    `external_id`, `external_url`, `created_at`, `membership_source`,
+    `joined_at` and `member_count`.
+  - `/me/view-preference` takes `view_preference` and `from_view`.
+  - `GET /organization/org-chart`: a node has `person_id` (it was `userId`),
+    `direct_reports` and `total_reports`. `stats` has `person_count` (it was
+    `totalUsers`), `max_depth` and `avg_span`, and an empty chart says
+    `is_empty`. `/organization/users/{person_id}/direct-reports` answers
+    `person_id` and `direct_reports_count`.
+  - `POST /user/change-password` takes `person_id` (it was `userId`),
+    `current_password` and `new_password`, and answers `signed_out`.
+    `/user/password-status` answers `must_change_password`; `/user/me` answers
+    `first_name`, `last_name` and `created_at`.
+  - Stored preferences: the chosen view and the dashboard widgets are kept as
+    `view_preference` and `dashboard_widgets`. What an earlier build stored
+    under the old names is not read: an administrator starts in the admin view
+    until they switch again.
+  - The assistant (MCP) tools made from these routes take the same new argument
+    names, also for what was in the path (`person_id`). The tool names do not
+    change.
 - **The lifecycle routes use snake_case field names**: onboarding and
   offboarding templates, runs, scheduled actions, logs and the dashboards.
   Permissions do not change. A request that still uses an old name is refused

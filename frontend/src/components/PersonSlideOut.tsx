@@ -78,8 +78,8 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
     }
 
     const mediaData = await peopleService.getPersonMedia(personId, type);
-    if (mediaData?.presignedUrl) {
-      const audio = new Audio(mediaData.presignedUrl);
+    if (mediaData?.presigned_url) {
+      const audio = new Audio(mediaData.presigned_url);
       audio.onended = () => setPlayingAudio(null);
       audio.play();
       setAudioElement(audio);
@@ -88,7 +88,7 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
   };
 
   const initials = profile
-    ? `${profile.firstName?.[0] || ''}${profile.lastName?.[0] || ''}`.toUpperCase()
+    ? `${profile.first_name?.[0] || ''}${profile.last_name?.[0] || ''}`.toUpperCase()
     : '';
 
   const formatDate = (dateStr?: string) => {
@@ -123,7 +123,7 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                 {profile.photo_url ? (
                   <img
                     src={profile.photo_url}
-                    alt={profile.fullName}
+                    alt={profile.full_name}
                     className="profile-avatar"
                   />
                 ) : (
@@ -131,7 +131,7 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                     {initials || <User size={40} />}
                   </div>
                 )}
-                {profile.isNewJoiner && (
+                {profile.is_new_joiner && (
                   <span className="new-joiner-badge">
                     <Sparkles size={12} />
                     New
@@ -140,19 +140,19 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
               </div>
 
               <div className="profile-info">
-                <h2>{profile.fullName}</h2>
+                <h2>{profile.full_name}</h2>
                 {profile.pronouns && (
                   <span className="pronouns">({profile.pronouns})</span>
                 )}
                 {profile.job_title_name && <p className="job-title">{profile.job_title_name}</p>}
-                {profile.currentStatus && (
-                  <p className="current-status">{profile.currentStatus}</p>
+                {profile.current_status && (
+                  <p className="current-status">{profile.current_status}</p>
                 )}
               </div>
 
               {/* Media Buttons */}
               <div className="media-buttons">
-                {profile.media?.hasNamePronunciation && (
+                {profile.media?.has_name_pronunciation && (
                   <button
                     className={`media-btn ${playingAudio === 'name_pronunciation' ? 'playing' : ''}`}
                     onClick={() => handlePlayMedia('name_pronunciation')}
@@ -166,7 +166,7 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                     Name
                   </button>
                 )}
-                {profile.media?.hasVoiceIntro && (
+                {profile.media?.has_voice_intro && (
                   <button
                     className={`media-btn voice ${playingAudio === 'voice_intro' ? 'playing' : ''}`}
                     onClick={() => handlePlayMedia('voice_intro')}
@@ -180,7 +180,7 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                     Intro
                   </button>
                 )}
-                {profile.media?.hasVideoIntro && (
+                {profile.media?.has_video_intro && (
                   <button
                     className="media-btn video"
                     onClick={() => onViewProfile?.(personId)}
@@ -252,10 +252,10 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                           <span>{profile.location}</span>
                         </div>
                       )}
-                      {profile.startDate && (
+                      {profile.start_date && (
                         <div className="info-item">
                           <Calendar size={14} />
-                          <span>Joined {formatDate(profile.startDate)}</span>
+                          <span>Joined {formatDate(profile.start_date)}</span>
                         </div>
                       )}
                       {profile.timezone && (
@@ -276,12 +276,12 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                         onClick={() => onClose()}
                       >
                         <div className="manager-avatar">
-                          {profile.manager.firstName?.[0]}
-                          {profile.manager.lastName?.[0]}
+                          {profile.manager.first_name?.[0]}
+                          {profile.manager.last_name?.[0]}
                         </div>
                         <div className="manager-info">
                           <span className="manager-name">
-                            {profile.manager.firstName} {profile.manager.lastName}
+                            {profile.manager.first_name} {profile.manager.last_name}
                           </span>
                           {profile.manager.job_title_name && (
                             <span className="manager-title">{profile.manager.job_title_name}</span>
@@ -293,14 +293,14 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                   )}
 
                   {/* Expertise Topics */}
-                  {profile.expertiseTopics && profile.expertiseTopics.length > 0 && (
+                  {profile.expertise_topics && profile.expertise_topics.length > 0 && (
                     <div className="info-section">
                       <h3>
                         <Star size={14} />
                         Ask Me About
                       </h3>
                       <div className="tag-list">
-                        {profile.expertiseTopics.map((topic) => (
+                        {profile.expertise_topics.map((topic) => (
                           <span
                             key={topic.id}
                             className={`expertise-tag ${onSearchSkill ? 'clickable' : ''}`}
@@ -308,8 +308,8 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                             title={onSearchSkill ? `Find others with this skill` : undefined}
                           >
                             {topic.topic}
-                            {topic.skillLevel && (
-                              <span className="skill-level">{topic.skillLevel}</span>
+                            {topic.skill_level && (
+                              <span className="skill-level">{topic.skill_level}</span>
                             )}
                           </span>
                         ))}
@@ -352,11 +352,11 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                   ) : null}
 
                   {/* Fun Facts */}
-                  {profile.funFacts && profile.funFacts.length > 0 && (
+                  {profile.fun_facts && profile.fun_facts.length > 0 && (
                     <div className="fun-facts-section">
                       <h3>Fun Facts</h3>
                       <ul className="fun-facts-list">
-                        {profile.funFacts.map((fact) => (
+                        {profile.fun_facts.map((fact) => (
                           <li key={fact.id}>
                             {fact.emoji && <span className="fact-emoji">{fact.emoji}</span>}
                             <span>{fact.content}</span>
@@ -367,7 +367,7 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                   )}
 
                   {!profile.bio &&
-                    (!profile.funFacts || profile.funFacts.length === 0) && (
+                    (!profile.fun_facts || profile.fun_facts.length === 0) && (
                       <div className="empty-about">
                         <User size={32} />
                         <p>No additional information available</p>

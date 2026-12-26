@@ -3,7 +3,7 @@ import { User, Mail, Building, Users } from 'lucide-react';
 import './OrgChartCard.css';
 
 interface OrgNode {
-  userId: string;
+  person_id: string;
   name: string;
   email: string;
   job_title_name: string;
@@ -11,8 +11,8 @@ interface OrgNode {
   photo_url?: string;
   reports_to_id?: string | null;
   level: number;
-  directReports: OrgNode[];
-  totalReports: number;
+  direct_reports: OrgNode[];
+  total_reports: number;
 }
 
 interface OrgChartCardProps {
@@ -32,7 +32,7 @@ const OrgChartCard: React.FC<OrgChartCardProps> = ({
 
   // Flatten the tree to get all nodes
   const flattenTree = (node: OrgNode): OrgNode[] => {
-    return [node, ...node.directReports.flatMap(child => flattenTree(child))];
+    return [node, ...node.direct_reports.flatMap(child => flattenTree(child))];
   };
 
   const allNodes = flattenTree(data);
@@ -63,7 +63,7 @@ const OrgChartCard: React.FC<OrgChartCardProps> = ({
   }, {} as Record<number, OrgNode[]>);
 
   const renderCard = (node: OrgNode) => {
-    const isSelected = selectedNode === node.userId;
+    const isSelected = selectedNode === node.person_id;
     const matchesSearch = searchTerm && (
       node.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       node.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -73,9 +73,9 @@ const OrgChartCard: React.FC<OrgChartCardProps> = ({
 
     return (
       <div
-        key={node.userId}
+        key={node.person_id}
         className={`org-card ${isSelected ? 'selected' : ''} ${matchesSearch ? 'highlighted' : ''}`}
-        onClick={() => onNodeClick(node.userId)}
+        onClick={() => onNodeClick(node.person_id)}
       >
         <div className="card-header">
           <div className="card-avatar">
@@ -104,10 +104,10 @@ const OrgChartCard: React.FC<OrgChartCardProps> = ({
               <span>{node.department}</span>
             </div>
           )}
-          {node.directReports.length > 0 && (
+          {node.direct_reports.length > 0 && (
             <div className="card-detail">
               <Users size={14} />
-              <span>{node.directReports.length} direct reports</span>
+              <span>{node.direct_reports.length} direct reports</span>
             </div>
           )}
         </div>

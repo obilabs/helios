@@ -24,17 +24,23 @@ function stub(routes: Record<string, { status?: number; body: unknown } | Array<
 
 afterEach(() => vi.unstubAllGlobals());
 
-const CARD = { id: 'p1', email: 'pat@example.com', firstName: 'Pat', lastName: 'Lee', fullName: 'Pat Lee' };
+const CARD = { id: 'p1', email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', full_name: 'Pat Lee' };
 const REFUSED = { status: 500, body: { error: { code: 'internal_error', message: 'The directory could not be read.' } } };
 
 describe('peopleService', () => {
   it('lists a page with its cursor and asks for the next one by cursor', async () => {
     stub({
-      'GET /api/v1/people?limit=20&sortBy=name': { body: { data: [CARD], next_cursor: 'abc' } },
-      'GET /api/v1/people?limit=20&cursor=abc&sortBy=name': { body: { data: [], next_cursor: null } },
+      'GET /api/v1/people?limit=20&sort_by=name': { body: { data: [CARD], next_cursor: 'abc' } },
+      'GET /api/v1/people?limit=20&cursor=abc&sort_by=name': { body: { data: [], next_cursor: null } },
     });
-    expect(await peopleService.listPeople({ limit: 20, sortBy: 'name' })).toEqual({ people: [CARD], nextCursor: 'abc' });
-    expect(await peopleService.listPeople({ limit: 20, cursor: 'abc', sortBy: 'name' })).toEqual({ people: [], nextCursor: null });
+    expect(await peopleService.listPeople({ limit: 20, sort_by: 'name' })).toEqual({ people: [CARD], nextCursor: 'abc' });
+    expect(await peopleService.listPeople({ limit: 20, cursor: 'abc', sort_by: 'name' })).toEqual({ people: [], nextCursor: null });
+  });
+
+  it('asks for a sort and each filter by its API name', async () => {
+    const path = 'GET /api/v1/people?sort_by=start_date&sort_order=desc&new_joiners_only=true&has_media=true';
+    stub({ [path]: { body: { data: [], next_cursor: null } } });
+    expect(await peopleService.listPeople({ sort_by: 'start_date', sort_order: 'desc', new_joiners_only: true, has_media: true })).toEqual({ people: [], nextCursor: null });
   });
 
   it('a refusal is null or empty, never a list', async () => {
@@ -59,31 +65,31 @@ describe('peopleService', () => {
       'GET /api/v1/people/by-skill/sql%20server?limit=10': { body: { data: [CARD], next_cursor: null } },
       'GET /api/v1/people/filters': { body: { data: { departments: ['Eng'], locations: [] } } },
       'GET /api/v1/people/p1': { body: { data: CARD } },
-      'GET /api/v1/people/p1/media/voice_intro': { body: { data: { presignedUrl: 'https://files.example.com/v' } } },
+      'GET /api/v1/people/p1/media/voice_intro': { body: { data: { presigned_url: 'https://files.example.com/v' } } },
     });
     expect(await peopleService.searchPeople('pa', { limit: 5 })).toEqual([CARD]);
     expect(await peopleService.getNewJoiners(6)).toEqual([CARD]);
     expect(await peopleService.findByExpertise('sql server')).toEqual([CARD]);
     expect(await peopleService.getFilterOptions()).toEqual({ departments: ['Eng'], locations: [] });
     expect(await peopleService.getPersonProfile('p1')).toEqual(CARD);
-    expect(await peopleService.getPersonMedia('p1', 'voice_intro')).toEqual({ presignedUrl: 'https://files.example.com/v' });
+    expect(await peopleService.getPersonMedia('p1', 'voice_intro')).toEqual({ presigned_url: 'https://files.example.com/v' });
   });
 });
 
 describe('profileService', () => {
   it('reads the profile and writes from `{ data }`', async () => {
     stub({
-      'GET /api/v1/me/profile': { body: { data: { profile: { id: 'u1' }, funFacts: [] } } },
+      'GET /api/v1/me/profile': { body: { data: { profile: { id: 'u1' }, fun_facts: [] } } },
       'PUT /api/v1/me/profile': { body: { data: { updated: true } } },
-      'POST /api/v1/me/fun-facts': { status: 201, body: { data: { id: 'f1', emoji: null, content: 'Bees', displayOrder: 0 } } },
+      'POST /api/v1/me/fun-facts': { status: 201, body: { data: { id: 'f1', emoji: null, content: 'Bees', display_order: 0 } } },
       'DELETE /api/v1/me/interests/i1': { body: { data: { deleted: true, id: 'i1' } } },
-      'GET /api/v1/me/team': { body: { data: { manager: null, peers: [], directReports: [] } } },
+      'GET /api/v1/me/team': { body: { data: { manager: null, peers: [], direct_reports: [] } } },
     });
-    expect(await profileService.getProfile()).toEqual({ profile: { id: 'u1' }, funFacts: [] });
-    expect(await profileService.updateProfile({ firstName: 'U' })).toBe(true);
-    expect(await profileService.addFunFact(null, 'Bees')).toEqual({ id: 'f1', emoji: null, content: 'Bees', displayOrder: 0 });
+    expect(await profileService.getProfile()).toEqual({ profile: { id: 'u1' }, fun_facts: [] });
+    expect(await profileService.updateProfile({ first_name: 'U' })).toBe(true);
+    expect(await profileService.addFunFact(null, 'Bees')).toEqual({ id: 'f1', emoji: null, content: 'Bees', display_order: 0 });
     expect(await profileService.deleteInterest('i1')).toBe(true);
-    expect(await profileService.getTeam()).toEqual({ manager: null, peers: [], directReports: [] });
+    expect(await profileService.getTeam()).toEqual({ manager: null, peers: [], direct_reports: [] });
   });
 
   it('a refusal is false or null, not success', async () => {

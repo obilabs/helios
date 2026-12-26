@@ -89,7 +89,7 @@ describe('People Routes', () => {
 
       expect(response.body.data).toBeDefined();
       expect(response.body.data).toHaveLength(1);
-      expect(response.body.data[0].firstName).toBe('John');
+      expect(response.body.data[0].first_name).toBe('John');
       expect(response.body.next_cursor).toBeNull();
     });
 
@@ -160,11 +160,11 @@ describe('People Routes', () => {
       ['DESC', 'DESC'],
       ['asc', 'ASC'],
       ["asc; DROP TABLE people; --", 'ASC'],
-    ])('sortOrder=%s sorts %s and nothing else reaches the SQL', async (sortOrder, keyword) => {
+    ])('sort_order=%s sorts %s and nothing else reaches the SQL', async (sortOrder, keyword) => {
       mockQuery.mockResolvedValueOnce({ rows: [] });
 
       await request(app)
-        .get(`/api/people?sortBy=name&sortOrder=${encodeURIComponent(sortOrder)}`)
+        .get(`/api/people?sort_by=name&sort_order=${encodeURIComponent(sortOrder)}`)
         .expect(200);
 
       const listSql = mockQuery.mock.calls.map((c) => String(c[0])).find((sql) => sql.includes('ORDER BY'))!;
@@ -787,7 +787,7 @@ describe('Privacy Settings Interaction', () => {
         .expect(200);
 
       expect(response.body.data).toBeDefined();
-      expect(response.body.data.media.hasNamePronunciation).toBe(true);
+      expect(response.body.data.media.has_name_pronunciation).toBe(true);
     });
   });
 

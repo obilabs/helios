@@ -12,6 +12,7 @@ import { securityAudit, AuditActions } from '../services/security-audit.service.
 import { safeErrorFields } from '../lib/safe-error-fields.js';
 import { fail, notFound, ok, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 
 const router = Router();
 
@@ -33,7 +34,7 @@ const router = Router();
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: "`{ data: { user: { id, email, firstName, lastName, role, createdAt } } }`"
+ *         description: "`{ data: { user: { id, email, first_name, last_name, role, created_at } } }`"
  *       404:
  *         description: User not found (`not_found`)
  */
@@ -63,10 +64,10 @@ router.get('/me', authenticateToken, asyncHandler(async (req, res) => {
         user: {
           id: user.id,
           email: user.email,
-          firstName: user.first_name,
-          lastName: user.last_name,
+          first_name: user.first_name,
+          last_name: user.last_name,
           role: user.role,
-          createdAt: user.created_at
+          created_at: user.created_at
         }
     });
   } catch (error) {
@@ -80,6 +81,11 @@ const changePasswordLimit = perUserLimit(
   PASSWORD_CHANGE_ATTEMPTS,
   'Too many attempts to change the password. Wait 15 minutes and try again.'
 );
+
+// Before the limit: a refused name is not an attempt at the password.
+const refuseOldPasswordNames = refuseRetiredNames({
+  userId: 'person_id', currentPassword: 'current_password', newPassword: 'new_password',
+});
 
 /**
  * @openapi
@@ -97,22 +103,23 @@ const changePasswordLimit = perUserLimit(
  *           schema:
  *             type: object
  *             required:
- *               - userId
- *               - currentPassword
- *               - newPassword
+ *               - person_id
+ *               - current_password
+ *               - new_password
  *             properties:
- *               userId:
+ *               person_id:
  *                 type: string
- *               currentPassword:
+ *                 description: The signed-in person's own id
+ *               current_password:
  *                 type: string
- *               newPassword:
+ *               new_password:
  *                 type: string
  *                 minLength: 8
  *     responses:
  *       200:
- *         description: "Password changed; every session ended: `{ data: { signedOut: true, message } }`"
+ *         description: "Password changed; every session ended: `{ data: { signed_out: true, message } }`"
  *       400:
- *         description: Invalid input (`fields_required`, `password_too_short`, `same_password`)
+ *         description: Invalid input (`fields_required`, `password_too_short`, `same_password`), or an old field name (`invalid_request`)
  *       401:
  *         description: Current password incorrect (`wrong_password`)
  *       403:
@@ -124,9 +131,9 @@ const changePasswordLimit = perUserLimit(
  *       429:
  *         description: Too many refused attempts (5 per 15 minutes)
  */
-router.post('/change-password', authenticateToken, changePasswordLimit, asyncHandler(async (req, res) => {
+router.post('/change-password', authenticateToken, refuseOldPasswordNames, changePasswordLimit, asyncHandler(async (req, res) => {
   try {
-    const { userId, currentPassword, newPassword } = req.body;
+    const { person_id: userId, current_password: currentPassword, new_password: newPassword } = req.body;
 
     // Validate inputs
     if (!userId || !currentPassword || !newPassword) {
@@ -194,7 +201,7 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
     logger.info('Password changed successfully', { userId, endedSessions });
 
     return ok(res, {
-      signedOut: true,
+      signed_out: true,
       message: 'Password changed. Sign in again with the new password.',
     });
   } catch (error) {
@@ -209,7 +216,7 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
  * Allowed while a change is required, so the screen can ask for one.
  */
 router.get('/password-status', authenticateToken, asyncHandler(async (req, res) => {
-  return ok(res, { mustChangePassword: await mustChangePassword(req.user?.userId) });
+  return ok(res, { must_change_password: await mustChangePassword(req.user?.userId) });
 }));
 
 export default router;

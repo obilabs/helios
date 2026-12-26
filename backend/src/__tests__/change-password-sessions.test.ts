@@ -60,7 +60,7 @@ const change = (userId: string, currentPassword: string, newPassword = 'a-new-pa
   request(server)
     .post('/api/v1/user/change-password')
     .set('X-Test-User', userId)
-    .send({ userId, currentPassword, newPassword });
+    .send({ person_id: userId, current_password: currentPassword, new_password: newPassword });
 
 const calls = (re: RegExp) => query.mock.calls.filter((c) => re.test(String(c[0])));
 const committed = (re: RegExp) => query.mock.calls.filter((c, i) => re.test(String(c[0])) && !rolledBack.has(i));
@@ -127,7 +127,7 @@ describe('after a password change', () => {
     const res = await change('u-1', CURRENT);
 
     expect(res.status).toBe(200);
-    expect(res.body.data.signedOut).toBe(true);
+    expect(res.body.data.signed_out).toBe(true);
     expect(calls(/SELECT id FROM auth_sessions WHERE token/)).toEqual([]);
     expect(ended()).toEqual([[expect.stringContaining('core_live_session_ids($1::uuid, $2)'), ['u-1', null]]]);
     expect(calls(/DELETE FROM auth_sessions/)).toEqual([]);
@@ -174,5 +174,37 @@ describe('limit on refused attempts', () => {
     expect(res.body).toEqual({ error: { code: 'rate_limited', message: expect.any(String) } });
 
     expect((await change('u-other', CURRENT)).status).toBe(200);
+  });
+});
+
+describe('field names', () => {
+  const post = (userId: string, body: object) => request(server).post('/api/v1/user/change-password').set('X-Test-User', userId).send(body);
+  const names = { person_id: 'u-names', current_password: 'wrong-password', new_password: 'a-new-password-2' };
+
+  it.each([['userId', 'person_id'], ['currentPassword', 'current_password'], ['newPassword', 'new_password']])(
+    'the old name %s is refused, and is not counted as an attempt', async (old, name) => {
+      const { [name as keyof typeof names]: value, ...rest } = names;
+      const id = `u-names-${old}`;
+      for (let i = 0; i <= PASSWORD_CHANGE_ATTEMPTS; i++) {
+        const res = await post(id, { ...rest, [old]: value });
+        expect([res.status, res.body.error.message]).toEqual([400, `${old} is no longer accepted; use ${name}.`]);
+        expect(res.text).not.toContain(names.current_password);
+      }
+      expect(query.mock.calls).toEqual([]);
+      expect((await change(id, CURRENT)).status).toBe(200);
+    });
+
+  it('someone else\'s person_id is refused', async () => {
+    expect((await post('u-names', { ...names, person_id: 'u-3' })).body.error.code).toBe('own_password_only');
+    expect(query.mock.calls).toEqual([]);
+  });
+
+  it('the signed-in person and their password status', async () => {
+    query.mockImplementation(async () => ({
+      rows: [{ id: 'p1', email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee', role: 'user', created_at: '2026-12-01', organization_id: 'o', must_change_password: true }], rowCount: 1,
+    }));
+    const get = async (path: string) => (await request(server).get(`/api/v1/user/${path}`).set('X-Test-User', 'p1')).body.data;
+    expect(await get('me')).toEqual({ user: { id: 'p1', email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee', role: 'user', created_at: '2026-12-01' } });
+    expect(await get('password-status')).toEqual({ must_change_password: true });
   });
 });

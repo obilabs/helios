@@ -21,7 +21,7 @@ interface PeopleProps {
 }
 
 type ViewMode = 'grid' | 'list';
-type SortBy = 'name' | 'department' | 'startDate';
+type SortBy = 'name' | 'department' | 'start_date';
 
 export function People({ organizationId: _organizationId }: PeopleProps) {
   const [people, setPeople] = useState<PersonCardType[]>([]);
@@ -79,7 +79,7 @@ export function People({ organizationId: _organizationId }: PeopleProps) {
       search: searchQuery || undefined,
       department: selectedDepartment || undefined,
       location: selectedLocation || undefined,
-      sortBy,
+      sort_by: sortBy,
       limit: 20,
       cursor: reset ? undefined : nextCursor ?? undefined,
     });
@@ -247,7 +247,7 @@ export function People({ organizationId: _organizationId }: PeopleProps) {
               <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortBy)}>
                 <option value="name">Name (A-Z)</option>
                 <option value="department">Department</option>
-                <option value="startDate">Start Date</option>
+                <option value="start_date">Start Date</option>
               </select>
               <ChevronDown size={14} className="select-icon" />
             </div>
