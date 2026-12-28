@@ -19,7 +19,6 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 }));
 jest.unstable_mockModule('../services/queue.service.js', () => ({ queueService: {} }));
 jest.unstable_mockModule('../websocket/bulk-operations.gateway.js', () => ({ bulkOperationEvents: {} }));
-jest.unstable_mockModule('../services/google-workspace-batch.service.js', () => ({ googleWorkspaceBatchService: {} }));
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: { addUserToGroup, removeUserFromGroup },
 }));

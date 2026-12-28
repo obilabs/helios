@@ -88,7 +88,7 @@ export function retiredBulkHeaders(operationType: string, headers: readonly stri
   });
 }
 
-/** Old names of an item's fields (a row of `items`, `operations` or a saved template) and the name to use. */
+/** Old names of an item's fields (a row of `items` or a saved template) and the name to use. */
 export const RETIRED_ITEM_FIELDS: Readonly<Record<string, string>> = {
   firstName: 'first_name',
   lastName: 'last_name',
