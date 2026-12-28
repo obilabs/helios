@@ -61,7 +61,7 @@ const CHOSEN = { interval_seconds: 3600, auto_sync_enabled: true, deletion_defau
 const { location: _location, ...FIVE_OWNERS } = OWNERS;
 const { deletion_default: _default, ...NO_DEFAULT } = CHOSEN;
 
-const NOTHING_SHOWN = { interval_seconds: null, auto_sync_enabled: null, deletion_default: null, field_ownership: null, needs_saving: true };
+const NOTHING_SHOWN: Record<string, unknown> = { interval_seconds: null, auto_sync_enabled: null, deletion_default: null, field_ownership: null, needs_saving: true };
 
 /** Rows that cannot be read in full, and what the log names for each. */
 const UNREADABLE: Array<[string, string, object]> = [
