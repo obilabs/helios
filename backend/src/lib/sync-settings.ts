@@ -100,34 +100,109 @@ export function validateSyncSettingsPatch(input: unknown): Partial<SyncSettings>
 }
 
 /**
- * Stored values merged over the defaults. A corrupt stored value falls back to
- * defaults, and so does each setting an earlier build stored under another
- * name; the log says so, and saving the Advanced page stores it again.
+ * What a read of the settings gives. `needs_saving` true means a row is stored but
+ * cannot be read in full: every setting is null then, because none of them can be
+ * presented as this organization's choice. Each reader has to decide what it does
+ * in that state; nothing falls back to the defaults.
  */
-export async function loadSyncSettings(organizationId: string): Promise<SyncSettings> {
+export type SyncSettingsReply =
+  | (SyncSettings & { needs_saving: false })
+  | ({ [K in keyof SyncSettings]: null } & { needs_saving: true });
+
+/** What a refused sync answers while the stored settings need saving again. */
+export const SYNC_SETTINGS_NEED_SAVING =
+  'The sync settings have to be saved again before a sync can run. Open Settings > Advanced, set every sync setting and save.';
+
+/** The error code that goes with it. */
+export const SYNC_SETTINGS_NEED_SAVING_CODE = 'sync_settings_need_saving';
+
+/** A sync was asked for while the stored settings need saving again. */
+export class SyncSettingsNeedSavingError extends Error {
+  constructor() {
+    super(SYNC_SETTINGS_NEED_SAVING);
+  }
+}
+
+const isDocument = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Every setting a document gives, a field owner as `field_ownership.<field>`. */
+function settingNames(document: Record<string, unknown>): string[] {
+  return Object.entries(document)
+    .filter(([, value]) => value !== undefined && value !== null)
+    .flatMap(([name, value]) => (name !== 'field_ownership' ? [name] : isDocument(value) ? settingNames(value).map((field) => `${name}.${field}`) : []));
+}
+
+const ALL_SETTINGS = settingNames({ ...DEFAULT_SYNC_SETTINGS });
+
+/** The settings a document leaves out. */
+function missingSettings(document: unknown): string[] {
+  const given = isDocument(document) ? settingNames(document) : [];
+  return ALL_SETTINGS.filter((name) => !given.includes(name));
+}
+
+/** A stored value as settings, or why it cannot be read in full. */
+function readStored(value: unknown): { settings: SyncSettings } | { missing: string[]; unknown: string[]; reason: string } {
+  let document: unknown;
+  try {
+    document = JSON.parse(String(value));
+  } catch {
+    return { missing: ALL_SETTINGS, unknown: [], reason: 'not a JSON document' };
+  }
+  const missing = missingSettings(document);
+  const unknown = isDocument(document) ? settingNames(document).filter((name) => !ALL_SETTINGS.includes(name)) : [];
+  if (missing.length > 0 || unknown.length > 0) return { missing, unknown, reason: 'not the known set of settings' };
+  try {
+    return { settings: validateSyncSettingsPatch(document) as SyncSettings };
+  } catch (e) {
+    return { missing, unknown, reason: e instanceof Error ? e.message : 'a value is not valid' };
+  }
+}
+
+/**
+ * The organization's sync settings: the defaults when nothing was ever stored, the
+ * stored ones when the row holds exactly the known settings with valid values, and
+ * the `needs_saving` state for any other row. The log names what could not be read.
+ */
+export async function loadSyncSettings(organizationId: string): Promise<SyncSettingsReply> {
   const res = await db.query(
     'SELECT value FROM organization_settings WHERE organization_id = $1 AND key = $2',
     [organizationId, SYNC_SETTINGS_KEY],
   );
-  if (res.rows.length === 0 || !res.rows[0].value) return { ...DEFAULT_SYNC_SETTINGS };
-  try {
-    const document = JSON.parse(res.rows[0].value);
-    const stored = validateSyncSettingsPatch(document);
-    const unread = Object.keys(document).filter((key) => !Object.hasOwn(DEFAULT_SYNC_SETTINGS, key));
-    if (unread.length > 0) logger.warn('Stored sync settings are not read under these names; the defaults apply', { unread });
-    return { ...DEFAULT_SYNC_SETTINGS, ...stored, field_ownership: { ...DEFAULT_FIELD_OWNERSHIP, ...(stored.field_ownership ?? {}) } };
-  } catch {
-    return { ...DEFAULT_SYNC_SETTINGS };
+  if (res.rows.length === 0) {
+    return { ...DEFAULT_SYNC_SETTINGS, field_ownership: { ...DEFAULT_FIELD_OWNERSHIP }, needs_saving: false };
   }
+  const stored = readStored(res.rows[0].value);
+  if ('settings' in stored) return { ...stored.settings, needs_saving: false };
+  logger.warn('The stored sync settings cannot be read in full; no sync runs until they are saved again', { organizationId, ...stored });
+  return { interval_seconds: null, auto_sync_enabled: null, deletion_default: null, field_ownership: null, needs_saving: true };
 }
 
-export async function saveSyncSettings(organizationId: string, patch: Partial<SyncSettings>): Promise<SyncSettings> {
-  const next = { ...(await loadSyncSettings(organizationId)), ...patch };
+/** Whether a sync has to be refused because the stored settings need saving again. */
+export async function syncSettingsNeedSaving(organizationId: string): Promise<boolean> {
+  return (await loadSyncSettings(organizationId)).needs_saving;
+}
+
+/**
+ * Save the settings a request carries over the current ones. While the stored row
+ * needs saving again there is nothing to save over, so the request has to carry
+ * every setting; what it leaves out is named and nothing is stored.
+ */
+export async function saveSyncSettings(organizationId: string, input: unknown): Promise<SyncSettingsReply> {
+  const patch = validateSyncSettingsPatch(input);
+  const { needs_saving: needsSaving, ...current } = await loadSyncSettings(organizationId);
+  if (needsSaving) {
+    const missing = missingSettings(input);
+    if (missing.length > 0) {
+      throw new SyncSettingsError(`The sync settings have to be saved in full. Missing: ${missing.join(', ')}`);
+    }
+  }
+  const next = { ...current, ...patch } as SyncSettings;
   await db.query(
     `INSERT INTO organization_settings (organization_id, key, value, updated_at)
      VALUES ($1, $2, $3, NOW())
      ON CONFLICT (organization_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
     [organizationId, SYNC_SETTINGS_KEY, JSON.stringify(next)],
   );
-  return next;
+  return { ...next, needs_saving: false };
 }

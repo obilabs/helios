@@ -32,7 +32,10 @@ jest.unstable_mockModule('../services/gw-credentials.js', () => ({ decodeService
 jest.unstable_mockModule('../services/oauth-token-sync.service.js', () => ({
   OAuthTokenSyncService: class { syncAllTokens = jest.fn(); },
 }));
-jest.unstable_mockModule('../lib/sync-settings.js', () => ({ loadSyncSettings: jest.fn() }));
+jest.unstable_mockModule('../lib/sync-settings.js', () => ({
+  loadSyncSettings: jest.fn(async () => ({ needs_saving: false, field_ownership: {} })), syncSettingsNeedSaving: async () => false,
+  SyncSettingsNeedSavingError: class extends Error {}, SYNC_SETTINGS_NEED_SAVING_CODE: 'sync_settings_need_saving',
+}));
 jest.unstable_mockModule('../services/microsoft-sync.service.js', () => ({
   microsoftSyncService: { syncAll: jest.fn() },
 }));

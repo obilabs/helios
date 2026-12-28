@@ -17,12 +17,16 @@ interface SyncStatus {
   google: PlatformSync | null;
   microsoft: PlatformSync | null;
   /** The schedule as it actually runs (from the server), not as a setting claims. */
-  schedule?: { auto_sync_enabled: boolean; interval_seconds: number; scheduled: boolean; next_sync_at: string | null };
+  schedule?: { scheduled: boolean; next_sync_at: string | null } & (
+    | { needs_saving: false; auto_sync_enabled: boolean; interval_seconds: number }
+    | { needs_saving: true; auto_sync_enabled: null; interval_seconds: null }
+  );
 }
 
 /** "every 15 minutes, next in 7" / "automatic sync is off", from the real schedule. */
 function scheduleNote(schedule: SyncStatus['schedule']): string {
   if (!schedule) return '';
+  if (schedule.needs_saving) return 'Sync is paused until the sync settings are saved again in Settings > Advanced.';
   if (!schedule.auto_sync_enabled || !schedule.scheduled) return 'Automatic sync is off.';
   const every = schedule.interval_seconds >= 3600
     ? `${Math.round(schedule.interval_seconds / 3600)} hr`

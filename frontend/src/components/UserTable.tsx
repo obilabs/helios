@@ -95,7 +95,7 @@ export function UserTable({
   const [showViewModal, setShowViewModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
-  const [googleAction, setGoogleAction] = useState<GoogleDeleteAction>('delete');
+  const [googleAction, setGoogleAction] = useState<GoogleDeleteAction>('keep');
   const [bulkDeleteFailures, setBulkDeleteFailures] = useState<Array<{ email: string; error: string }> | null>(null);
   const deletionDefault = useDeletionDefault();
   const queryClient = useQueryClient();

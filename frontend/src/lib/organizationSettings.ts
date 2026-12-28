@@ -28,14 +28,25 @@ export interface SyncSettings {
   field_ownership?: Partial<FieldOwnership>;
 }
 
-export function loadSyncSettings(): Promise<SyncSettings> {
-  return api<SyncSettings>(`${ORGANIZATION_BASE}/sync-settings`);
+/**
+ * What the server answers. While `needs_saving` is true the stored settings could
+ * not be read in full: every setting is null and only a save of all of them is taken.
+ */
+export type SyncSettingsReply =
+  | (SyncSettings & { needs_saving: false })
+  | ({ [K in keyof Required<SyncSettings>]: null } & { needs_saving: true });
+
+export function loadSyncSettings(): Promise<SyncSettingsReply> {
+  return api<SyncSettingsReply>(`${ORGANIZATION_BASE}/sync-settings`);
 }
 
-/** The deletion default of saved sync settings, or 'delete' (the product default). */
-export function deletionDefaultOf(settings: Partial<SyncSettings> | null | undefined): DeletionDefault {
+/**
+ * The deletion default the server answered. When it answered none (the settings need
+ * saving again, or could not be loaded) nothing is assumed: 'keep' changes nothing in Google.
+ */
+export function deletionDefaultOf(settings: { deletion_default?: DeletionDefault | null } | null | undefined): DeletionDefault {
   const v = settings?.deletion_default;
-  return v === 'keep' || v === 'suspend' || v === 'delete' ? v : 'delete';
+  return v === 'keep' || v === 'suspend' || v === 'delete' ? v : 'keep';
 }
 
 export interface LicenseLimits {

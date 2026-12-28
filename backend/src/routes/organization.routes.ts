@@ -45,7 +45,7 @@ import {
 import { noticesFor, setNotices, type PersonNoticeCode } from '../lib/person-notices.js';
 
 import { cacheService } from '../services/cache.service.js';
-import { loadSyncSettings, saveSyncSettings, validateSyncSettingsPatch, resolveDeletionAction, SyncSettingsError } from '../lib/sync-settings.js';
+import { loadSyncSettings, saveSyncSettings, resolveDeletionAction, SyncSettingsError } from '../lib/sync-settings.js';
 import { fieldDriftService } from '../services/field-drift.service.js';
 import { ACCOUNT_PURPOSE_LABELS, isAccountPurpose } from '../lib/account-purpose.js';
 import { isEmailFormat } from '../utils/email-format.js';
@@ -729,8 +729,9 @@ router.post('/field-drift/:id/resolve', requirePermission('people:write'), async
 
 /**
  * GET /api/v1/organization/sync-settings
- * The saved directory sync settings, merged over defaults. There was no GET at all:
- * the Advanced page could only ever show its built-in defaults.
+ * The saved directory sync settings, or the defaults when none were ever saved.
+ * `needs_saving` true: a saved row cannot be read in full, so every setting is null
+ * until the settings are saved again.
  */
 router.get('/sync-settings', requirePermission('sync:read'), async (req: Request, res: Response) => {
   try {
@@ -748,20 +749,22 @@ router.get('/sync-settings', requirePermission('sync:read'), async (req: Request
  * PUT /api/v1/organization/sync-settings
  * Admin only (it was open to any signed-in user). Validates, stores under the
  * key/value table's `sync_settings` key, and reschedules immediately so the change
- * takes effect now rather than at the next server restart.
+ * takes effect now rather than at the next server restart. A body may carry some of
+ * the settings, except while `needs_saving` is true: then it has to carry them all,
+ * and 400 names what is missing.
  */
 router.put('/sync-settings', requirePermission('settings:write'), refuseOldSyncSettings, async (req: Request, res: Response) => {
   try {
     if (refusedOldOwnedField(res, req.body?.field_ownership)) return;
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Organization ID not found');
-    let patch;
+    let saved;
     try {
-      patch = validateSyncSettingsPatch(req.body);
+      saved = await saveSyncSettings(organizationId, req.body);
     } catch (e: any) {
-      return badRequest(res, e.message);
+      if (e instanceof SyncSettingsError) return badRequest(res, e.message);
+      throw e;
     }
-    const saved = await saveSyncSettings(organizationId, patch);
     await syncScheduler.scheduleFromSettings(organizationId);
     logger.info('Sync settings updated', { organizationId, ...saved });
     return ok(res, saved);
@@ -2634,7 +2637,8 @@ router.get('/sync-status', requirePermission('sync:read'), async (req: Request, 
       google: shape(google.rows[0]),
       microsoft: shape(microsoft.rows[0]),
       // The schedule as it actually runs, so the stamp can say "every 15 minutes,
-      // next in 7" truthfully, or that automatic sync is off.
+      // next in 7" truthfully, that automatic sync is off, or (`needs_saving`)
+      // that no sync runs until the settings are saved again.
       schedule: { ...(await loadSyncSettings(organizationId)), ...syncScheduler.getSchedule(organizationId) },
       server_time: new Date().toISOString(),
     });
@@ -2724,12 +2728,14 @@ router.delete('/users/:person_id', requirePermission('people:delete'), guardTarg
     const googleWorkspaceId = userInfo.rows[0]?.google_workspace_id;
 
     // What happens in Google: the admin's choice, else the organisation's default.
+    // Saved settings that cannot be read in full name no default: Google is kept as it is.
     let googleAction: 'keep' | 'suspend' | 'delete' = 'keep';
     if (googleWorkspaceId) {
       try {
+        const settings = await loadSyncSettings(organizationId);
         googleAction = resolveDeletionAction(
           req.body?.google_action,
-          (await loadSyncSettings(organizationId)).deletion_default
+          settings.needs_saving ? 'keep' : settings.deletion_default
         );
       } catch (e: any) {
         if (e instanceof SyncSettingsError) return badRequest(res, e.message);

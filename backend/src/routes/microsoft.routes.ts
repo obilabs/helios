@@ -4,6 +4,7 @@ import { Router, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth.js';
 import { microsoftGraphService } from '../services/microsoft-graph.service.js';
 import { microsoftSyncService } from '../services/microsoft-sync.service.js';
+import { syncSettingsNeedSaving, SYNC_SETTINGS_NEED_SAVING, SYNC_SETTINGS_NEED_SAVING_CODE } from '../lib/sync-settings.js';
 import { migrationPlanService } from '../services/migration/migration-plan.service.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { db } from '../database/connection.js';
@@ -286,6 +287,8 @@ router.post('/test', requirePermission('admin:full'), async (req: Request, res: 
  *     responses:
  *       200:
  *         description: "`{ data: { started: true } }`"
+ *       409:
+ *         description: "The sync settings have to be saved again first (`sync_settings_need_saving`)"
  */
 router.post('/sync', requirePermission('sync:write'), async (req: Request, res: Response): Promise<void> => {
   try {
@@ -293,6 +296,11 @@ router.post('/sync', requirePermission('sync:write'), async (req: Request, res: 
 
     if (!organizationId) {
       noOrganization(res);
+      return;
+    }
+
+    if (await syncSettingsNeedSaving(organizationId)) {
+      fail(res, 409, SYNC_SETTINGS_NEED_SAVING_CODE, SYNC_SETTINGS_NEED_SAVING);
       return;
     }
 

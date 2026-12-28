@@ -56,7 +56,7 @@ jest.unstable_mockModule('../services/user-snapshot.service.js', () => ({
   userSnapshotService: { capture: jest.fn(async () => ({ success: true, snapshot: { id: 's' } })), latest: jest.fn(async () => null), recreate: jest.fn(), list: jest.fn(async () => []) },
 }));
 
-const { resolveDeletionAction, SyncSettingsError } = await import('../lib/sync-settings.js');
+const { resolveDeletionAction, DEFAULT_SYNC_SETTINGS, SyncSettingsError } = await import('../lib/sync-settings.js');
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
 
 const PERSON = { id: 'u-1', email: 'leaver@example.com', role: 'user', status: 'active' };
@@ -68,7 +68,7 @@ function primeDb(storedDefault: 'keep' | 'suspend' | 'delete' | null): void {
     if (text.includes('SELECT google_workspace_id FROM person_directory WHERE id = $1')) return { rows: [{ google_workspace_id: 'g-1' }] };
     if (text.includes('helios_delete_person')) return { rows: [{ done: true }], rowCount: 1 };
     if (text.includes('SELECT value FROM organization_settings')) {
-      return { rows: storedDefault ? [{ value: JSON.stringify({ deletion_default: storedDefault }) }] : [] };
+      return { rows: storedDefault ? [{ value: JSON.stringify({ ...DEFAULT_SYNC_SETTINGS, deletion_default: storedDefault }) }] : [] };
     }
     return { rows: [], rowCount: 0 };
   });

@@ -352,7 +352,7 @@ export type BulkDeleteOutcome =
 
 /**
  * The organisation's deletion default (Settings > Advanced), preselected in every
- * delete dialog. Falls back to 'delete', the product default.
+ * delete dialog. 'keep' until the server has named one.
  */
 export function useDeletionDefault(): GoogleDeleteAction {
   const { data } = useQuery({
@@ -362,5 +362,5 @@ export function useDeletionDefault(): GoogleDeleteAction {
     },
     staleTime: 60_000,
   });
-  return data ?? 'delete';
+  return data ?? 'keep';
 }

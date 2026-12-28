@@ -26,10 +26,13 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
 }));
 jest.unstable_mockModule('../services/gw-credentials.js', () => ({ decodeServiceAccountKey: jest.fn() }));
 jest.unstable_mockModule('../services/oauth-token-sync.service.js', () => ({ OAuthTokenSyncService: class {} }));
-jest.unstable_mockModule('../lib/sync-settings.js', () => ({ loadSyncSettings: jest.fn(async () => ({ field_ownership: {} })) }));
+jest.unstable_mockModule('../lib/sync-settings.js', () => ({
+  loadSyncSettings: jest.fn(async () => ({ needs_saving: false, field_ownership: {} })), syncSettingsNeedSaving: async () => false,
+  SyncSettingsNeedSavingError: class extends Error {}, SYNC_SETTINGS_NEED_SAVING_CODE: 'sync_settings_need_saving',
+}));
 jest.unstable_mockModule('../services/microsoft-sync.service.js', () => ({ microsoftSyncService: {} }));
 jest.unstable_mockModule('../services/field-drift.service.js', () => ({
-  fieldDriftService: { reconcileUser: jest.fn(async () => ({ pulled: 0, drifted: 0, converged: 0 })) },
+  fieldDriftService: { reconcileUser: jest.fn(async () => ({ pulled: 0, drifted: 0, converged: 0 })), closeUnknownFields: jest.fn(async () => 0) },
 }));
 jest.unstable_mockModule('../services/login-activity-sync.service.js', () => ({ loginActivitySync: {} }));
 jest.unstable_mockModule('../services/app-access-activity-sync.service.js', () => ({ appAccessActivitySync: {} }));

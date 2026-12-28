@@ -5,6 +5,7 @@ import { sessionHolds } from '../utils/roles.js';
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { googleWorkspaceSyncService } from '../services/google-workspace-sync.service.js';
+import { syncSettingsNeedSaving, SYNC_SETTINGS_NEED_SAVING, SYNC_SETTINGS_NEED_SAVING_CODE } from '../lib/sync-settings.js';
 import { logger } from '../utils/logger.js';
 import { encodeServiceAccountKey, decodeServiceAccountKey } from '../services/gw-credentials.js';
 import { REQUIRED_SCOPES } from '../config/google-scopes.js';
@@ -555,6 +556,10 @@ router.post('/google-workspace/sync', requirePermission('sync:write'), async (re
 
     if (credResult.rows.length === 0) {
       return fail(res, 400, 'not_configured', 'Google Workspace not configured');
+    }
+
+    if (await syncSettingsNeedSaving(organizationId!)) {
+      return fail(res, 409, SYNC_SETTINGS_NEED_SAVING_CODE, SYNC_SETTINGS_NEED_SAVING);
     }
 
     const credentials = credResult.rows[0];

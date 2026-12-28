@@ -468,6 +468,22 @@ describe('Google routes: core reply shapes', () => {
     expect((await send('post', `${RL}/rules`, 'admin', { effect: 'allow', match_pattern: '*' })).body).toEqual({ data: RULE });
   });
 
+  it.each([[false, 'syncing'], [true, 'pending']])('setup and enable say whether a sync was started: sync settings need saving again = %s', async (needSaving, moduleState) => {
+    query.mockImplementation(async (sql: string) => (needSaving && /FROM organization_settings/.test(sql) ? { rows: [{ value: '{}' }] } : /FROM organization_settings/.test(sql) ? { rows: [] } : answer(sql)));
+    expect((await send('post', `${G}/setup`, 'admin', SETUP)).body.data.syncTriggered).toBe(!needSaving);
+    expect((await send('post', `${G}/enable`, 'admin', {})).body.data.syncTriggered).toBe(!needSaving);
+    expect(gws.markModuleEnabled.mock.calls.at(-1)[2]).toBe(moduleState);
+  });
+
+  it('a sync Helios refused answers 409 with its reason, one the platform refused 502', async () => {
+    sched.manualSync.mockResolvedValueOnce({ success: false, code: 'sync_settings_need_saving', message: 'Save them again' });
+    const refused = await send('post', `${G}/sync-now`, 'admin', {});
+    expect([refused.status, refused.body.error]).toEqual([409, { code: 'sync_settings_need_saving', message: 'Save them again' }]);
+    sched.manualSync.mockResolvedValueOnce({ success: false, message: 'Google said no' });
+    const failed = await send('post', `${G}/sync-now`, 'admin', {});
+    expect([failed.status, failed.body.error.code]).toEqual([502, 'sync_failed']);
+  });
+
   it('create user answers the new account, never the temporary password', async () => {
     const res = await send('post', `${G}/users`, 'admin', { email: 'Pat@example.com', firstName: 'Pat', lastName: 'Lee' });
     expect(res.body).toEqual({ data: { googleWorkspaceId: 'gu9', email: 'Pat@example.com', firstName: 'Pat', lastName: 'Lee', linkedToHeliosUser: false } });

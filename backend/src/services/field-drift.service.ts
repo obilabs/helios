@@ -110,6 +110,19 @@ class FieldDriftService {
     return true;
   }
 
+  /**
+   * Close the open differences about a field that is not an owned one: no sync
+   * compares it, so nothing else would ever close them. Kept as history.
+   */
+  async closeUnknownFields(organizationId: string): Promise<number> {
+    const closed = await db.query(
+      `UPDATE user_field_drift SET resolved_at = now(), resolution = 'converged'
+        WHERE organization_id = $1 AND resolved_at IS NULL AND NOT (field = ANY($2::text[]))`,
+      [organizationId, [...OWNED_FIELDS]],
+    );
+    return closed.rowCount ?? 0;
+  }
+
   async listOpen(organizationId: string): Promise<any[]> {
     const res = await db.query(
       `SELECT d.id, d.user_id AS person_id, u.email, u.first_name, u.last_name,
@@ -138,7 +151,7 @@ class FieldDriftService {
     ).rows[0];
     if (!d) throw new Error('No open difference with that id');
     const field = OWNED_FIELDS.find((f) => f === d.field);
-    // A difference an older build recorded under another field name: neither side can be written.
+    // A field that is not an owned one: neither side can be written. The next sync closes it.
     if (!field) throw new Error(`This difference is about an unknown field (${d.field}); nothing was changed`);
 
     if (keep === 'google') {

@@ -43,8 +43,11 @@ describe('organization and settings reads', () => {
     stub({ data: { interval_seconds: 900, auto_sync_enabled: true, deletion_default: 'suspend' } });
     const settings = await loadSyncSettings();
     expect(deletionDefaultOf(settings)).toBe('suspend');
-    expect(deletionDefaultOf(null)).toBe('delete');
-    expect(deletionDefaultOf({ deletion_default: 'archive' as never })).toBe('delete');
+    expect(deletionDefaultOf({ deletion_default: 'delete' })).toBe('delete');
+    // Nothing answered: nothing assumed.
+    expect(deletionDefaultOf({ deletion_default: null })).toBe('keep');
+    expect(deletionDefaultOf(null)).toBe('keep');
+    expect(deletionDefaultOf({ deletion_default: 'archive' as never })).toBe('keep');
   });
 
   it('reads licence limits, delegations and administrators from { data }', async () => {

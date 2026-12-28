@@ -134,10 +134,10 @@ const SETTINGS = {
 
 describe('what the screens send is read', () => {
   it('sync settings are stored and answered under the same names', async () => {
-    expect(await data('put', '/sync-settings', SETTINGS)).toEqual(SETTINGS);
+    expect(await data('put', '/sync-settings', SETTINGS)).toEqual({ ...SETTINGS, needs_saving: false });
     expect(JSON.parse(sent.find((q) => /INSERT INTO organization_settings/.test(q.sql))!.params[2])).toEqual(SETTINGS);
     answers = [[/FROM organization_settings/, [{ value: JSON.stringify(SETTINGS) }]]];
-    expect(await data('get', '/sync-settings')).toEqual(SETTINGS);
+    expect(await data('get', '/sync-settings')).toEqual({ ...SETTINGS, needs_saving: false });
   });
 
   it.each([
@@ -147,9 +147,9 @@ describe('what the screens send is read', () => {
     expect([res.status, res.body.error.message]).toEqual([400, expect.stringContaining(name)]);
   });
 
-  it('settings an older build stored are not read: the defaults apply', async () => {
+  it('settings stored under other names are not read, and no default is answered for them', async () => {
     answers = [[/FROM organization_settings/, [{ value: JSON.stringify({ intervalSeconds: 300, deletionDefault: 'keep' }) }]]];
-    expect(await data('get', '/sync-settings')).toMatchObject({ interval_seconds: 900, auto_sync_enabled: true, deletion_default: 'delete' });
+    expect(await data('get', '/sync-settings')).toEqual({ interval_seconds: null, auto_sync_enabled: null, deletion_default: null, field_ownership: null, needs_saving: true });
   });
 
   const PROFILE = {
@@ -324,7 +324,7 @@ describe('every reply has the snake_case names', () => {
     const platform: Row = { last_sync: T, platform_account_count: 4, state: 'completed', error: null };
     expect(await data('get', '/sync-status')).toEqual({
       google: platform, microsoft: platform, server_time: expect.any(String),
-      schedule: expect.objectContaining({ interval_seconds: 900, auto_sync_enabled: true, scheduled: true, next_sync_at: T }),
+      schedule: expect.objectContaining({ needs_saving: false, interval_seconds: 900, auto_sync_enabled: true, scheduled: true, next_sync_at: T }),
     });
   });
 

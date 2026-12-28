@@ -197,12 +197,35 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - `/auth/verify-setup-token` answers `first_name` and `last_name`;
     `/auth/setup-password` answers `google_password_set`. The sign-in library's
     own routes (`/api/auth/*`) do not change.
-  - Stored data: the sync settings are kept under the new names. What an
-    earlier build stored is not read: the defaults apply (sync every 15
-    minutes; a delete in Helios deletes in Google) and the log says so, until
-    Settings > Advanced is saved again. **Check that page after upgrading.** A
-    field difference an earlier build recorded under an old field name can no
-    longer be resolved and says so.
+  - `GET /stats` (and `/google-workspace/organization-stats/{organizationId}`)
+    answers the names of `GET /dashboard/stats`: `person_count` (it was
+    `totalUsers`), `suspended_count` (`suspendedUsers`, and `disabledUsers` for
+    Microsoft 365), `admin_count` (`adminUsers`), `last_synced_at` (`lastSync`)
+    and, under `helios`, `active_count` (`activeUsers`).
+  - **Save the sync settings again after upgrading** (Settings > Advanced), if
+    they were ever saved. They are stored under the new names, and a stored set
+    that does not hold exactly the known settings is not used. Until it is
+    saved again:
+    - nothing syncs. A manual sync (`/google-workspace/sync-now`,
+      `/modules/google-workspace/sync`, `/microsoft/sync`) answers 409
+      `sync_settings_need_saving`, and connecting or enabling Google Workspace
+      answers `syncTriggered: false`;
+    - deleting a person keeps their Google account, unless the request names a
+      `google_action`;
+    - `/sync-settings`, and `schedule` in `/sync-status`, answer
+      `needs_saving: true` with every setting null (it is `false` otherwise);
+    - `PUT /sync-settings` takes only a complete set, with an owner for each of
+      the six fields. A partial one is refused with 400 and what is missing.
+
+    The Advanced page says so and asks for each setting; the log names what
+    could not be read. An organization that never saved these settings keeps
+    the defaults.
+  - Field differences recorded under an old field name are closed by the next
+    Google sync.
+  - A snapshot of a Google account taken by an earlier build has its licences
+    under the old names. Restoring a person from it makes the account and its
+    group memberships again, but not the licence, and the restore notice says
+    so. Assign the licence by hand.
   - The CSV file of Add User has the columns of the bulk upload: `email`,
     `first_name`, `last_name`, `role`, `department` and `job_title_name`. A
     file with an old column name is refused with the new name.
