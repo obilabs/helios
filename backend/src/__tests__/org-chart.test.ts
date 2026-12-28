@@ -102,9 +102,9 @@ describe('Org Chart Routes', () => {
       expect(response.body.data).toBeDefined();
       expect(response.body.data.root).toBeDefined();
       expect(response.body.data.stats).toBeDefined();
-      expect(response.body.data.stats.totalUsers).toBe(3);
+      expect(response.body.data.stats.person_count).toBe(3);
       // Three people, one under the other, is three levels (the SQL counts from 0).
-      expect(response.body.data.stats.maxDepth).toBe(3);
+      expect(response.body.data.stats.max_depth).toBe(3);
       // A node names the job title job_title_name (the shared vocabulary), not title.
       expect(response.body.data.root.job_title_name).toBe('CEO');
       expect(response.body.data.root).not.toHaveProperty('title');
@@ -117,7 +117,7 @@ describe('Org Chart Routes', () => {
       });
 
       const response = await request(app).get('/api/org-chart').expect(200);
-      expect(response.body.data.stats.maxDepth).toBe(1);
+      expect(response.body.data.stats.max_depth).toBe(1);
     });
 
     it('should return orphaned users separately', async () => {
@@ -193,15 +193,15 @@ describe('Org Chart Routes', () => {
         .expect(200);
 
       const root = response.body.data.root;
-      expect(root.userId).toBe('ceo');
-      expect(root.directReports).toHaveLength(1);
-      expect(root.directReports[0].userId).toBe('cto');
-      expect(root.directReports[0].directReports).toHaveLength(1);
-      expect(root.directReports[0].directReports[0].userId).toBe('dev1');
+      expect(root.person_id).toBe('ceo');
+      expect(root.direct_reports).toHaveLength(1);
+      expect(root.direct_reports[0].person_id).toBe('cto');
+      expect(root.direct_reports[0].direct_reports).toHaveLength(1);
+      expect(root.direct_reports[0].direct_reports[0].person_id).toBe('dev1');
     });
   });
 
-  describe('PUT /api/users/:userId/manager', () => {
+  describe('PUT /api/users/:person_id/manager', () => {
     beforeEach(() => {
       mockUpdatePerson.mockReset();
     });
@@ -284,7 +284,7 @@ describe('Org Chart Routes', () => {
     });
   });
 
-  describe('GET /api/users/:userId/direct-reports', () => {
+  describe('GET /api/users/:person_id/direct-reports', () => {
     it('should return direct reports for a manager', async () => {
       mockQuery.mockResolvedValueOnce({
         rows: [
@@ -300,7 +300,7 @@ describe('Org Chart Routes', () => {
       expect(response.body.data).toBeDefined();
       expect(response.body.data).toHaveLength(2);
       expect(response.body.data[0].name).toBe('Report One');
-      expect(response.body.data[1].directReportsCount).toBe(2);
+      expect(response.body.data[1].direct_reports_count).toBe(2);
       expect(response.body.data[0].job_title_name).toBe('Developer');
       expect(response.body.data[0]).not.toHaveProperty('title');
     });

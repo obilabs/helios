@@ -104,7 +104,7 @@ run('People media: organization and visibility (real database)', () => {
     for (const type of ['voice_intro', 'video_intro', 'name_pronunciation']) {
       const res = await play(owner, owner, type);
       expect(res.status).toBe(200);
-      expect(res.body.data.presignedUrl).toBe(`https://files.example.com/media/${owner}/${type}`);
+      expect(res.body.data.presigned_url).toBe(`https://files.example.com/media/${owner}/${type}`);
     }
   });
 

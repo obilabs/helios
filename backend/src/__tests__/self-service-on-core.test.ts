@@ -165,7 +165,7 @@ const U = '/api/v1/user';
 const P = '/api/v1/user-preferences';
 const I = '/api/v1/initial-passwords';
 const LA = '/api/v1/login-activity';
-const CHANGE = { userId: 'u-member', currentPassword: CURRENT, newPassword: NEW };
+const CHANGE = { person_id: 'u-member', current_password: CURRENT, new_password: NEW };
 
 /** [verb, path, permission ('none' = any signed-in person), body] for the signed-in routes. */
 const SIGNED_IN: Array<[string, string, string, object?]> = [
@@ -222,14 +222,14 @@ const OUTCOMES: Case[] = [
   { name: 'me, no person id', status: 401, code: 'unauthorized', call: () => send('get', `${U}/me`, 'noid') },
   { name: 'me, inactive', status: 404, code: 'not_found', call: () => { query.mockResolvedValueOnce({ rows: [] }); return send('get', `${U}/me`, 'member'); } },
   { name: 'me fails', status: 500, code: 'internal_error', call: () => { query.mockRejectedValueOnce(new Error(DB_TEXT)); return send('get', `${U}/me`, 'member'); } },
-  { name: 'change password, fields missing', status: 400, code: 'fields_required', call: () => send('post', `${U}/change-password`, 'member', { userId: 'u-member', currentPassword: CURRENT }) },
-  { name: 'change password, too short', status: 400, code: 'password_too_short', call: () => send('post', `${U}/change-password`, 'member', { ...CHANGE, newPassword: 'short' }) },
-  { name: 'change password, someone else', status: 403, code: 'own_password_only', call: () => send('post', `${U}/change-password`, 'member', { ...CHANGE, userId: 'u-admin' }) },
+  { name: 'change password, fields missing', status: 400, code: 'fields_required', call: () => send('post', `${U}/change-password`, 'member', { person_id: 'u-member', current_password: CURRENT }) },
+  { name: 'change password, too short', status: 400, code: 'password_too_short', call: () => send('post', `${U}/change-password`, 'member', { ...CHANGE, new_password: 'short' }) },
+  { name: 'change password, someone else', status: 403, code: 'own_password_only', call: () => send('post', `${U}/change-password`, 'member', { ...CHANGE, person_id: 'u-admin' }) },
   { name: 'change password, no account', status: 404, code: 'not_found', call: () => { pinnedProviderKey.mockResolvedValue(null); return send('post', `${U}/change-password`, 'member', CHANGE); } },
   { name: 'change password, Google account', status: 409, code: 'google_sign_in_account', call: () => { pinnedProviderKey.mockResolvedValue('google'); return send('post', `${U}/change-password`, 'member', CHANGE); } },
-  { name: 'change password, wrong current password', status: 401, code: 'wrong_password', call: () => send('post', `${U}/change-password`, 'member', { ...CHANGE, currentPassword: 'not-it-at-all' }) },
+  { name: 'change password, wrong current password', status: 401, code: 'wrong_password', call: () => send('post', `${U}/change-password`, 'member', { ...CHANGE, current_password: 'not-it-at-all' }) },
   { name: 'change password, no stored hash', status: 401, code: 'wrong_password', call: () => { passwordHash.mockResolvedValue(null); return send('post', `${U}/change-password`, 'member', CHANGE); } },
-  { name: 'change password, same as current', status: 400, code: 'same_password', call: () => send('post', `${U}/change-password`, 'member', { ...CHANGE, newPassword: CURRENT }) },
+  { name: 'change password, same as current', status: 400, code: 'same_password', call: () => send('post', `${U}/change-password`, 'member', { ...CHANGE, new_password: CURRENT }) },
   { name: 'change password, audit row fails', status: 500, code: 'internal_error', call: () => { logRequired.mockRejectedValue(new Error(DB_TEXT)); return send('post', `${U}/change-password`, 'member', CHANGE); } },
   // Preferences
   { name: 'preferences, no person id', status: 401, code: 'unauthorized', call: () => send('get', P, 'noid') },
@@ -336,12 +336,12 @@ describe('sign-in and self-service routes: core reply shapes', () => {
 
   it('me answers the person under `user`, no organization id', async () => {
     const res = await send('get', `${U}/me`, 'member');
-    expect(res.body).toEqual({ data: { user: { id: 'u-member', email: 'member@example.com', firstName: 'Mem', lastName: 'Ber', role: 'user', createdAt: '2026-01-01T00:00:00.000Z' } } });
+    expect(res.body).toEqual({ data: { user: { id: 'u-member', email: 'member@example.com', first_name: 'Mem', last_name: 'Ber', role: 'user', created_at: '2026-01-01T00:00:00.000Z' } } });
   });
 
   it('change password: signed out, no password or hash in the reply, no cookie set', async () => {
     const res = await send('post', `${U}/change-password`, 'member', CHANGE);
-    expect(res.body).toEqual({ data: { signedOut: true, message: 'Password changed. Sign in again with the new password.' } });
+    expect(res.body).toEqual({ data: { signed_out: true, message: 'Password changed. Sign in again with the new password.' } });
     const text = JSON.stringify(res.body);
     for (const secret of [CURRENT, NEW, CURRENT_HASH]) expect(text).not.toContain(secret);
     expect(res.headers['set-cookie']).toBeUndefined();
@@ -349,7 +349,7 @@ describe('sign-in and self-service routes: core reply shapes', () => {
   });
 
   it('a refused password change sends neither password back', async () => {
-    for (const body of [{ ...CHANGE, currentPassword: 'not-it-at-all' }, { ...CHANGE, newPassword: CURRENT }, { ...CHANGE, userId: 'u-admin' }]) {
+    for (const body of [{ ...CHANGE, current_password: 'not-it-at-all' }, { ...CHANGE, new_password: CURRENT }, { ...CHANGE, person_id: 'u-admin' }]) {
       const res = await send('post', `${U}/change-password`, 'member', body);
       const text = JSON.stringify(res.body);
       expect(text).not.toContain(CURRENT);
@@ -359,13 +359,13 @@ describe('sign-in and self-service routes: core reply shapes', () => {
   });
 
   it('password status', async () => {
-    expect((await send('get', `${U}/password-status`, 'member')).body).toEqual({ data: { mustChangePassword: true } });
+    expect((await send('get', `${U}/password-status`, 'member')).body).toEqual({ data: { must_change_password: true } });
   });
 
   it('preferences answer the preferences themselves', async () => {
     expect((await send('get', P, 'member')).body).toEqual({ data: { theme: 'dark' } });
     expect((await send('put', P, 'member', { preferences: { theme: 'light' } })).body).toEqual({ data: { theme: 'light' } });
-    expect((await send('patch', `${P}/dashboard-widgets`, 'member', { widgets: ['a'] })).body).toEqual({ data: { theme: 'dark', dashboardWidgets: ['a'] } });
+    expect((await send('patch', `${P}/dashboard-widgets`, 'member', { widgets: ['a'] })).body).toEqual({ data: { theme: 'dark', dashboard_widgets: ['a'] } });
   });
 
   it('initial passwords: storing does not echo the password; the reveal does, once asked', async () => {

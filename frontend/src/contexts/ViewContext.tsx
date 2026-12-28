@@ -50,8 +50,8 @@ const ViewContext = createContext<ViewContextValue>({
  */
 async function fetchViewPreference(): Promise<ViewMode | null> {
   try {
-    const data = await api<{ viewPreference?: string }>('/api/v1/me/view-preference');
-    return data?.viewPreference ? (data.viewPreference as ViewMode) : null;
+    const data = await api<{ view_preference?: string }>('/api/v1/me/view-preference');
+    return data?.view_preference ? (data.view_preference as ViewMode) : null;
   } catch (error) {
     console.error('Failed to fetch view preference:', error);
     return null;
@@ -63,7 +63,7 @@ async function fetchViewPreference(): Promise<ViewMode | null> {
  */
 async function saveViewPreference(viewPreference: ViewMode, fromView?: ViewMode): Promise<boolean> {
   try {
-    await api('/api/v1/me/view-preference', { method: 'PUT', json: { viewPreference, fromView } });
+    await api('/api/v1/me/view-preference', { method: 'PUT', json: { view_preference: viewPreference, from_view: fromView } });
     return true;
   } catch (error) {
     console.error('Failed to save view preference:', error);

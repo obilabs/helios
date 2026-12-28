@@ -91,9 +91,9 @@ const GROUP_ROW: Record<string, any> = {
   id: 'g1', name: 'Engineering', description: null, email: 'eng@example.com', source: 'helios', group_type: 'helios', external_id: null,
   external_url: null, created_at: '2026-01-01', role: 'member', membership_source: 'assigned', joined_at: '2026-01-02', member_count: 3,
 };
-const CARD: Record<string, any> = { id: PERSON_ID, email: 'pat@example.com', firstName: 'Pat', lastName: 'Lee', fullName: 'Pat Lee', hasMedia: false, hasVoiceIntro: false, hasVideoIntro: false, interestCount: 0, expertiseCount: 0, isNewJoiner: false };
+const CARD: Record<string, any> = { id: PERSON_ID, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', full_name: 'Pat Lee', has_media: false, has_voice_intro: false, has_video_intro: false, interest_count: 0, expertise_count: 0, is_new_joiner: false };
 const REPORT_ROW: Record<string, any> = { user_id: PERSON_ID, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', job_title_name: 'Engineer', department: 'Eng', photo_data: null, direct_reports_count: '0' };
-const MEDIA: Record<string, any> = { id: 'm1', mediaType: 'voice_intro', fileName: 'v.webm', durationSeconds: 5, transcription: null, presignedUrl: 'https://files.example.com/v', createdAt: '2026-01-01' };
+const MEDIA: Record<string, any> = { id: 'm1', media_type: 'voice_intro', file_name: 'v.webm', duration_seconds: 5, transcription: null, presigned_url: 'https://files.example.com/v', created_at: '2026-01-01' };
 
 /** The default answer of each query, by SQL substring. */
 function answer(sql: string): { rows: any[]; rowCount?: number } {
@@ -105,7 +105,7 @@ function answer(sql: string): { rows: any[]; rowCount?: number } {
   if (sql.startsWith('DELETE')) return { rows: [{ id: 'x1' }], rowCount: 1 };
   if (sql.includes('FROM user_field_visibility')) return { rows: [{ field_name: 'bio', visibility: 'team' }] };
   if (sql.includes('SELECT reports_to_id FROM person_directory WHERE id = $1')) return { rows: [{ reports_to_id: MANAGER_ID }] };
-  if (sql.includes('SELECT user_preferences')) return { rows: [{ user_preferences: { viewPreference: 'user' } }] };
+  if (sql.includes('SELECT user_preferences')) return { rows: [{ user_preferences: { view_preference: 'user' } }] };
   if (sql.includes('FROM groups g')) return { rows: [GROUP_ROW] };
   if (/department, photo_url\s*\n\s*FROM person_directory/.test(sql)) {
     return { rows: [{ id: MANAGER_ID, first_name: 'Max', last_name: 'Boss', email: 'max@example.com', job_title_name: 'Lead', department: 'Eng', photo_url: null }] };
@@ -129,12 +129,12 @@ beforeEach(() => {
   media.getAllMedia.mockResolvedValue({ voice_intro: MEDIA, video_intro: null, name_pronunciation: null });
   media.uploadMedia.mockResolvedValue({ success: true, mediaId: 'm1', presignedUrl: 'https://files.example.com/v' });
   media.deleteMedia.mockResolvedValue(true);
-  media.getMediaConstraints.mockReturnValue({ voice_intro: { maxDurationSeconds: 30 } });
+  media.getMediaConstraints.mockReturnValue({ voice_intro: { max_duration_seconds: 30 } });
   people.listPeople.mockResolvedValue({ people: [CARD], total: 1 });
   people.searchPeople.mockResolvedValue([CARD]);
   people.getNewJoiners.mockResolvedValue([CARD]);
   people.getFilterOptions.mockResolvedValue({ departments: ['Eng'], locations: [] });
-  people.getPersonProfile.mockResolvedValue({ ...CARD, funFacts: [], interests: [], expertiseTopics: [] });
+  people.getPersonProfile.mockResolvedValue({ ...CARD, fun_facts: [], interests: [], expertise_topics: [] });
   people.findByExpertise.mockResolvedValue([CARD]);
   people.canViewPersonMedia.mockResolvedValue(true);
 });
@@ -156,7 +156,7 @@ const O = '/api/v1/organization';
 /** [verb, path, who may use it ('employee', 'signed-in' or a permission), body, file]. */
 const ROUTES: Array<[string, string, string, object?, boolean?]> = [
   ['get', `${M}/profile`, 'employee'],
-  ['put', `${M}/profile`, 'employee', { firstName: 'Mem' }],
+  ['put', `${M}/profile`, 'employee', { first_name: 'Mem' }],
   ['post', `${M}/fun-facts`, 'employee', { content: 'Keeps bees' }],
   ['put', `${M}/fun-facts/f1`, 'employee', { content: 'Keeps wasps' }],
   ['delete', `${M}/fun-facts/f1`, 'employee'],
@@ -173,7 +173,7 @@ const ROUTES: Array<[string, string, string, object?, boolean?]> = [
   ['post', `${M}/media/voice_intro`, 'employee', undefined, true],
   ['delete', `${M}/media/voice_intro`, 'employee'],
   ['get', `${M}/view-preference`, 'employee'],
-  ['put', `${M}/view-preference`, 'employee', { viewPreference: 'admin' }],
+  ['put', `${M}/view-preference`, 'employee', { view_preference: 'admin' }],
   ['get', `${M}/groups`, 'employee'],
   ['get', PE, 'employee'],
   ['get', `${PE}/search?q=pat`, 'employee'],
@@ -210,11 +210,11 @@ const OUTCOMES: Case[] = [
   { name: 'profile, no person id', status: 401, code: 'unauthorized', call: () => send('get', `${M}/profile`, 'noid') },
   { name: 'profile, person gone', status: 404, code: 'not_found', call: () => { query.mockResolvedValueOnce({ rows: [] }); return send('get', `${M}/profile`, 'member'); } },
   { name: 'profile fails', status: 500, code: 'internal_error', call: () => { query.mockRejectedValueOnce(new Error(DB_TEXT)); return send('get', `${M}/profile`, 'member'); } },
-  { name: 'save profile, no organization', status: 401, code: 'unauthorized', call: () => send('put', `${M}/profile`, 'noorg', { firstName: 'X' }) },
+  { name: 'save profile, no organization', status: 401, code: 'unauthorized', call: () => send('put', `${M}/profile`, 'noorg', { first_name: 'X' }) },
   { name: 'save profile, nothing to save', status: 400, code: 'no_fields', call: () => send('put', `${M}/profile`, 'member', { role: 'owner' }) },
-  { name: 'save profile, designation too long', status: 400, code: 'validation_failed', call: () => send('put', `${M}/profile`, 'member', { professionalDesignation: 'x'.repeat(51) }) },
-  { name: 'save profile, store refuses a loop', status: 400, code: 'reports_to_loop', call: () => { updatePerson.mockImplementation(loop); return send('put', `${M}/profile`, 'member', { firstName: 'X' }); } },
-  { name: 'save profile fails', status: 500, code: 'internal_error', call: () => { updatePerson.mockRejectedValue(new Error(DB_TEXT)); return send('put', `${M}/profile`, 'member', { firstName: 'X' }); } },
+  { name: 'save profile, designation too long', status: 400, code: 'validation_failed', call: () => send('put', `${M}/profile`, 'member', { professional_designation: 'x'.repeat(51) }) },
+  { name: 'save profile, store refuses a loop', status: 400, code: 'reports_to_loop', call: () => { updatePerson.mockImplementation(loop); return send('put', `${M}/profile`, 'member', { first_name: 'X' }); } },
+  { name: 'save profile fails', status: 500, code: 'internal_error', call: () => { updatePerson.mockRejectedValue(new Error(DB_TEXT)); return send('put', `${M}/profile`, 'member', { first_name: 'X' }); } },
   // Fun facts, interests, topics
   { name: 'fun fact, no content', status: 400, code: 'fields_required', call: () => send('post', `${M}/fun-facts`, 'member', { content: '  ' }) },
   { name: 'fun fact fails', status: 500, code: 'internal_error', call: () => { query.mockRejectedValueOnce(new Error(DB_TEXT)); return send('post', `${M}/fun-facts`, 'member', { content: 'x' }); } },
@@ -248,9 +248,9 @@ const OUTCOMES: Case[] = [
   { name: 'delete media fails', status: 500, code: 'internal_error', call: () => { media.deleteMedia.mockResolvedValue(false); return send('delete', `${M}/media/voice_intro`, 'member'); } },
   // View preference
   { name: 'view preference, person gone', status: 404, code: 'not_found', call: () => { query.mockResolvedValueOnce({ rows: [] }); return send('get', `${M}/view-preference`, 'member'); } },
-  { name: 'set view preference, unknown view', status: 400, code: 'invalid_view_preference', call: () => send('put', `${M}/view-preference`, 'member', { viewPreference: 'owner' }) },
-  { name: 'set view preference, no organization', status: 401, code: 'unauthorized', call: () => send('put', `${M}/view-preference`, 'noorg', { viewPreference: 'user' }) },
-  { name: 'set view preference fails', status: 500, code: 'internal_error', call: () => { updatePerson.mockRejectedValue(new Error(DB_TEXT)); return send('put', `${M}/view-preference`, 'member', { viewPreference: 'admin' }); } },
+  { name: 'set view preference, unknown view', status: 400, code: 'invalid_view_preference', call: () => send('put', `${M}/view-preference`, 'member', { view_preference: 'owner' }) },
+  { name: 'set view preference, no organization', status: 401, code: 'unauthorized', call: () => send('put', `${M}/view-preference`, 'noorg', { view_preference: 'user' }) },
+  { name: 'set view preference fails', status: 500, code: 'internal_error', call: () => { updatePerson.mockRejectedValue(new Error(DB_TEXT)); return send('put', `${M}/view-preference`, 'member', { view_preference: 'admin' }); } },
   // Groups
   { name: 'my groups, no organization', status: 401, code: 'unauthorized', call: () => send('get', `${M}/groups`, 'noorg') },
   { name: 'my groups fail', status: 500, code: 'internal_error', call: () => { query.mockRejectedValueOnce(new Error(DB_TEXT)); return send('get', `${M}/groups`, 'member'); } },
@@ -347,13 +347,13 @@ describe('me, people and org chart routes: core reply shapes', () => {
   it('profile: the person, their lists, media and visibility', async () => {
     const res = await send('get', `${M}/profile`, 'member');
     expect(Object.keys(res.body)).toEqual(['data']);
-    expect(Object.keys(res.body.data).sort()).toEqual(['expertiseTopics', 'funFacts', 'interests', 'media', 'profile', 'visibility']);
-    expect(res.body.data.profile).toMatchObject({ id: 'u-member', email: 'member@example.com', professionalDesignation: 'PhD' });
+    expect(Object.keys(res.body.data).sort()).toEqual(['expertise_topics', 'fun_facts', 'interests', 'media', 'profile', 'visibility']);
+    expect(res.body.data.profile).toMatchObject({ id: 'u-member', email: 'member@example.com', professional_designation: 'PhD' });
   });
 
   it('saving the profile writes only the profile fields of the session\'s own person', async () => {
     const res = await send('put', `${M}/profile`, 'member', {
-      firstName: 'Mem', userId: 'u-admin', id: 'u-admin', role: 'owner', status: 'suspended', isActive: false, is_active: false,
+      first_name: 'Mem', userId: 'u-admin', id: 'u-admin', role: 'owner', status: 'suspended', isActive: false, is_active: false,
       organizationId: 'org-2', organization_id: 'org-2', email: 'evil@example.com', reportsToId: 'u-admin', reports_to_id: 'u-admin', // vocabulary-allow: an old name, must not be written either
       job_title_name: 'CEO', department: 'Board', permissions: ['admin:full'],
     });
@@ -366,22 +366,22 @@ describe('me, people and org chart routes: core reply shapes', () => {
 
   it('a designation that is too long names the field, never the value', async () => {
     const value = 'Q'.repeat(51);
-    const res = await send('put', `${M}/profile`, 'member', { professionalDesignation: value });
-    expect(res.body.error.details).toEqual({ fields: [{ field: 'professionalDesignation', message: 'Must be 50 characters or fewer' }] });
+    const res = await send('put', `${M}/profile`, 'member', { professional_designation: value });
+    expect(res.body.error.details).toEqual({ fields: [{ field: 'professional_designation', message: 'Must be 50 characters or fewer' }] });
     expect(JSON.stringify(res.body)).not.toContain(value);
   });
 
   it('the view preference writes only user_preferences, keeping the rest', async () => {
-    const res = await send('put', `${M}/view-preference`, 'member', { viewPreference: 'admin', role: 'owner', organizationId: 'org-2' });
-    expect(res.body).toEqual({ data: { viewPreference: 'admin' } });
-    expect(updatePerson).toHaveBeenCalledWith('u-member', { user_preferences: { viewPreference: 'admin' } });
-    expect((await send('get', `${M}/view-preference`, 'member')).body).toEqual({ data: { viewPreference: 'user' } });
+    const res = await send('put', `${M}/view-preference`, 'member', { view_preference: 'admin', role: 'owner', organizationId: 'org-2' });
+    expect(res.body).toEqual({ data: { view_preference: 'admin' } });
+    expect(updatePerson).toHaveBeenCalledWith('u-member', { user_preferences: { view_preference: 'admin' } });
+    expect((await send('get', `${M}/view-preference`, 'member')).body).toEqual({ data: { view_preference: 'user' } });
   });
 
   it('fun facts, interests and topics answer the item; a delete answers what went', async () => {
-    expect((await send('post', `${M}/fun-facts`, 'member', { content: 'Keeps bees' })).body).toEqual({ data: { id: 'f1', emoji: null, content: 'Keeps bees', displayOrder: 0 } });
+    expect((await send('post', `${M}/fun-facts`, 'member', { content: 'Keeps bees' })).body).toEqual({ data: { id: 'f1', emoji: null, content: 'Keeps bees', display_order: 0 } });
     expect((await send('post', `${M}/interests`, 'member', { interest: 'Cycling' })).body).toEqual({ data: { id: 'i1', interest: 'cycling', category: null } });
-    expect((await send('post', `${M}/expertise`, 'member', { topic: 'Postgres' })).body).toEqual({ data: { id: 'e1', topic: 'postgres', skillLevel: null } });
+    expect((await send('post', `${M}/expertise`, 'member', { topic: 'Postgres' })).body).toEqual({ data: { id: 'e1', topic: 'postgres', skill_level: null } });
     expect((await send('delete', `${M}/fun-facts/f1`, 'member')).body).toEqual({ data: { deleted: true, id: 'f1' } });
     expect((await send('delete', `${M}/interests/i1`, 'member')).body).toEqual({ data: { deleted: true, id: 'i1' } });
     expect((await send('delete', `${M}/expertise/e1`, 'member')).body).toEqual({ data: { deleted: true, id: 'e1' } });
@@ -395,18 +395,18 @@ describe('me, people and org chart routes: core reply shapes', () => {
     expect((await send('get', `${M}/privacy`, 'member')).body).toEqual({ data: { bio: 'team' } });
     expect((await send('put', `${M}/privacy`, 'member', { settings: { bio: 'team' } })).body).toEqual({ data: { updated: true } });
     const team = await send('get', `${M}/team`, 'member');
-    expect(Object.keys(team.body.data).sort()).toEqual(['directReports', 'manager', 'peers']);
+    expect(Object.keys(team.body.data).sort()).toEqual(['direct_reports', 'manager', 'peers']);
     expect((await send('get', `${M}/media`, 'member')).body).toEqual({ data: { voice_intro: MEDIA, video_intro: null, name_pronunciation: null } });
-    expect((await send('get', `${M}/media/constraints`, 'member')).body).toEqual({ data: { voice_intro: { maxDurationSeconds: 30 } } });
-    expect((await send('post', `${M}/media/voice_intro`, 'member', undefined, true)).body).toEqual({ data: { mediaId: 'm1', presignedUrl: 'https://files.example.com/v' } });
-    expect((await send('delete', `${M}/media/voice_intro`, 'member')).body).toEqual({ data: { deleted: true, mediaType: 'voice_intro' } });
+    expect((await send('get', `${M}/media/constraints`, 'member')).body).toEqual({ data: { voice_intro: { max_duration_seconds: 30 } } });
+    expect((await send('post', `${M}/media/voice_intro`, 'member', undefined, true)).body).toEqual({ data: { media_id: 'm1', presigned_url: 'https://files.example.com/v' } });
+    expect((await send('delete', `${M}/media/voice_intro`, 'member')).body).toEqual({ data: { deleted: true, media_type: 'voice_intro' } });
   });
 
   it('my groups: a core list paged in SQL, bound to the session', async () => {
     query.mockImplementationOnce(async () => ({ rows: [GROUP_ROW, { ...GROUP_ROW, id: 'g2' }] }));
     const res = await send('get', `${M}/groups?limit=1`, 'member');
     expect(res.body.data).toHaveLength(1);
-    expect(res.body.data[0]).toMatchObject({ id: 'g1', name: 'Engineering', memberCount: 3 });
+    expect(res.body.data[0]).toMatchObject({ id: 'g1', name: 'Engineering', member_count: 3 });
     expect(typeof res.body.next_cursor).toBe('string');
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];
     expect(sql).toMatch(/ORDER BY g\.name ASC, g\.id ASC\s+LIMIT \$3 OFFSET \$4/);
@@ -435,7 +435,7 @@ describe('me, people and org chart routes: core reply shapes', () => {
 
   it('a person\'s profile is read for the viewer, in the session\'s organization', async () => {
     const res = await send('get', `${PE}/${PERSON_ID}`, 'member');
-    expect(res.body).toEqual({ data: { ...CARD, funFacts: [], interests: [], expertiseTopics: [] } });
+    expect(res.body).toEqual({ data: { ...CARD, fun_facts: [], interests: [], expertise_topics: [] } });
     expect(people.getPersonProfile).toHaveBeenCalledWith(PERSON_ID, 'u-member', 'org-1');
     expect((await send('get', `${PE}/filters`, 'member')).body).toEqual({ data: { departments: ['Eng'], locations: [] } });
     expect((await send('get', `${PE}/${PERSON_ID}/media/voice_intro`, 'member')).body).toEqual({ data: MEDIA });
@@ -445,13 +445,13 @@ describe('me, people and org chart routes: core reply shapes', () => {
     treeAnswers();
     const res = await send('get', `${O}/org-chart`, 'member');
     expect(Object.keys(res.body)).toEqual(['data']);
-    expect(res.body.data.stats).toEqual({ totalUsers: 3, maxDepth: 2, avgSpan: 2 });
+    expect(res.body.data.stats).toEqual({ person_count: 3, max_depth: 2, avg_span: 2 });
     expect(res.body.data.root.name).toBe('Max X');
-    expect(res.body.data.root.directReports.map((n: any) => n.name)).toEqual(['Pat X', 'Sam X']);
-    expect(Object.keys(res.body.data.root).sort()).toEqual(['department', 'directReports', 'email', 'job_title_name', 'level', 'name', 'photo_url', 'reports_to_id', 'totalReports', 'userId']);
+    expect(res.body.data.root.direct_reports.map((n: any) => n.name)).toEqual(['Pat X', 'Sam X']);
+    expect(Object.keys(res.body.data.root).sort()).toEqual(['department', 'direct_reports', 'email', 'job_title_name', 'level', 'name', 'person_id', 'photo_url', 'reports_to_id', 'total_reports']);
     query.mockImplementation(async (sql: string) => answer(sql));
     const empty = await send('get', `${O}/org-chart`, 'member');
-    expect(empty.body.data).toMatchObject({ root: null, isEmpty: true });
+    expect(empty.body.data).toMatchObject({ root: null, is_empty: true });
   });
 
   it('set manager: the changed row', async () => {
@@ -464,7 +464,7 @@ describe('me, people and org chart routes: core reply shapes', () => {
     query.mockImplementationOnce(async () => ({ rows: [REPORT_ROW, { ...REPORT_ROW, user_id: 'p2' }] }));
     const res = await send('get', `${O}/users/${PERSON_ID}/direct-reports?limit=1`, 'member');
     expect(res.body).toEqual({
-      data: [{ userId: PERSON_ID, name: 'Pat Lee', email: 'pat@example.com', job_title_name: 'Engineer', department: 'Eng', photo_url: null, directReportsCount: 0 }],
+      data: [{ person_id: PERSON_ID, name: 'Pat Lee', email: 'pat@example.com', job_title_name: 'Engineer', department: 'Eng', photo_url: null, direct_reports_count: 0 }],
       next_cursor: expect.any(String),
     });
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];

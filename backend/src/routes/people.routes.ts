@@ -5,6 +5,7 @@ import { mediaUploadService } from '../services/media-upload.service.js';
 import { logger } from '../utils/logger.js';
 import { fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
+import { refuseRetiredNames, retiredValueCheck } from '../lib/retired-names.js';
 
 const router = express.Router();
 
@@ -14,6 +15,11 @@ const router = express.Router();
  */
 router.use(requireAuth);
 router.use(requireEmployee);
+
+const refuseOldListNames = refuseRetiredNames({
+  sortBy: 'sort_by', sortOrder: 'sort_order', newJoinersOnly: 'new_joiners_only', hasMedia: 'has_media',
+});
+const refusedOldSort = retiredValueCheck({ startDate: 'start_date' });
 
 /**
  * @openapi
@@ -56,21 +62,21 @@ router.use(requireEmployee);
  *           type: string
  *         description: The `next_cursor` of the previous page
  *       - in: query
- *         name: sortBy
+ *         name: sort_by
  *         schema:
  *           type: string
- *           enum: [name, department, startDate]
+ *           enum: [name, department, start_date]
  *           default: name
  *         description: Sort field
  *       - in: query
- *         name: sortOrder
+ *         name: sort_order
  *         schema:
  *           type: string
  *           enum: [asc, desc]
  *           default: asc
  *         description: Sort order
  *       - in: query
- *         name: newJoinersOnly
+ *         name: new_joiners_only
  *         schema:
  *           type: boolean
  *           default: false
@@ -91,11 +97,11 @@ router.use(requireEmployee);
  *                   type: string
  *                   nullable: true
  *       400:
- *         description: "`limit` or `cursor` not valid (`invalid_request`)"
+ *         description: "`limit` or `cursor` not valid, or an old name was used (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/', async (req: express.Request, res: express.Response) => {
+router.get('/', refuseOldListNames, async (req: express.Request, res: express.Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -103,6 +109,7 @@ router.get('/', async (req: express.Request, res: express.Response) => {
       return refuseSignedOut(res);
     }
 
+    if (refusedOldSort(res, req.query.sort_by)) return;
     const q = readListQuery(req, res, 20);
     if (!q) return;
 
@@ -110,10 +117,10 @@ router.get('/', async (req: express.Request, res: express.Response) => {
       search,
       department,
       location,
-      sortBy = 'name',
-      sortOrder = 'asc',
-      newJoinersOnly = 'false',
-      hasMedia = 'false',
+      sort_by: sortBy = 'name',
+      sort_order: sortOrder = 'asc',
+      new_joiners_only: newJoinersOnly = 'false',
+      has_media: hasMedia = 'false',
     } = req.query;
 
     const result = await peopleService.listPeople({
@@ -123,7 +130,7 @@ router.get('/', async (req: express.Request, res: express.Response) => {
       location: location as string,
       limit: q.limit + 1,
       offset: q.offset,
-      sortBy: sortBy as 'name' | 'department' | 'startDate',
+      sortBy: sortBy as 'name' | 'department' | 'start_date',
       sortOrder: sortOrder as 'asc' | 'desc',
       newJoinersOnly: newJoinersOnly === 'true',
       hasMedia: hasMedia === 'true',
@@ -376,7 +383,7 @@ router.get('/:id', async (req: express.Request, res: express.Response) => {
  *
  * The person must be an active member of the caller's organization, and
  * their visibility setting for that media must let the caller see it (as on
- * the profile, where it sets hasVoiceIntro / hasVideoIntro). Otherwise the
+ * the profile, where it sets has_voice_intro / has_video_intro). Otherwise the
  * answer is 404, the same as no media.
  */
 router.get('/:id/media/:type', async (req: express.Request, res: express.Response) => {

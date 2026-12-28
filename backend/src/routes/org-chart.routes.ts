@@ -41,14 +41,14 @@ const router = Router();
  *                     stats:
  *                       type: object
  *                       properties:
- *                         totalUsers:
+ *                         person_count:
  *                           type: integer
- *                         maxDepth:
+ *                         max_depth:
  *                           type: integer
  *                           description: Number of levels in the chart (1 for one person)
- *                         avgSpan:
+ *                         avg_span:
  *                           type: number
- *                     isEmpty:
+ *                     is_empty:
  *                       type: boolean
  *                     message:
  *                       type: string
@@ -80,7 +80,7 @@ interface OrgChartRow {
 
 /** A node of the chart reply. */
 interface OrgChartNode {
-  userId: string;
+  person_id: string;
   name: string;
   email: string;
   job_title_name: string | null;
@@ -88,8 +88,8 @@ interface OrgChartNode {
   photo_url: string | null;
   reports_to_id: string | null;
   level: number;
-  directReports: OrgChartNode[];
-  totalReports: number;
+  direct_reports: OrgChartNode[];
+  total_reports: number;
 }
 
 /** How many levels a chart has, from the deepest 0-based level. */
@@ -129,8 +129,8 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
         return ok(res, {
           root: null,
           orphans: [],
-          stats: { totalUsers: 0, maxDepth: 0, avgSpan: 0 },
-          isEmpty: true,
+          stats: { person_count: 0, max_depth: 0, avg_span: 0 },
+          is_empty: true,
           message: 'No users found. Sync with Google Workspace or add users to see the org chart.'
         });
       }
@@ -138,7 +138,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
       // Return single user as root
       return ok(res, {
           root: {
-            userId: user.id,
+            person_id: user.id,
             name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.email,
             email: user.email,
             job_title_name: user.job_title_name || '',
@@ -146,12 +146,12 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
             photo_url: user.photo_data,
             reports_to_id: null,
             level: 0,
-            directReports: [],
-            totalReports: 0
+            direct_reports: [],
+            total_reports: 0
           },
           orphans: [],
-          stats: { totalUsers: 1, maxDepth: 1, avgSpan: 0 },
-          isEmpty: false,
+          stats: { person_count: 1, max_depth: 1, avg_span: 0 },
+          is_empty: false,
           message: userCount === 1 ? 'Only one user exists. Add more users or sync with Google Workspace to build your org chart.' : null
       });
     }
@@ -291,7 +291,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
     const buildTree = (nodes: OrgChartRow[], parentId: string | null = null): OrgChartNode[] => {
       const children = nodes.filter(node => node.reports_to_id === parentId);
       return children.map(child => ({
-        userId: child.user_id,
+        person_id: child.user_id,
         name: `${child.first_name || ''} ${child.last_name || ''}`.trim() || child.email,
         email: child.email,
         job_title_name: child.job_title_name,
@@ -299,15 +299,15 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
         photo_url: child.photo_data,
         reports_to_id: child.reports_to_id,
         level: child.level || 0,
-        directReports: buildTree(nodes, child.user_id),
-        totalReports: 0 // Will be calculated on frontend if needed
+        direct_reports: buildTree(nodes, child.user_id),
+        total_reports: 0 // Will be calculated on frontend if needed
       }));
     };
 
     // Find root nodes (users with no manager)
     const rootNodes = (hierarchyResult.rows as OrgChartRow[]).filter((node) => !node.reports_to_id);
     const tree: OrgChartNode[] = rootNodes.map((root) => ({
-      userId: root.user_id,
+      person_id: root.user_id,
       name: `${root.first_name || ''} ${root.last_name || ''}`.trim() || root.email,
       email: root.email,
       job_title_name: root.job_title_name,
@@ -315,13 +315,13 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
       photo_url: root.photo_data,
       reports_to_id: root.reports_to_id,
       level: 0,
-      directReports: buildTree(hierarchyResult.rows, root.user_id),
-      totalReports: 0
+      direct_reports: buildTree(hierarchyResult.rows, root.user_id),
+      total_reports: 0
     }));
 
     // Build orphans list
     const orphans: OrgChartNode[] = (orphansResult.rows as OrgChartRow[]).map((orphan) => ({
-      userId: orphan.user_id,
+      person_id: orphan.user_id,
       name: `${orphan.first_name || ''} ${orphan.last_name || ''}`.trim() || orphan.email,
       email: orphan.email,
       job_title_name: orphan.job_title_name,
@@ -329,13 +329,13 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
       photo_url: orphan.photo_data,
       reports_to_id: orphan.reports_to_id,
       level: -1,
-      directReports: [] as OrgChartNode[],
-      totalReports: 0
+      direct_reports: [] as OrgChartNode[],
+      total_reports: 0
     }));
 
     return ok(res, {
         root: tree.length === 1 ? tree[0] : {
-          userId: 'root',
+          person_id: 'root',
           name: 'Organization',
           email: '',
           job_title_name: '',
@@ -343,16 +343,16 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
           photo_url: null,
           reports_to_id: null,
           level: -1,
-          directReports: tree,
-          totalReports: stats.total_users
+          direct_reports: tree,
+          total_reports: stats.total_users
         },
         orphans,
         stats: {
-          totalUsers: parseInt(stats.total_users) || 0,
+          person_count: parseInt(stats.total_users) || 0,
           // get_org_hierarchy numbers levels from 0, so a chart three people
           // deep has max_depth 2. The page shows this figure as "N levels".
-          maxDepth: levelCount(stats.total_users, stats.max_depth),
-          avgSpan: parseFloat(stats.avg_span) || 0
+          max_depth: levelCount(stats.total_users, stats.max_depth),
+          avg_span: parseFloat(stats.avg_span) || 0
         }
     });
   } catch (error) {
@@ -363,7 +363,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
 
 /**
  * @openapi
- * /api/v1/organization/users/{userId}/manager:
+ * /api/v1/organization/users/{person_id}/manager:
  *   put:
  *     summary: Update user's manager
  *     description: |
@@ -374,7 +374,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: person_id
  *         required: true
  *         schema:
  *           type: string
@@ -404,12 +404,12 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
  *         $ref: '#/components/responses/Forbidden'
  */
 function reportsToIsSelf(req: Request): boolean {
-  return Boolean(req.body?.reports_to_id) && req.body.reports_to_id === req.params.userId;
+  return Boolean(req.body?.reports_to_id) && req.body.reports_to_id === req.params.person_id;
 }
 
-router.put('/users/:userId/manager', requirePermission('people:write'), guardTarget('userId'), async (req: Request, res: Response) => {
+router.put('/users/:person_id/manager', requirePermission('people:write'), guardTarget('person_id'), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { person_id: userId } = req.params;
     // An absent reports_to_id removes the manager, so the retired name is
     // refused rather than ignored (ignoring it would clear the manager).
     const retired = retiredReportsToName(req.body);
@@ -486,7 +486,7 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
 
 /**
  * @openapi
- * /api/v1/organization/users/{userId}/direct-reports:
+ * /api/v1/organization/users/{person_id}/direct-reports:
  *   get:
  *     summary: Get direct reports
  *     description: The active people who report directly to the specified user; a core list (`limit` 1 to 500, default 100, and `cursor`).
@@ -495,7 +495,7 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: person_id
  *         required: true
  *         schema:
  *           type: string
@@ -528,7 +528,7 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
  *                   items:
  *                     type: object
  *                     properties:
- *                       userId:
+ *                       person_id:
  *                         type: string
  *                       name:
  *                         type: string
@@ -536,16 +536,16 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
  *                         type: string
  *                       job_title_name:
  *                         type: string
- *                       directReportsCount:
+ *                       direct_reports_count:
  *                         type: integer
  *       400:
  *         description: "`limit` or `cursor` not valid (`invalid_request`), the user id is not a UUID (`invalid_id`), or no organization (`no_organization`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/users/:userId/direct-reports', requireAuth, async (req: Request, res: Response) => {
+router.get('/users/:person_id/direct-reports', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { person_id: userId } = req.params;
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
@@ -580,13 +580,13 @@ router.get('/users/:userId/direct-reports', requireAuth, async (req: Request, re
     const result = await db.query(query, [organizationId, userId, q.limit + 1, q.offset]);
 
     const directReports = result.rows.map((user: any) => ({
-      userId: user.user_id,
+      person_id: user.user_id,
       name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.email,
       email: user.email,
       job_title_name: user.job_title_name,
       department: user.department,
       photo_url: user.photo_data,
-      directReportsCount: parseInt(user.direct_reports_count) || 0
+      direct_reports_count: parseInt(user.direct_reports_count) || 0
     }));
 
     return listReply(res, directReports, q);

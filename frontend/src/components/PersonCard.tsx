@@ -9,7 +9,7 @@ interface PersonCardProps {
 }
 
 export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardProps) {
-  const initials = `${person.firstName?.[0] || ''}${person.lastName?.[0] || ''}`.toUpperCase();
+  const initials = `${person.first_name?.[0] || ''}${person.last_name?.[0] || ''}`.toUpperCase();
 
   if (viewMode === 'list') {
     return (
@@ -20,13 +20,13 @@ export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardPro
         <div className="person-name-cell">
           <div className="person-avatar-wrapper">
             {person.photo_url ? (
-              <img src={person.photo_url} alt={person.fullName} className="person-avatar" />
+              <img src={person.photo_url} alt={person.full_name} className="person-avatar" />
             ) : (
               <div className="person-avatar-placeholder">
                 {initials || <User size={20} />}
               </div>
             )}
-            {person.isNewJoiner && (
+            {person.is_new_joiner && (
               <span className="new-badge" title="New Joiner">
                 <Sparkles size={10} />
               </span>
@@ -34,7 +34,7 @@ export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardPro
           </div>
 
           <div className="person-info">
-            <div className="person-name">{person.fullName}</div>
+            <div className="person-name">{person.full_name}</div>
             {person.job_title_name && <div className="person-title">{person.job_title_name}</div>}
           </div>
         </div>
@@ -43,26 +43,26 @@ export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardPro
         <div className="person-location">{person.location || '-'}</div>
 
         <div className="person-media-indicators">
-          {person.hasVoiceIntro && (
+          {person.has_voice_intro && (
             <span className="media-indicator" title="Has voice intro">
               <Mic size={14} />
             </span>
           )}
-          {person.hasVideoIntro && (
+          {person.has_video_intro && (
             <span className="media-indicator" title="Has video intro">
               <Video size={14} />
             </span>
           )}
-          {person.expertiseCount > 0 && (
-            <span className="media-indicator expertise" title={`${person.expertiseCount} expertise topics`}>
+          {person.expertise_count > 0 && (
+            <span className="media-indicator expertise" title={`${person.expertise_count} expertise topics`}>
               <Star size={14} />
-              <span className="count">{person.expertiseCount}</span>
+              <span className="count">{person.expertise_count}</span>
             </span>
           )}
-          {person.interestCount > 0 && (
-            <span className="media-indicator interests" title={`${person.interestCount} interests`}>
+          {person.interest_count > 0 && (
+            <span className="media-indicator interests" title={`${person.interest_count} interests`}>
               <Tag size={14} />
-              <span className="count">{person.interestCount}</span>
+              <span className="count">{person.interest_count}</span>
             </span>
           )}
         </div>
@@ -76,13 +76,13 @@ export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardPro
       <div className="person-card-header">
         <div className="person-avatar-large-wrapper">
           {person.photo_url ? (
-            <img src={person.photo_url} alt={person.fullName} className="person-avatar-large" />
+            <img src={person.photo_url} alt={person.full_name} className="person-avatar-large" />
           ) : (
             <div className="person-avatar-large-placeholder">
               {initials || <User size={32} />}
             </div>
           )}
-          {person.isNewJoiner && (
+          {person.is_new_joiner && (
             <span className="new-badge-large" title="New Joiner">
               <Sparkles size={12} />
               New
@@ -91,12 +91,12 @@ export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardPro
         </div>
 
         <div className="person-media-badges">
-          {person.hasVoiceIntro && (
+          {person.has_voice_intro && (
             <span className="media-badge voice" title="Voice intro available">
               <Mic size={14} />
             </span>
           )}
-          {person.hasVideoIntro && (
+          {person.has_video_intro && (
             <span className="media-badge video" title="Video intro available">
               <Video size={14} />
             </span>
@@ -105,7 +105,7 @@ export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardPro
       </div>
 
       <div className="person-card-body">
-        <h3 className="person-name">{person.fullName}</h3>
+        <h3 className="person-name">{person.full_name}</h3>
         {person.job_title_name && <p className="person-title">{person.job_title_name}</p>}
 
         <div className="person-meta">
@@ -119,16 +119,16 @@ export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardPro
       </div>
 
       <div className="person-card-footer">
-        {person.expertiseCount > 0 && (
+        {person.expertise_count > 0 && (
           <span className="tag-count expertise" title="Ask me about">
             <Star size={12} />
-            {person.expertiseCount}
+            {person.expertise_count}
           </span>
         )}
-        {person.interestCount > 0 && (
+        {person.interest_count > 0 && (
           <span className="tag-count interests" title="Interests">
             <Tag size={12} />
-            {person.interestCount}
+            {person.interest_count}
           </span>
         )}
       </div>

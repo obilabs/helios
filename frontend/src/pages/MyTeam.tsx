@@ -13,8 +13,8 @@ import './MyTeam.css';
 
 interface TeamMember {
   id: string;
-  firstName: string;
-  lastName: string;
+  first_name: string;
+  last_name: string;
   email: string;
   job_title_name: string | null;
   department: string | null;
@@ -58,8 +58,8 @@ export function MyTeam({ organizationId: _organizationId, onViewPerson }: MyTeam
   };
 
   const renderTeamMember = (member: TeamMember, role?: string) => {
-    const initials = `${member.firstName?.[0] || ''}${member.lastName?.[0] || ''}`.toUpperCase();
-    const fullName = `${member.firstName || ''} ${member.lastName || ''}`.trim();
+    const initials = `${member.first_name?.[0] || ''}${member.last_name?.[0] || ''}`.toUpperCase();
+    const fullName = `${member.first_name || ''} ${member.last_name || ''}`.trim();
 
     return (
       <div
@@ -133,7 +133,7 @@ export function MyTeam({ organizationId: _organizationId, onViewPerson }: MyTeam
 
   const hasManager = teamData?.manager;
   const hasPeers = teamData?.peers && teamData.peers.length > 0;
-  const hasReports = teamData?.directReports && teamData.directReports.length > 0;
+  const hasReports = teamData?.direct_reports && teamData.direct_reports.length > 0;
   const hasNoTeam = !hasManager && !hasPeers && !hasReports;
 
   return (
@@ -210,13 +210,13 @@ export function MyTeam({ organizationId: _organizationId, onViewPerson }: MyTeam
               </div>
               <h2>Direct Reports</h2>
               <span className="section-count">
-                {teamData?.directReports?.length || 0}
+                {teamData?.direct_reports?.length || 0}
               </span>
             </div>
             <div className="section-content">
               {hasReports ? (
                 <div className="members-grid">
-                  {teamData.directReports.map((report) =>
+                  {teamData.direct_reports.map((report) =>
                     renderTeamMember(report as TeamMember)
                   )}
                 </div>

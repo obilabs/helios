@@ -170,10 +170,10 @@ run('The person someone reports to is reports_to_id (real database)', () => {
       expect(res.status).toBe(200);
       hasNoOldName(res.body);
       const nodes: Row[] = [];
-      const walk = (n: Row) => { nodes.push(n); for (const c of (n.directReports as Row[]) ?? []) walk(c); };
+      const walk = (n: Row) => { nodes.push(n); for (const c of (n.direct_reports as Row[]) ?? []) walk(c); };
       walk(res.body.data.root);
       for (const o of res.body.data.orphans as Row[]) walk(o);
-      const cal = nodes.find((n) => n.userId === ids.cal);
+      const cal = nodes.find((n) => n.person_id === ids.cal);
       expect(cal).toMatchObject({ reports_to_id: ids.ana });
     });
   });

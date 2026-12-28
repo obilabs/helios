@@ -2,7 +2,7 @@
  * GET /api/v1/people/:id/media/:type answers only for an active person in
  * the caller's organization, and only when that person's visibility setting
  * for the media lets the caller see it (the rule the profile applies to
- * hasVoiceIntro / hasVideoIntro). Otherwise 404, the same as no media, and
+ * has_voice_intro / has_video_intro). Otherwise 404, the same as no media, and
  * no playback link is made.
  *
  * The real people router and people service run; the database is a stand-in
@@ -96,14 +96,14 @@ beforeEach(() => {
   query.mockReset();
   query.mockImplementation(async (sql: string, params: any[] = []) => answer(sql, params));
   getMedia.mockReset();
-  getMedia.mockImplementation(async (userId: string, mediaType: string) => ({ id: 'm1', mediaType, fileName: 'v.webm', presignedUrl: LINK, userId }));
+  getMedia.mockImplementation(async (userId: string, mediaType: string) => ({ id: 'm1', media_type: mediaType, file_name: 'v.webm', presigned_url: LINK, userId }));
 });
 
 describe('GET /people/:id/media/:type: organization', () => {
   it('plays an active colleague\'s media with no setting (everyone)', async () => {
     const res = await play(owner);
     expect(res.status).toBe(200);
-    expect(res.body.data.presignedUrl).toBe(LINK);
+    expect(res.body.data.presigned_url).toBe(LINK);
     expect(getMedia).toHaveBeenCalledWith(owner, 'voice_intro');
   });
 

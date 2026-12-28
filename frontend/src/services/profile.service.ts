@@ -9,33 +9,33 @@ const ME = '/api/v1/me';
 export interface Profile {
   id: string;
   email: string;
-  firstName: string;
-  lastName: string;
+  first_name: string;
+  last_name: string;
   job_title_name: string | null;
   department: string | null;
   bio: string | null;
   pronouns: string | null;
-  professionalDesignation: string | null;
-  currentStatus: string | null;
+  professional_designation: string | null;
+  current_status: string | null;
   photo_url: string | null;
   mobile_phone: string | null;
   work_phone: string | null;
   timezone: string | null;
-  preferredLanguage: string | null;
+  preferred_language: string | null;
   location: string | null;
-  organizationalUnit: string | null;
+  organizational_unit: string | null;
   employment_type_name: string | null;
-  startDate: string | null;
-  profileCompleteness: number;
-  profileUpdatedAt: string | null;
-  createdAt: string;
+  start_date: string | null;
+  profile_completeness: number;
+  profile_updated_at: string | null;
+  created_at: string;
 }
 
 export interface FunFact {
   id: string;
   emoji: string | null;
   content: string;
-  displayOrder: number;
+  display_order: number;
 }
 
 export interface Interest {
@@ -47,40 +47,40 @@ export interface Interest {
 export interface ExpertiseTopic {
   id: string;
   topic: string;
-  skillLevel: string | null;
+  skill_level: string | null;
 }
 
 export interface MediaInfo {
   id: string;
-  mediaType: string;
-  fileName: string;
-  durationSeconds: number | null;
+  media_type: string;
+  file_name: string;
+  duration_seconds: number | null;
   transcription: string | null;
-  presignedUrl: string;
-  createdAt: string;
+  presigned_url: string;
+  created_at: string;
 }
 
 export interface ProfileData {
   profile: Profile;
-  funFacts: FunFact[];
+  fun_facts: FunFact[];
   interests: Interest[];
-  expertiseTopics: ExpertiseTopic[];
+  expertise_topics: ExpertiseTopic[];
   media: Record<string, MediaInfo | null>;
   visibility: Record<string, string>;
 }
 
 export interface MediaConstraints {
   [key: string]: {
-    maxDurationSeconds: number;
-    maxSizeBytes: number;
-    allowedMimeTypes: string[];
+    max_duration_seconds: number;
+    max_size_bytes: number;
+    allowed_mime_types: string[];
   };
 }
 
 export interface TeamData {
   manager: Profile | null;
   peers: Profile[];
-  directReports: Profile[];
+  direct_reports: Profile[];
 }
 
 export interface UserGroup {
@@ -90,16 +90,16 @@ export interface UserGroup {
   email: string | null;
   /** Where the group lives: 'helios', 'google_workspace' or 'microsoft_365'. */
   source: string;
-  groupType: string;
-  externalId: string | null;
-  externalUrl: string | null;
-  createdAt: string;
+  group_type: string;
+  external_id: string | null;
+  external_url: string | null;
+  created_at: string;
   /** The person's role in a Google group: 'owner', 'manager' or 'member'. */
   role: string;
   /** How they are a member: 'assigned', 'dynamic' or 'synced'. */
-  membershipSource: string;
-  joinedAt: string;
-  memberCount: number;
+  membership_source: string;
+  joined_at: string;
+  member_count: number;
 }
 
 // Profile API functions. Each keeps its old contract for the pages: null,
@@ -179,7 +179,7 @@ export const profileService = {
   // Expertise Topics
   async addExpertise(topic: string, skillLevel?: string): Promise<ExpertiseTopic | null> {
     try {
-      return await api<ExpertiseTopic>(`${ME}/expertise`, { method: 'POST', json: { topic, skillLevel } });
+      return await api<ExpertiseTopic>(`${ME}/expertise`, { method: 'POST', json: { topic, skill_level: skillLevel } });
     } catch (error) {
       console.error('Failed to add expertise:', error);
       return null;
@@ -230,7 +230,7 @@ export const profileService = {
     mediaType: 'voice_intro' | 'video_intro' | 'name_pronunciation',
     file: Blob,
     duration?: number
-  ): Promise<{ mediaId: string; presignedUrl: string } | null> {
+  ): Promise<{ media_id: string; presigned_url: string } | null> {
     try {
       const formData = new FormData();
       formData.append('file', file, `${mediaType}.webm`);
@@ -239,7 +239,7 @@ export const profileService = {
       }
 
       // Note: Don't set Content-Type for FormData - browser sets it with boundary
-      return await api<{ mediaId: string; presignedUrl: string }>(`${ME}/media/${mediaType}`, {
+      return await api<{ media_id: string; presigned_url: string }>(`${ME}/media/${mediaType}`, {
         method: 'POST',
         body: formData,
       });

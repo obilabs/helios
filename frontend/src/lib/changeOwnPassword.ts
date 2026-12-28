@@ -32,12 +32,12 @@ export async function changeOwnPassword(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // The route checks the id matches the signed-in user.
-      body: JSON.stringify({ userId: signedInUserId(), currentPassword, newPassword }),
+      body: JSON.stringify({ person_id: signedInUserId(), current_password: currentPassword, new_password: newPassword }),
     });
     const body = await response.json().catch(() => ({}));
-    // `{ data: { signedOut: true } }` on success; `{ error: { code, message } }`
+    // `{ data: { signed_out: true } }` on success; `{ error: { code, message } }`
     // when refused, the attempt limit's 429 included.
-    if (response.ok && body?.data?.signedOut) {
+    if (response.ok && body?.data?.signed_out) {
       signInAgain();
       return { ok: true };
     }

@@ -8,6 +8,7 @@ import { activityTracker } from '../services/activity-tracker.service.js';
 import { updatePerson, PersonWriteError, type PersonContactBody, type PersonFields } from '../lib/person-store.js';
 import { created, fail, notFound, ok, readListQuery, listReply, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 
 const router = express.Router();
 
@@ -65,9 +66,9 @@ const upload = multer({
  *                           type: string
  *                         email:
  *                           type: string
- *                         firstName:
+ *                         first_name:
  *                           type: string
- *                         lastName:
+ *                         last_name:
  *                           type: string
  *                         job_title_name:
  *                           type: string
@@ -77,11 +78,11 @@ const upload = multer({
  *                           type: string
  *                         pronouns:
  *                           type: string
- *                     funFacts:
+ *                     fun_facts:
  *                       type: array
  *                     interests:
  *                       type: array
- *                     expertiseTopics:
+ *                     expertise_topics:
  *                       type: array
  *                     visibility:
  *                       type: object
@@ -171,10 +172,10 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
     mediaResult.rows.forEach((row: any) => {
       media[row.media_type] = {
         id: row.id,
-        fileName: row.file_name,
-        durationSeconds: row.duration_seconds,
+        file_name: row.file_name,
+        duration_seconds: row.duration_seconds,
         transcription: row.transcription,
-        createdAt: row.created_at
+        created_at: row.created_at
       };
     });
 
@@ -182,42 +183,42 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
         profile: {
           id: user.id,
           email: user.email,
-          firstName: user.first_name,
-          lastName: user.last_name,
+          first_name: user.first_name,
+          last_name: user.last_name,
           job_title_name: user.job_title_name,
           department: user.department,
           bio: user.bio,
           pronouns: user.pronouns,
-          professionalDesignation: user.professional_designation,
-          currentStatus: user.current_status,
+          professional_designation: user.professional_designation,
+          current_status: user.current_status,
           photo_url: user.photo_url,
           mobile_phone: user.mobile_phone,
           work_phone: user.work_phone,
           timezone: user.timezone,
-          preferredLanguage: user.preferred_language,
+          preferred_language: user.preferred_language,
           location: user.location,
-          organizationalUnit: user.organizational_unit,
+          organizational_unit: user.organizational_unit,
           employment_type_name: user.employment_type_name,
-          startDate: user.start_date,
-          profileCompleteness: user.profile_completeness || 0,
-          profileUpdatedAt: user.profile_updated_at,
-          createdAt: user.created_at
+          start_date: user.start_date,
+          profile_completeness: user.profile_completeness || 0,
+          profile_updated_at: user.profile_updated_at,
+          created_at: user.created_at
         },
-        funFacts: funFactsResult.rows.map((row: any) => ({
+        fun_facts: funFactsResult.rows.map((row: any) => ({
           id: row.id,
           emoji: row.emoji,
           content: row.content,
-          displayOrder: row.display_order
+          display_order: row.display_order
         })),
         interests: interestsResult.rows.map((row: any) => ({
           id: row.id,
           interest: row.interest,
           category: row.category
         })),
-        expertiseTopics: expertiseResult.rows.map((row: any) => ({
+        expertise_topics: expertiseResult.rows.map((row: any) => ({
           id: row.id,
           topic: row.topic,
-          skillLevel: row.skill_level
+          skill_level: row.skill_level
         })),
         media,
         visibility
@@ -226,6 +227,16 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
     logger.error('Error fetching profile:', error);
     return serverError(res, 'The profile could not be read.');
   }
+});
+
+const refuseOldProfileNames = refuseRetiredNames({
+  firstName: 'first_name',
+  lastName: 'last_name',
+  professionalDesignation: 'professional_designation',
+  currentStatus: 'current_status',
+  preferredLanguage: 'preferred_language',
+  mobilePhone: 'mobile_phone', // vocabulary-allow: an old name, quoted to refuse it
+  workPhone: 'work_phone', // vocabulary-allow: an old name, quoted to refuse it
 });
 
 /**
@@ -244,18 +255,18 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
  *           schema:
  *             type: object
  *             properties:
- *               firstName:
+ *               first_name:
  *                 type: string
- *               lastName:
+ *               last_name:
  *                 type: string
  *               bio:
  *                 type: string
  *               pronouns:
  *                 type: string
- *               professionalDesignation:
+ *               professional_designation:
  *                 type: string
  *                 description: Letters after the name in the email signature, e.g. PhD
- *               currentStatus:
+ *               current_status:
  *                 type: string
  *               mobile_phone:
  *                 type: string
@@ -263,17 +274,17 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
  *                 type: string
  *               timezone:
  *                 type: string
- *               preferredLanguage:
+ *               preferred_language:
  *                 type: string
  *     responses:
  *       200:
  *         description: "Profile updated: `{ data: { updated: true } }`"
  *       400:
- *         description: "`validation_failed` (field names in `details.fields`) or `no_fields`; `{ error: { code, message, details? } }`"
+ *         description: "`validation_failed` (field names in `details.fields`), `no_fields`, or an old field name (`invalid_request`); `{ error: { code, message, details? } }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.put('/profile', async (req: express.Request, res: express.Response) => {
+router.put('/profile', refuseOldProfileNames, async (req: express.Request, res: express.Response) => {
   try {
     const userId = req.user?.userId;
     const organizationId = req.user?.organizationId;
@@ -283,14 +294,14 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
     }
 
     const {
-      firstName,
-      lastName,
+      first_name: firstName,
+      last_name: lastName,
       bio,
       pronouns,
-      professionalDesignation,
-      currentStatus,
+      professional_designation: professionalDesignation,
+      current_status: currentStatus,
       timezone,
-      preferredLanguage
+      preferred_language: preferredLanguage
     } = req.body;
     // Shared vocabulary names (VOCABULARY.md), typed so a renamed field cannot be read under its old name.
     const { mobile_phone, work_phone }: PersonContactBody = req.body;
@@ -307,7 +318,7 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
       const value = typeof professionalDesignation === 'string' ? professionalDesignation.trim() : '';
       if (value.length > 50) {
         return fail(res, 400, 'validation_failed', 'Professional designation must be 50 characters or fewer', {
-          fields: [{ field: 'professionalDesignation', message: 'Must be 50 characters or fewer' }],
+          fields: [{ field: 'professional_designation', message: 'Must be 50 characters or fewer' }],
         });
       }
       fields.professional_designation = value || null;
@@ -388,7 +399,7 @@ router.post('/fun-facts', async (req: express.Request, res: express.Response) =>
       id: result.rows[0].id,
       emoji: result.rows[0].emoji,
       content: result.rows[0].content,
-      displayOrder: result.rows[0].display_order
+      display_order: result.rows[0].display_order
     });
   } catch (error: any) {
     logger.error('Error adding fun fact:', error);
@@ -425,7 +436,7 @@ router.put('/fun-facts/:id', async (req: express.Request, res: express.Response)
       id: result.rows[0].id,
       emoji: result.rows[0].emoji,
       content: result.rows[0].content,
-      displayOrder: result.rows[0].display_order
+      display_order: result.rows[0].display_order
     });
   } catch (error: any) {
     logger.error('Error updating fun fact:', error);
@@ -550,10 +561,10 @@ router.delete('/interests/:id', async (req: express.Request, res: express.Respon
 /**
  * POST /api/v1/me/expertise - Add a new expertise topic
  */
-router.post('/expertise', async (req: express.Request, res: express.Response) => {
+router.post('/expertise', refuseRetiredNames({ skillLevel: 'skill_level' }), async (req: express.Request, res: express.Response) => {
   try {
     const userId = req.user?.userId;
-    const { topic, skillLevel } = req.body;
+    const { topic, skill_level: skillLevel } = req.body;
 
     if (!userId) {
       return refuseSignedOut(res);
@@ -583,7 +594,7 @@ router.post('/expertise', async (req: express.Request, res: express.Response) =>
     return created(res, {
       id: result.rows[0].id,
       topic: result.rows[0].topic,
-      skillLevel: result.rows[0].skill_level
+      skill_level: result.rows[0].skill_level
     });
   } catch (error: any) {
     logger.error('Error adding expertise topic:', error);
@@ -663,7 +674,7 @@ router.get('/privacy', async (req: express.Request, res: express.Response) => {
 router.put('/privacy', async (req: express.Request, res: express.Response) => {
   try {
     const userId = req.user?.userId;
-    const { settings } = req.body; // { fieldName: visibility }
+    const { settings } = req.body; // { field_name: visibility }
 
     if (!userId) {
       return refuseSignedOut(res);
@@ -728,7 +739,7 @@ router.put('/privacy', async (req: express.Request, res: express.Response) => {
  *                       type: array
  *                       items:
  *                         type: object
- *                     directReports:
+ *                     direct_reports:
  *                       type: array
  *                       items:
  *                         type: object
@@ -764,8 +775,8 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
         const m = managerResult.rows[0];
         manager = {
           id: m.id,
-          firstName: m.first_name,
-          lastName: m.last_name,
+          first_name: m.first_name,
+          last_name: m.last_name,
           email: m.email,
           job_title_name: m.job_title_name,
           department: m.department,
@@ -786,8 +797,8 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
       );
       peers = peersResult.rows.map((p: any) => ({
         id: p.id,
-        firstName: p.first_name,
-        lastName: p.last_name,
+        first_name: p.first_name,
+        last_name: p.last_name,
         email: p.email,
         job_title_name: p.job_title_name,
         department: p.department,
@@ -805,8 +816,8 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
     );
     const directReports = reportsResult.rows.map((r: any) => ({
       id: r.id,
-      firstName: r.first_name,
-      lastName: r.last_name,
+      first_name: r.first_name,
+      last_name: r.last_name,
       email: r.email,
       job_title_name: r.job_title_name,
       department: r.department,
@@ -816,7 +827,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
     return ok(res, {
       manager,
       peers,
-      directReports
+      direct_reports: directReports
     });
   } catch (error: any) {
     logger.error('Error fetching team:', error);
@@ -929,8 +940,8 @@ router.post('/media/:type', upload.single('file'), async (req: express.Request, 
     }
 
     return created(res, {
-      mediaId: result.mediaId,
-      presignedUrl: result.presignedUrl,
+      media_id: result.mediaId,
+      presigned_url: result.presignedUrl,
     });
   } catch (error: any) {
     logger.error('Error uploading media:', error);
@@ -961,7 +972,7 @@ router.delete('/media/:type', async (req: express.Request, res: express.Response
       return serverError(res, 'Failed to delete media');
     }
 
-    return ok(res, { deleted: true, mediaType });
+    return ok(res, { deleted: true, media_type: mediaType });
   } catch (error: any) {
     logger.error('Error deleting media:', error);
     return serverError(res, 'The media could not be deleted.');
@@ -992,7 +1003,7 @@ router.delete('/media/:type', async (req: express.Request, res: express.Response
  *                 data:
  *                   type: object
  *                   properties:
- *                     viewPreference:
+ *                     view_preference:
  *                       type: string
  *                       enum: [admin, user]
  *       401:
@@ -1016,9 +1027,9 @@ router.get('/view-preference', async (req: express.Request, res: express.Respons
     }
 
     const preferences = result.rows[0].user_preferences || {};
-    const viewPreference = preferences.viewPreference || 'admin'; // Default to admin
+    const viewPreference = preferences.view_preference || 'admin'; // Default to admin
 
-    return ok(res, { viewPreference });
+    return ok(res, { view_preference: viewPreference });
   } catch (error: any) {
     logger.error('Error fetching view preference:', error);
     return serverError(res, 'The view preference could not be read.');
@@ -1040,12 +1051,12 @@ router.get('/view-preference', async (req: express.Request, res: express.Respons
  *         application/json:
  *           schema:
  *             type: object
- *             required: [viewPreference]
+ *             required: [view_preference]
  *             properties:
- *               viewPreference:
+ *               view_preference:
  *                 type: string
  *                 enum: [admin, user]
- *               fromView:
+ *               from_view:
  *                 type: string
  *                 description: Previous view (for audit logging)
  *     responses:
@@ -1059,19 +1070,19 @@ router.get('/view-preference', async (req: express.Request, res: express.Respons
  *                 data:
  *                   type: object
  *                   properties:
- *                     viewPreference:
+ *                     view_preference:
  *                       type: string
  *       400:
- *         description: "`invalid_view_preference`; `{ error: { code, message, details? } }`"
+ *         description: "`invalid_view_preference`, or an old field name (`invalid_request`); `{ error: { code, message, details? } }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.put('/view-preference', async (req: express.Request, res: express.Response) => {
+router.put('/view-preference', refuseRetiredNames({ viewPreference: 'view_preference', fromView: 'from_view' }), async (req: express.Request, res: express.Response) => {
   try {
     const userId = req.user?.userId;
     const organizationId = req.user?.organizationId;
     const userEmail = req.user?.email;
-    const { viewPreference, fromView } = req.body;
+    const { view_preference: viewPreference, from_view: fromView } = req.body;
 
     if (!userId || !organizationId) {
       return refuseSignedOut(res);
@@ -1088,10 +1099,10 @@ router.put('/view-preference', async (req: express.Request, res: express.Respons
       [userId]
     );
     const currentPreferences = currentResult.rows[0]?.user_preferences || {};
-    const previousView = fromView || currentPreferences.viewPreference || 'admin';
+    const previousView = fromView || currentPreferences.view_preference || 'admin';
 
     // Update user preferences JSONB with view preference
-    await updatePerson(userId, { user_preferences: { ...currentPreferences, viewPreference } });
+    await updatePerson(userId, { user_preferences: { ...currentPreferences, view_preference: viewPreference } });
 
     // Track view switch in audit log if view actually changed
     if (previousView !== viewPreference && userEmail) {
@@ -1108,7 +1119,7 @@ router.put('/view-preference', async (req: express.Request, res: express.Respons
 
     logger.info('View preference updated', { userId, viewPreference, previousView });
 
-    return ok(res, { viewPreference });
+    return ok(res, { view_preference: viewPreference });
   } catch (error: any) {
     logger.error('Error updating view preference:', error);
     return serverError(res, 'The view preference could not be saved.');
@@ -1165,9 +1176,9 @@ router.put('/view-preference', async (req: express.Request, res: express.Respons
  *                         type: string
  *                       email:
  *                         type: string
- *                       memberType:
+ *                       role:
  *                         type: string
- *                       memberCount:
+ *                       member_count:
  *                         type: integer
  *       400:
  *         description: "`limit` or `cursor` not valid (`invalid_request`)"
@@ -1218,14 +1229,14 @@ router.get('/groups', async (req: express.Request, res: express.Response) => {
       description: row.description,
       email: row.email,
       source: row.source,
-      groupType: row.group_type,
-      externalId: row.external_id,
-      externalUrl: row.external_url,
-      createdAt: row.created_at,
+      group_type: row.group_type,
+      external_id: row.external_id,
+      external_url: row.external_url,
+      created_at: row.created_at,
       role: row.role,
-      membershipSource: row.membership_source,
-      joinedAt: row.joined_at,
-      memberCount: row.member_count,
+      membership_source: row.membership_source,
+      joined_at: row.joined_at,
+      member_count: row.member_count,
     }));
 
     return listReply(res, groups, q);

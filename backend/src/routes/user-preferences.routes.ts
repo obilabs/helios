@@ -5,8 +5,12 @@ import { updatePerson } from '../lib/person-store.js';
 import { logger } from '../utils/logger.js';
 import { fail, notFound, ok, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
+import { retiredNamesCheck } from '../lib/retired-names.js';
 
 const router = express.Router();
+
+/** The keys Helios itself keeps in a person's preferences had other names before. */
+const refusedOldKey = retiredNamesCheck({ viewPreference: 'view_preference', dashboardWidgets: 'dashboard_widgets' });
 
 /**
  * @openapi
@@ -80,7 +84,7 @@ router.get('/', requireAuth, async (req: express.Request, res: express.Response)
  *       200:
  *         description: Preferences updated
  *       400:
- *         description: Invalid preferences
+ *         description: Invalid preferences (`invalid_preferences`), or an old key in them (`invalid_request`)
  *       404:
  *         description: User not found
  */
@@ -96,6 +100,7 @@ router.put('/', requireAuth, async (req: express.Request, res: express.Response)
     if (!preferences || typeof preferences !== 'object') {
       return fail(res, 400, 'invalid_preferences', 'Invalid preferences object');
     }
+    if (refusedOldKey(res, preferences)) return;
 
     // Update user preferences
     const found = await updatePerson(userId, { user_preferences: preferences });
@@ -162,7 +167,7 @@ router.patch('/dashboard-widgets', requireAuth, async (req: express.Request, res
     // Update only dashboard widgets
     const updatedPreferences = {
       ...currentPreferences,
-      dashboardWidgets: widgets
+      dashboard_widgets: widgets
     };
 
     // Save back

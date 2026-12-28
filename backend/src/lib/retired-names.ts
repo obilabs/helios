@@ -55,10 +55,11 @@ export function retiredNamesCheck(retired: Readonly<Record<string, string>>) {
   };
 }
 
-/** The same for a field that kept its name while one of its values got a new one. */
+/** The same for a field that kept its name while one of its values got a new one. A value sent more than once (`?sort_by=a&sort_by=b`) is looked at in full. */
 export function retiredValueCheck(retired: Readonly<Record<string, string>>) {
   return (res: Response, value: unknown): boolean => {
-    const name = Object.keys(retired).find((old) => old === value);
+    const values: unknown[] = value && typeof value === 'object' ? Object.values(value) : [value];
+    const name = Object.keys(retired).find((old) => values.includes(old));
     if (name === undefined) return false;
     badRequest(res, retiredNameMessage(name, retired));
     return true;

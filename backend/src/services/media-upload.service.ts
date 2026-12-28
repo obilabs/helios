@@ -17,19 +17,19 @@ export async function refreshProfileCompleteness(userId: string, touched = true)
 // Supported media types and their constraints
 const MEDIA_CONFIG = {
   voice_intro: {
-    maxDurationSeconds: 60,
-    maxSizeBytes: 5 * 1024 * 1024, // 5MB
-    allowedMimeTypes: ['audio/webm', 'audio/mp3', 'audio/mpeg', 'audio/ogg', 'audio/wav'],
+    max_duration_seconds: 60,
+    max_size_bytes: 5 * 1024 * 1024, // 5MB
+    allowed_mime_types: ['audio/webm', 'audio/mp3', 'audio/mpeg', 'audio/ogg', 'audio/wav'],
   },
   video_intro: {
-    maxDurationSeconds: 120,
-    maxSizeBytes: 50 * 1024 * 1024, // 50MB
-    allowedMimeTypes: ['video/webm', 'video/mp4', 'video/quicktime'],
+    max_duration_seconds: 120,
+    max_size_bytes: 50 * 1024 * 1024, // 50MB
+    allowed_mime_types: ['video/webm', 'video/mp4', 'video/quicktime'],
   },
   name_pronunciation: {
-    maxDurationSeconds: 10,
-    maxSizeBytes: 1 * 1024 * 1024, // 1MB
-    allowedMimeTypes: ['audio/webm', 'audio/mp3', 'audio/mpeg', 'audio/ogg', 'audio/wav'],
+    max_duration_seconds: 10,
+    max_size_bytes: 1 * 1024 * 1024, // 1MB
+    allowed_mime_types: ['audio/webm', 'audio/mp3', 'audio/mpeg', 'audio/ogg', 'audio/wav'],
   },
 };
 
@@ -56,12 +56,12 @@ interface MediaUploadResult {
 
 interface MediaInfo {
   id: string;
-  mediaType: MediaType;
-  fileName: string;
-  durationSeconds: number | null;
+  media_type: MediaType;
+  file_name: string;
+  duration_seconds: number | null;
   transcription: string | null;
-  presignedUrl: string;
-  createdAt: Date;
+  presigned_url: string;
+  created_at: Date;
 }
 
 class MediaUploadService {
@@ -81,24 +81,24 @@ class MediaUploadService {
     }
 
     // Check mime type
-    if (!config.allowedMimeTypes.includes(mimeType)) {
+    if (!config.allowed_mime_types.includes(mimeType)) {
       return {
         valid: false,
-        error: `Invalid file type. Allowed: ${config.allowedMimeTypes.join(', ')}`,
+        error: `Invalid file type. Allowed: ${config.allowed_mime_types.join(', ')}`,
       };
     }
 
     // Check file size
-    if (buffer.length > config.maxSizeBytes) {
-      const maxMB = config.maxSizeBytes / (1024 * 1024);
+    if (buffer.length > config.max_size_bytes) {
+      const maxMB = config.max_size_bytes / (1024 * 1024);
       return { valid: false, error: `File too large. Maximum size: ${maxMB}MB` };
     }
 
     // Check duration if provided
-    if (durationSeconds !== undefined && durationSeconds > config.maxDurationSeconds) {
+    if (durationSeconds !== undefined && durationSeconds > config.max_duration_seconds) {
       return {
         valid: false,
-        error: `Duration too long. Maximum: ${config.maxDurationSeconds} seconds`,
+        error: `Duration too long. Maximum: ${config.max_duration_seconds} seconds`,
       };
     }
 
@@ -217,12 +217,12 @@ class MediaUploadService {
 
       return {
         id: row.id,
-        mediaType: row.media_type,
-        fileName: row.file_name,
-        durationSeconds: row.duration_seconds,
+        media_type: row.media_type,
+        file_name: row.file_name,
+        duration_seconds: row.duration_seconds,
         transcription: row.transcription,
-        presignedUrl,
-        createdAt: row.created_at,
+        presigned_url: presignedUrl,
+        created_at: row.created_at,
       };
     } catch (error: any) {
       logger.error('Failed to get media:', error);

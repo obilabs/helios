@@ -58,6 +58,12 @@ const CONVERTED = [
   'security.routes.ts',
   // Lifecycle
   'lifecycle.routes.ts',
+  // People and the signed-in person
+  'me.routes.ts',
+  'org-chart.routes.ts',
+  'people.routes.ts',
+  'user-preferences.routes.ts',
+  'user.routes.ts',
 ];
 
 const NOT_YET = [
@@ -67,18 +73,13 @@ const NOT_YET = [
   'google-workspace.routes.ts',
   'licenses.routes.ts',
   'mcp.routes.ts',
-  'me.routes.ts',
   'microsoft.routes.ts',
   'modules.routes.ts',
   'mtp.routes.ts',
-  'org-chart.routes.ts',
   'organization.routes.ts',
-  'people.routes.ts',
   'relay.routes.ts',
   'training-contract.routes.ts',
   'two-factor-status.ts',
-  'user-preferences.routes.ts',
-  'user.routes.ts',
   'workspaces.routes.ts',
 ];
 
@@ -161,6 +162,15 @@ describe('converted route files use snake_case fields', () => {
     expect(missing).toEqual([]);
     expect(operations).toBeGreaterThan(60);
   });
+});
+
+it("the guard on a route's target person reads a placeholder that is in the route's own path", () => {
+  // Under any other name the guard finds nobody, and the route refuses everyone.
+  const guarded = typeScriptFiles(ROUTES).flatMap((file) =>
+    [...readFileSync(join(ROUTES, file), 'utf8').matchAll(/^router\.\w+\('([^']+)'.*?guardTarget\((?:'(\w+)')?/gm)]
+      .map(([, path, param = 'userId']) => ({ route: `${file} ${path}`, found: path.split('/').includes(`:${param}`) })));
+  expect(guarded.length).toBeGreaterThan(14);
+  expect(guarded.filter((g) => !g.found)).toEqual([]);
 });
 
 describe('the check itself', () => {

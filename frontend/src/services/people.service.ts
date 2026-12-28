@@ -9,49 +9,49 @@ const PEOPLE = '/api/v1/people';
 export interface PersonCard {
   id: string;
   email: string;
-  firstName: string;
-  lastName: string;
-  fullName: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
   job_title_name?: string;
   department?: string;
   location?: string;
   photo_url?: string;
-  hasMedia: boolean;
-  hasVoiceIntro: boolean;
-  hasVideoIntro: boolean;
-  interestCount: number;
-  expertiseCount: number;
-  isNewJoiner: boolean;
+  has_media: boolean;
+  has_voice_intro: boolean;
+  has_video_intro: boolean;
+  interest_count: number;
+  expertise_count: number;
+  is_new_joiner: boolean;
 }
 
 export interface PersonProfile {
   id: string;
   email: string;
-  firstName: string;
-  lastName: string;
-  fullName: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
   job_title_name?: string;
   department?: string;
   location?: string;
   photo_url?: string;
   pronouns?: string;
   bio?: string;
-  currentStatus?: string;
-  startDate?: string;
+  current_status?: string;
+  start_date?: string;
   mobile_phone?: string;
   work_phone?: string;
   timezone?: string;
-  organizationalUnit?: string;
+  organizational_unit?: string;
   employment_type_name?: string;
   reports_to_id?: string;
   manager?: {
     id: string;
-    firstName: string;
-    lastName: string;
+    first_name: string;
+    last_name: string;
     email: string;
     job_title_name?: string;
   };
-  funFacts?: Array<{
+  fun_facts?: Array<{
     id: string;
     emoji?: string;
     content: string;
@@ -61,18 +61,18 @@ export interface PersonProfile {
     interest: string;
     category?: string;
   }>;
-  expertiseTopics?: Array<{
+  expertise_topics?: Array<{
     id: string;
     topic: string;
-    skillLevel?: string;
+    skill_level?: string;
   }>;
   media?: {
-    hasVoiceIntro: boolean;
-    hasVideoIntro: boolean;
-    hasNamePronunciation: boolean;
+    has_voice_intro: boolean;
+    has_video_intro: boolean;
+    has_name_pronunciation: boolean;
   };
-  profileCompleteness?: number;
-  isNewJoiner?: boolean;
+  profile_completeness?: number;
+  is_new_joiner?: boolean;
 }
 
 export interface FilterOptions {
@@ -87,10 +87,10 @@ export interface ListPeopleParams {
   limit?: number;
   /** The `nextCursor` of the previous page. */
   cursor?: string;
-  sortBy?: 'name' | 'department' | 'startDate';
-  sortOrder?: 'asc' | 'desc';
-  newJoinersOnly?: boolean;
-  hasMedia?: boolean;
+  sort_by?: 'name' | 'department' | 'start_date';
+  sort_order?: 'asc' | 'desc';
+  new_joiners_only?: boolean;
+  has_media?: boolean;
 }
 
 /** The first page of a list path, or [] when the request fails. */
@@ -118,10 +118,10 @@ class PeopleService {
       if (params.location) queryParams.set('location', params.location);
       if (params.limit) queryParams.set('limit', params.limit.toString());
       if (params.cursor) queryParams.set('cursor', params.cursor);
-      if (params.sortBy) queryParams.set('sortBy', params.sortBy);
-      if (params.sortOrder) queryParams.set('sortOrder', params.sortOrder);
-      if (params.newJoinersOnly) queryParams.set('newJoinersOnly', 'true');
-      if (params.hasMedia) queryParams.set('hasMedia', 'true');
+      if (params.sort_by) queryParams.set('sort_by', params.sort_by);
+      if (params.sort_order) queryParams.set('sort_order', params.sort_order);
+      if (params.new_joiners_only) queryParams.set('new_joiners_only', 'true');
+      if (params.has_media) queryParams.set('has_media', 'true');
 
       const page = await apiPage<PersonCard>(`${PEOPLE}?${queryParams}`);
       return { people: page.data, nextCursor: page.next_cursor };
@@ -189,9 +189,9 @@ class PeopleService {
   async getPersonMedia(
     personId: string,
     mediaType: 'voice_intro' | 'video_intro' | 'name_pronunciation'
-  ): Promise<{ presignedUrl: string } | null> {
+  ): Promise<{ presigned_url: string } | null> {
     try {
-      return await api<{ presignedUrl: string }>(`${PEOPLE}/${encodeURIComponent(personId)}/media/${mediaType}`);
+      return await api<{ presigned_url: string }>(`${PEOPLE}/${encodeURIComponent(personId)}/media/${mediaType}`);
     } catch (error) {
       console.error('Error getting person media:', error);
       return null;

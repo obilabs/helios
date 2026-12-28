@@ -19,9 +19,14 @@ describe('changeOwnPassword reads core reply shapes', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('a change is `{ data: { signedOut: true } }`', async () => {
-    vi.stubGlobal('fetch', reply(200, { data: { signedOut: true, message: 'Password changed.' } }));
+  it('a change is `{ data: { signed_out: true } }`', async () => {
+    vi.stubGlobal('fetch', reply(200, { data: { signed_out: true, message: 'Password changed.' } }));
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ id: 'p1' }), removeItem: () => undefined });
     expect(await changeOwnPassword('current-pass-1', 'brand-new-pass-2')).toEqual({ ok: true });
+    const [path, init] = vi.mocked(fetch).mock.calls[0];
+    expect([path, JSON.parse(init!.body as string)]).toEqual([
+      '/api/v1/user/change-password', { person_id: 'p1', current_password: 'current-pass-1', new_password: 'brand-new-pass-2' },
+    ]);
   });
 
   it('a refusal shows the message of core\'s error body', async () => {
