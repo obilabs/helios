@@ -197,8 +197,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - `/auth/verify-setup-token` answers `first_name` and `last_name`;
     `/auth/setup-password` answers `google_password_set`. The sign-in library's
     own routes (`/api/auth/*`) do not change.
-  - `GET /stats` (and `/google-workspace/organization-stats/{organizationId}`)
-    answers the names of `GET /dashboard/stats`: `person_count` (it was
+  - `GET /stats` (and
+    `/api/v1/google-workspace/organization-stats/{organizationId}`) answers the
+    names of `GET /api/v1/dashboard/stats`: `person_count` (it was
     `totalUsers`), `suspended_count` (`suspendedUsers`, and `disabledUsers` for
     Microsoft 365), `admin_count` (`adminUsers`), `last_synced_at` (`lastSync`)
     and, under `helios`, `active_count` (`activeUsers`).
@@ -206,10 +207,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     they were ever saved. They are stored under the new names, and a stored set
     that does not hold exactly the known settings is not used. Until it is
     saved again:
-    - nothing syncs. A manual sync (`/google-workspace/sync-now`,
-      `/modules/google-workspace/sync`, `/microsoft/sync`) answers 409
-      `sync_settings_need_saving`, and connecting or enabling Google Workspace
-      answers `syncTriggered: false`;
+    - nothing syncs. A manual sync (`/api/v1/google-workspace/sync-now`,
+      `/api/v1/modules/google-workspace/sync`, `/api/v1/microsoft/sync`)
+      answers 409 `sync_settings_need_saving`, and connecting or enabling
+      Google Workspace answers `syncTriggered: false`;
     - deleting a person keeps their Google account, unless the request names a
       `google_action`;
     - `/sync-settings`, and `schedule` in `/sync-status`, answer
