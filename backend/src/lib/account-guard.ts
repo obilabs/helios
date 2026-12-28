@@ -320,7 +320,7 @@ export async function checkPlatformRelink(
     [organizationId, source, String(externalId), storedId(String(externalId))],
   );
   const holders = new Set<string>(r.rows.map((row: { person_id: string }) => row.person_id));
-  if (personId) holders.delete(storedId(personId) ?? personId);
+  if (personId) holders.delete(personId);
   for (const holder of holders) {
     // The caller's own outside account stays the caller's: moving it to
     // someone else would move the caller's sign-in with it.
