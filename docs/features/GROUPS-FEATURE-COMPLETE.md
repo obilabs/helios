@@ -10,30 +10,30 @@ Implemented full CRUD operations for Google Workspace Groups management, includi
 
 ### API Endpoints Added (backend/src/routes/google-workspace.routes.ts)
 
-1. **GET /api/v1/google-workspace/groups/:groupId/members**
+1. **GET /api/v1/google-workspace/groups/:group_id/members**
    - Retrieves all members of a specific group
-   - Query param: `organizationId` (required)
+   - Query param: `organization_id` (required)
    - Returns: List of group members with roles, types, and status
 
-2. **POST /api/v1/google-workspace/groups/:groupId/members**
+2. **POST /api/v1/google-workspace/groups/:group_id/members**
    - Adds a new member to a group
-   - Body: `{ organizationId, email, role? }`
+   - Body: `{ organization_id, email, role? }`
    - Role options: MEMBER (default), MANAGER, OWNER
    - Validation: Email format, role validation
 
-3. **DELETE /api/v1/google-workspace/groups/:groupId/members/:memberEmail**
+3. **DELETE /api/v1/google-workspace/groups/:group_id/members/:member_email**
    - Removes a member from a group
-   - Query param: `organizationId` (required)
-   - URL param: `memberEmail` (URL encoded)
+   - Query param: `organization_id` (required)
+   - URL param: `member_email` (URL encoded)
 
 4. **POST /api/v1/google-workspace/groups**
    - Creates a new Google Workspace group
-   - Body: `{ organizationId, email, name, description? }`
+   - Body: `{ organization_id, email, name, description? }`
    - Validation: Email format, name required
 
-5. **PATCH /api/v1/google-workspace/groups/:groupId**
+5. **PATCH /api/v1/google-workspace/groups/:group_id**
    - Updates group settings (name, description)
-   - Body: `{ organizationId, name?, description? }`
+   - Body: `{ organization_id, name?, description? }`
    - Partial updates supported
 
 ### Service Methods Added (backend/src/services/google-workspace.service.ts)

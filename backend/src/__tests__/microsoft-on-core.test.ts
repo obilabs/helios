@@ -51,7 +51,7 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({ authenticateToken: au
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../services/microsoft-graph.service.js', () => ({ microsoftGraphService: ms }));
 jest.unstable_mockModule('../services/microsoft-sync.service.js', () => ({ microsoftSyncService: msSync }));
-jest.unstable_mockModule('../services/migration/migration-plan.service.js', () => ({ migrationPlanService: plan }));
+jest.unstable_mockModule('../services/migration/migration-plan.service.js', () => ({ migrationPlanService: plan, OutdatedMigrationPlanError: class extends Error {} }));
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws }));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   securityAudit: { log: jest.fn(async () => undefined) },
@@ -81,16 +81,16 @@ function app(): Express {
 
 // Built at run time so no fixture looks like a stored secret.
 const SECRET = ['fixture', 'client', 'value'].join('-');
-const CREDS = { microsoft_tenant_id: 't-1', clientId: 'c-1', clientSecret: SECRET };
+const CREDS = { microsoft_tenant_id: 't-1', client_id: 'c-1', client_secret: SECRET };
 const DB_TEXT = 'relation "ms_synced_users" does not exist';
 const GRAPH_TEXT = 'Request_ResourceNotFound: graph said no';
 
 const LICENSE = {
   id: 'l1', source: 'microsoft_365', external_id: 's1', name: 'E3', sku_code: 'SPE_E3', seat_unit: 'seat',
   seat_count: 5, seats_assigned: 2, seats_available: 3, last_synced_at: '2026-12-21T10:00:00.000Z',
-  service_plans: [{ servicePlanName: 'EXCHANGE_S_ENTERPRISE' }],
+  service_plans: [{ service_plan_id: 'sp1', service_plan_name: 'EXCHANGE_S_ENTERPRISE', provisioning_status: 'Success', applies_to: 'User' }],
 };
-const USER = { id: 'u1', ms_id: 'msu1', upn: 'pat@example.com', display_name: 'Pat', assigned_licenses: [{ skuId: 's1' }] };
+const USER = { id: 'u1', ms_id: 'msu1', upn: 'pat@example.com', display_name: 'Pat', assigned_licenses: [{ sku_id: 's1', disabled_plans: [] as string[] }] };
 const GROUP = { id: 'g1', ms_id: 'msg1', display_name: 'Team' };
 const WORKSPACE = { id: 'w1', name: 'Ops' };
 
@@ -112,19 +112,19 @@ function answer(sql: string): { rows: any[]; rowCount?: number } {
   return { rows: [], rowCount: 1 };
 }
 
-const PLAN = { organizationId: 'org-1', targets: [] as unknown[] };
+const PLAN = { organization_id: 'org-1', targets: [] as unknown[] };
 
 beforeEach(() => {
   for (const f of [query, beginAudit, auditDone, disconnectPlatform, ...Object.values(ms), ...Object.values(msSync),
     ...Object.values(plan), ...Object.values(gws)]) f.mockReset();
   query.mockImplementation(async (sql: string) => answer(sql));
-  ms.testConnection.mockResolvedValue({ success: true, message: 'Successfully connected to Microsoft 365', details: { displayName: 'Contoso' } });
+  ms.testConnection.mockResolvedValue({ success: true, message: 'Successfully connected to Microsoft 365', details: { display_name: 'Contoso' } });
   ms.storeCredentials.mockResolvedValue({ success: true, message: 'saved' });
   ms.removeCredentials.mockResolvedValue({ success: true, message: 'Microsoft 365 disconnected successfully' });
   ms.initialize.mockResolvedValue(true);
   ms.createGroup.mockResolvedValue({ id: 'msg9', displayName: 'New', groupTypes: [] });
   for (const m of ['updateGroup', 'deleteGroup', 'addGroupMember', 'removeGroupMember', 'assignLicense', 'removeLicense']) ms[m].mockResolvedValue(undefined);
-  msSync.getSyncStatus.mockResolvedValue({ isConfigured: true, isActive: true, syncStatus: 'ok', lastSyncAt: null, syncError: null, stats: { users: 3, groups: 2, licenses: 1 } });
+  msSync.getSyncStatus.mockResolvedValue({ is_configured: true, is_active: true, sync_status: 'ok', last_sync_at: null, sync_error: null, stats: { users: 3, groups: 2, licenses: 1 } });
   msSync.syncAll.mockResolvedValue({ success: true });
   plan.loadPlan.mockResolvedValue(PLAN);
   plan.generateDefaultPlan.mockResolvedValue(PLAN);
@@ -133,10 +133,10 @@ beforeEach(() => {
   plan.savePlan.mockResolvedValue(undefined);
   plan.toGoogleMigrationCsv.mockReturnValue('Source Email,Destination Email\n');
   plan.toGoogleScopeCsv.mockReturnValue('Source OneDrive User\n');
-  plan.provisionMigrationDestinations.mockResolvedValue({ dryRun: true, actions: [] });
+  plan.provisionMigrationDestinations.mockResolvedValue({ execute: false, would_create: 0 });
   gws.fetchDataMigrationActivity.mockResolvedValue({ summary: { events: 0 } });
   gws.getLicenseInventory.mockResolvedValue({ success: false });
-  gws.getLicenseUsers.mockResolvedValue({ success: true, users: [{ userId: 'a@example.com' }, { userId: 'b@example.com' }, { userId: 'c@example.com' }] });
+  gws.getLicenseUsers.mockResolvedValue({ success: true, users: [{ email: 'a@example.com' }, { email: 'b@example.com' }, { email: 'c@example.com' }] });
   auditDone.mockResolvedValue(undefined);
   beginAudit.mockResolvedValue({ done: auditDone });
   disconnectPlatform.mockResolvedValue({ accountsRemoved: 3, peopleDeleted: 2 });
@@ -166,14 +166,14 @@ const ROUTES: Array<[string, string, string, object?]> = [
   ['get', `${M}/users/u1`, 'people:read'],
   ['get', `${M}/groups`, 'groups:read'],
   ['get', `${M}/groups/g1`, 'groups:read'],
-  ['post', `${M}/groups`, 'groups:write', { displayName: 'New' }],
-  ['patch', `${M}/groups/g1`, 'groups:write', { displayName: 'Renamed' }],
+  ['post', `${M}/groups`, 'groups:write', { display_name: 'New' }],
+  ['patch', `${M}/groups/g1`, 'groups:write', { display_name: 'Renamed' }],
   ['delete', `${M}/groups/g1`, 'groups:delete'],
-  ['post', `${M}/groups/g1/members`, 'groups:write', { userId: 'u1' }],
+  ['post', `${M}/groups/g1/members`, 'groups:write', { microsoft_account_id: 'u1' }],
   ['delete', `${M}/groups/g1/members/u1`, 'groups:delete'],
   ['get', `${M}/licenses`, 'platform_licenses:read'],
   ['get', `${M}/users/u1/licenses`, 'platform_licenses:read'],
-  ['post', `${M}/users/u1/licenses`, 'platform_licenses:write', { skuIds: ['s1'] }],
+  ['post', `${M}/users/u1/licenses`, 'platform_licenses:write', { sku_ids: ['s1'] }],
   ['delete', `${M}/users/u1/licenses/s1`, 'platform_licenses:write'],
   ['get', `${M}/migration/plan`, 'admin:full'],
   ['put', `${M}/migration/plan`, 'admin:full', { plan: PLAN }],
@@ -229,7 +229,7 @@ const OUTCOMES: Case[] = [
   withCase('connect: Microsoft refuses', 400, 'connection_failed', fails(ms.testConnection, { success: false, message: 'Invalid client ID or secret', error: 'invalid_client' }), 'post', `${M}/connect`, CREDS),
   withCase('connect: not stored', 500, 'internal_error', fails(ms.storeCredentials, { success: false, message: `Failed to save credentials: ${DB_TEXT}` }), 'post', `${M}/connect`, CREDS),
   withCase('connect: throws', 500, 'internal_error', throws(ms.testConnection), 'post', `${M}/connect`, CREDS),
-  withCase('test: a credential missing', 400, 'validation_failed', none, 'post', `${M}/test`, { clientId: 'c-1' }),
+  withCase('test: a credential missing', 400, 'validation_failed', none, 'post', `${M}/test`, { client_id: 'c-1' }),
   withCase('test: Microsoft refuses', 400, 'connection_failed', fails(ms.testConnection, { success: false, message: 'Invalid client ID or secret' }), 'post', `${M}/test`, CREDS),
   withCase('test: throws', 500, 'internal_error', throws(ms.testConnection), 'post', `${M}/test`, CREDS),
   withCase('sync: throws', 500, 'internal_error', () => msSync.syncAll.mockImplementation(() => { throw new Error(DB_TEXT); }), 'post', `${M}/sync`, {}),
@@ -244,28 +244,28 @@ const OUTCOMES: Case[] = [
   withCase('group: throws', 500, 'internal_error', dbThrows, 'get', `${M}/groups/g1`),
   // Group writes
   withCase('create group: no name', 400, 'validation_failed', none, 'post', `${M}/groups`, { description: 'x' }),
-  withCase('create group: dynamic', 400, 'group_not_manageable', none, 'post', `${M}/groups`, { displayName: 'D', groupTypes: ['DynamicMembership'] }),
-  withCase('create group: distribution list', 400, 'group_not_manageable', none, 'post', `${M}/groups`, { displayName: 'D', mailEnabled: true }),
-  withCase('create group: role-assignable', 400, 'group_not_manageable', none, 'post', `${M}/groups`, { displayName: 'D', isAssignableToRole: true }),
-  withCase('create group: not configured', 400, 'not_configured', fails(ms.initialize, false), 'post', `${M}/groups`, { displayName: 'New' }),
-  withCase('create group: Microsoft refuses', 500, 'internal_error', throws(ms.createGroup), 'post', `${M}/groups`, { displayName: 'New' }),
-  withCase('update group: not found', 404, 'not_found', noRow('ms_synced_groups'), 'patch', `${M}/groups/g1`, { displayName: 'Renamed' }),
-  withCase('update group: not configured', 400, 'not_configured', fails(ms.initialize, false), 'patch', `${M}/groups/g1`, { displayName: 'Renamed' }),
+  withCase('create group: dynamic', 400, 'group_not_manageable', none, 'post', `${M}/groups`, { display_name: 'D', group_types: ['DynamicMembership'] }),
+  withCase('create group: distribution list', 400, 'group_not_manageable', none, 'post', `${M}/groups`, { display_name: 'D', mail_enabled: true }),
+  withCase('create group: role-assignable', 400, 'group_not_manageable', none, 'post', `${M}/groups`, { display_name: 'D', is_assignable_to_role: true }),
+  withCase('create group: not configured', 400, 'not_configured', fails(ms.initialize, false), 'post', `${M}/groups`, { display_name: 'New' }),
+  withCase('create group: Microsoft refuses', 500, 'internal_error', throws(ms.createGroup), 'post', `${M}/groups`, { display_name: 'New' }),
+  withCase('update group: not found', 404, 'not_found', noRow('ms_synced_groups'), 'patch', `${M}/groups/g1`, { display_name: 'Renamed' }),
+  withCase('update group: not configured', 400, 'not_configured', fails(ms.initialize, false), 'patch', `${M}/groups/g1`, { display_name: 'Renamed' }),
   withCase('update group: nothing to change', 400, 'validation_failed', none, 'patch', `${M}/groups/g1`, { other: 1 }),
-  withCase('update group: Microsoft refuses', 500, 'internal_error', throws(ms.updateGroup), 'patch', `${M}/groups/g1`, { displayName: 'Renamed' }),
+  withCase('update group: Microsoft refuses', 500, 'internal_error', throws(ms.updateGroup), 'patch', `${M}/groups/g1`, { display_name: 'Renamed' }),
   withCase('delete group: not found', 404, 'not_found', noRow('ms_synced_groups'), 'delete', `${M}/groups/g1`),
   withCase('delete group: not configured', 400, 'not_configured', fails(ms.initialize, false), 'delete', `${M}/groups/g1`),
   withCase('delete group: Microsoft refuses', 500, 'internal_error', throws(ms.deleteGroup), 'delete', `${M}/groups/g1`),
-  withCase('add member: no userId', 400, 'validation_failed', none, 'post', `${M}/groups/g1/members`, {}),
-  withCase('add member: group not found', 404, 'not_found', noRow('ms_synced_groups'), 'post', `${M}/groups/g1/members`, { userId: 'u1' }),
-  withCase('add member: user not found', 404, 'not_found', noRow('ms_synced_users'), 'post', `${M}/groups/g1/members`, { userId: 'u1' }),
-  withCase('add member: not configured', 400, 'not_configured', fails(ms.initialize, false), 'post', `${M}/groups/g1/members`, { userId: 'u1' }),
-  withCase('add member: audit row not written', 500, 'internal_error', fails(beginAudit, null), 'post', `${M}/groups/g1/members`, { userId: 'u1' }),
-  withCase('add member: Microsoft refuses', 500, 'internal_error', throws(ms.addGroupMember), 'post', `${M}/groups/g1/members`, { userId: 'u1' }),
+  withCase('add member: no microsoft_account_id', 400, 'validation_failed', none, 'post', `${M}/groups/g1/members`, {}),
+  withCase('add member: group not found', 404, 'not_found', noRow('ms_synced_groups'), 'post', `${M}/groups/g1/members`, { microsoft_account_id: 'u1' }),
+  withCase('add member: user not found', 404, 'not_found', noRow('ms_synced_users'), 'post', `${M}/groups/g1/members`, { microsoft_account_id: 'u1' }),
+  withCase('add member: not configured', 400, 'not_configured', fails(ms.initialize, false), 'post', `${M}/groups/g1/members`, { microsoft_account_id: 'u1' }),
+  withCase('add member: audit row not written', 500, 'internal_error', fails(beginAudit, null), 'post', `${M}/groups/g1/members`, { microsoft_account_id: 'u1' }),
+  withCase('add member: Microsoft refuses', 500, 'internal_error', throws(ms.addGroupMember), 'post', `${M}/groups/g1/members`, { microsoft_account_id: 'u1' }),
   withCase('add member: Helios copy not written', 200, '', () => query.mockImplementation(async (sql: string) => {
     if (sql.includes('INSERT INTO ms_group_memberships')) throw new Error(DB_TEXT);
     return answer(sql);
-  }), 'post', `${M}/groups/g1/members`, { userId: 'u1' }),
+  }), 'post', `${M}/groups/g1/members`, { microsoft_account_id: 'u1' }),
   withCase('remove member: Microsoft refuses', 500, 'internal_error', throws(ms.removeGroupMember), 'delete', `${M}/groups/g1/members/u1`),
   // Licences
   withCase('licences: throws', 500, 'internal_error', dbThrows, 'get', `${M}/licenses`),
@@ -273,16 +273,16 @@ const OUTCOMES: Case[] = [
   withCase('user licences: none assigned', 200, '', () => query.mockImplementation(async (sql: string) =>
     (sql.includes('FROM ms_synced_users') ? { rows: [{ assigned_licenses: [] }] } : answer(sql))), 'get', `${M}/users/u1/licenses`),
   withCase('user licences: throws', 500, 'internal_error', dbThrows, 'get', `${M}/users/u1/licenses`),
-  withCase('assign: no SKU', 400, 'validation_failed', none, 'post', `${M}/users/u1/licenses`, { skuIds: [] }),
-  withCase('assign: user not found', 404, 'not_found', noRow('ms_synced_users'), 'post', `${M}/users/u1/licenses`, { skuIds: ['s1'] }),
-  withCase('assign: not configured', 400, 'not_configured', fails(ms.initialize, false), 'post', `${M}/users/u1/licenses`, { skuIds: ['s1'] }),
-  withCase('assign: Microsoft refuses', 500, 'internal_error', throws(ms.assignLicense), 'post', `${M}/users/u1/licenses`, { skuIds: ['s1'] }),
+  withCase('assign: no SKU', 400, 'validation_failed', none, 'post', `${M}/users/u1/licenses`, { sku_ids: [] }),
+  withCase('assign: user not found', 404, 'not_found', noRow('ms_synced_users'), 'post', `${M}/users/u1/licenses`, { sku_ids: ['s1'] }),
+  withCase('assign: not configured', 400, 'not_configured', fails(ms.initialize, false), 'post', `${M}/users/u1/licenses`, { sku_ids: ['s1'] }),
+  withCase('assign: Microsoft refuses', 500, 'internal_error', throws(ms.assignLicense), 'post', `${M}/users/u1/licenses`, { sku_ids: ['s1'] }),
   withCase('remove licence: user not found', 404, 'not_found', noRow('ms_synced_users'), 'delete', `${M}/users/u1/licenses/s1`),
   withCase('remove licence: not configured', 400, 'not_configured', fails(ms.initialize, false), 'delete', `${M}/users/u1/licenses/s1`),
   withCase('remove licence: Microsoft refuses', 500, 'internal_error', throws(ms.removeLicense), 'delete', `${M}/users/u1/licenses/s1`),
   // Migration
   withCase('plan: throws', 500, 'internal_error', throws(plan.loadPlan, DB_TEXT), 'get', `${M}/migration/plan`),
-  withCase('save plan: not this organization', 400, 'validation_failed', none, 'put', `${M}/migration/plan`, { plan: { organizationId: 'org-2', targets: [] } }),
+  withCase('save plan: not this organization', 400, 'validation_failed', none, 'put', `${M}/migration/plan`, { plan: { organization_id: 'org-2', targets: [] } }),
   withCase('save plan: throws', 500, 'internal_error', throws(plan.savePlan, DB_TEXT), 'put', `${M}/migration/plan`, { plan: PLAN }),
   withCase('plan CSV: throws', 500, 'internal_error', throws(plan.loadPlan, DB_TEXT), 'get', `${M}/migration/plan/csv`),
   withCase('scope CSV: throws', 500, 'internal_error', throws(plan.loadPlan, DB_TEXT), 'get', `${M}/migration/plan/scope-csv`),
@@ -370,7 +370,7 @@ describe('Microsoft, licence and workspace routes: core reply shapes', () => {
   });
 
   it('a validation refusal names the field and the rule, never the value', async () => {
-    const res = await send('post', `${M}/connect`, 'admin', { microsoft_tenant_id: 't-1', clientSecret: SECRET });
+    const res = await send('post', `${M}/connect`, 'admin', { microsoft_tenant_id: 't-1', client_secret: SECRET });
     expect(res.body).toEqual({ error: {
       code: 'validation_failed',
       message: 'Tenant ID, Client ID, and Client Secret are required',
@@ -386,11 +386,11 @@ describe('Microsoft, licence and workspace routes: core reply shapes', () => {
   });
 
   it('connection: what the screens read', async () => {
-    expect((await send('get', `${M}/status`, 'admin')).body.data).toMatchObject({ isConfigured: true, stats: { users: 3 } });
+    expect((await send('get', `${M}/status`, 'admin')).body.data).toMatchObject({ is_configured: true, stats: { users: 3 } });
     expect((await send('post', `${M}/test`, 'admin', CREDS)).body)
-      .toEqual({ data: { message: 'Successfully connected to Microsoft 365', details: { displayName: 'Contoso' } } });
+      .toEqual({ data: { message: 'Successfully connected to Microsoft 365', details: { display_name: 'Contoso' } } });
     const connected = await send('post', `${M}/connect`, 'admin', CREDS);
-    expect(connected.body).toEqual({ data: { connected: true, details: { displayName: 'Contoso' } } });
+    expect(connected.body).toEqual({ data: { connected: true, details: { display_name: 'Contoso' } } });
     expect(JSON.stringify(connected.body)).not.toContain(SECRET);
     expect((await send('post', `${M}/sync`, 'admin', {})).body).toEqual({ data: { started: true } });
     expect((await send('delete', `${M}/disconnect`, 'admin')).body).toEqual({ data: { disconnected: true } });
@@ -420,28 +420,28 @@ describe('Microsoft, licence and workspace routes: core reply shapes', () => {
   });
 
   it('writes answer what changed', async () => {
-    expect((await send('post', `${M}/groups`, 'admin', { displayName: 'New' })).body).toEqual({ data: { id: 'msg9', displayName: 'New', groupTypes: [] } });
-    expect((await send('patch', `${M}/groups/g1`, 'admin', { displayName: 'Renamed' })).body).toEqual({ data: { updated: true, id: 'g1' } });
+    expect((await send('post', `${M}/groups`, 'admin', { display_name: 'New' })).body).toEqual({ data: { ms_id: 'msg9', display_name: 'New', group_types: [] } });
+    expect((await send('patch', `${M}/groups/g1`, 'admin', { display_name: 'Renamed' })).body).toEqual({ data: { updated: true, id: 'g1' } });
     expect((await send('delete', `${M}/groups/g1`, 'admin')).body).toEqual({ data: { deleted: true, id: 'g1' } });
-    expect((await send('post', `${M}/groups/g1/members`, 'admin', { userId: 'u1' })).body).toEqual({ data: { added: true, groupId: 'g1', userId: 'u1' } });
-    expect((await send('delete', `${M}/groups/g1/members/u1`, 'admin')).body).toEqual({ data: { removed: true, groupId: 'g1', userId: 'u1' } });
-    expect((await send('post', `${M}/users/u1/licenses`, 'admin', { skuIds: ['s1'] })).body).toEqual({ data: { assigned: true, userId: 'u1', skuIds: ['s1'] } });
-    expect((await send('delete', `${M}/users/u1/licenses/s1`, 'admin')).body).toEqual({ data: { removed: true, userId: 'u1', skuId: 's1' } });
+    expect((await send('post', `${M}/groups/g1/members`, 'admin', { microsoft_account_id: 'u1' })).body).toEqual({ data: { added: true, group_id: 'g1', microsoft_account_id: 'u1' } });
+    expect((await send('delete', `${M}/groups/g1/members/u1`, 'admin')).body).toEqual({ data: { removed: true, group_id: 'g1', microsoft_account_id: 'u1' } });
+    expect((await send('post', `${M}/users/u1/licenses`, 'admin', { sku_ids: ['s1'] })).body).toEqual({ data: { assigned: true, microsoft_account_id: 'u1', sku_ids: ['s1'] } });
+    expect((await send('delete', `${M}/users/u1/licenses/s1`, 'admin')).body).toEqual({ data: { removed: true, microsoft_account_id: 'u1', sku_id: 's1' } });
     expect((await send('post', W, 'admin', { name: 'Ops' })).body).toEqual({ data: WORKSPACE });
     expect((await send('post', `${W}/w1/members`, 'admin', { userId: 'p-1' })).body).toEqual({ data: { added: true, workspaceId: 'w1', userId: 'p-1', role: 'member' } });
   });
 
   it('a group kind Microsoft cannot manage is refused with the reason', async () => {
-    const res = await send('post', `${M}/groups`, 'admin', { displayName: 'D', groupTypes: ['DynamicMembership'] });
+    const res = await send('post', `${M}/groups`, 'admin', { display_name: 'D', group_types: ['DynamicMembership'] });
     expect(res.body.error.message).toMatch(/Dynamic-membership groups require Entra ID P1/);
     expect(ms.createGroup).not.toHaveBeenCalled();
   });
 
   it('migration: the plan, the provisioning result and the status window', async () => {
-    expect((await send('get', `${M}/migration/plan`, 'admin')).body).toEqual({ data: { plan: PLAN, validation: { ok: true } } });
+    expect((await send('get', `${M}/migration/plan`, 'admin')).body).toEqual({ data: { plan: PLAN, validation: { ok: true }, saved_plan_outdated: false } });
     expect((await send('put', `${M}/migration/plan`, 'admin', { plan: PLAN })).body).toEqual({ data: { plan: PLAN, validation: { ok: true } } });
-    expect((await send('post', `${M}/migration/provision`, 'admin', {})).body).toEqual({ data: { dryRun: true, actions: [] } });
-    expect((await send('get', `${M}/migration/status?days=7`, 'admin')).body).toEqual({ data: { summary: { events: 0 }, windowDays: 7 } });
+    expect((await send('post', `${M}/migration/provision`, 'admin', {})).body).toEqual({ data: { execute: false, would_create: 0 } });
+    expect((await send('get', `${M}/migration/status?days=7`, 'admin')).body).toEqual({ data: { summary: { events: 0 }, window_days: 7 } });
   });
 
   it('licence overview answers the platform_licenses fields and a summary per source; the users of a Google licence are a list paged in memory', async () => {
@@ -457,8 +457,8 @@ describe('Microsoft, licence and workspace routes: core reply shapes', () => {
     // Nothing on these routes writes a licence (the table is filled by sync only).
     expect(query.mock.calls.filter((c) => /INSERT|UPDATE|DELETE/i.test(String(c[0])))).toEqual([]);
     const first = await send('get', `${L}/Google-Apps/s1/users?limit=2`, 'admin');
-    expect(first.body.data).toEqual([{ userId: 'a@example.com' }, { userId: 'b@example.com' }]);
+    expect(first.body.data).toEqual([{ email: 'a@example.com' }, { email: 'b@example.com' }]);
     const second = await send('get', `${L}/Google-Apps/s1/users?limit=2&cursor=${first.body.next_cursor}`, 'admin');
-    expect(second.body).toEqual({ data: [{ userId: 'c@example.com' }], next_cursor: null });
+    expect(second.body).toEqual({ data: [{ email: 'c@example.com' }], next_cursor: null });
   });
 });

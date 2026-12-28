@@ -16,11 +16,6 @@ import { notReported, seatTotalText } from '../lib/licenseText';
 type License = LicenseRow;
 type Source = License['source'];
 
-interface LicenseUser {
-  email: string;
-  userId: string;
-}
-
 const PLATFORM: Record<Source, { short: string; long: string; badge: string }> = {
   google_workspace: { short: 'Google', long: 'Google Workspace', badge: 'google' },
   microsoft_365: { short: 'Microsoft', long: 'Microsoft 365', badge: 'microsoft' },
@@ -59,7 +54,7 @@ const Licenses: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | Source>('all');
   const [selectedLicense, setSelectedLicense] = useState<License | null>(null);
-  const [licenseUsers, setLicenseUsers] = useState<LicenseUser[]>([]);
+  const [licenseUsers, setLicenseUsers] = useState<Array<{ email: string }>>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [usersError, setUsersError] = useState<string | null>(null);
   const [googleSync, setGoogleSync] = useState<GoogleLicensesSync | null>(null);
@@ -93,7 +88,7 @@ const Licenses: React.FC = () => {
       // A Google licence's external_id is productId/skuId.
       const [productId, skuId] = license.external_id.split('/');
       // Every holder, every page.
-      setLicenseUsers(await listLicenseUsers<LicenseUser>(productId, skuId ?? ''));
+      setLicenseUsers(await listLicenseUsers(productId, skuId ?? ''));
     } catch (err) {
       setLicenseUsers([]);
       setUsersError(messageOf(err, 'Could not read the users from Google Workspace'));

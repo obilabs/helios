@@ -72,7 +72,7 @@ describe('Licenses', () => {
   it("an admin sees the same read-only seats, and opens a Google licence's holders", async () => {
     const api = fakeApi({
       [OVERVIEW]: overview,
-      'GET /api/v1/organization/licenses/Google-Apps/1010020025/users': page([{ email: 'pat@example.com', userId: 'pat@example.com' }]),
+      'GET /api/v1/organization/licenses/Google-Apps/1010020025/users': page([{ email: 'pat@example.com' }]),
     });
     const { user } = renderPage(<Licenses />, { permissions: ['admin:full'] });
 

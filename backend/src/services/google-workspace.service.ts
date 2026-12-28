@@ -26,7 +26,11 @@ import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.j
 import { isNoCalendarError } from '../lib/google-calendar-errors.js';
 import { googleConnectionErrorMessage } from '../utils/google-connection-error.js';
 import { readAllPages } from '../lib/list-paging.js';
-import { fromGoogleUser, toGoogleManager, toGoogleOrganizations, type GoogleUserLists } from '../lib/google-user.js';
+import {
+  fromGoogleBuilding, fromGoogleCalendarResource, fromGoogleGroup, fromGoogleLicenseAssignment, fromGoogleOrgUnit, fromGoogleUser,
+  toGoogleManager, toGoogleOrganizations,
+  type GoogleGroupMetadata, type GoogleGroupReply, type GoogleModuleConfig, type GoogleUserLists, type OrgUnitReply,
+} from '../lib/google-user.js';
 
 /** What Google says about a person's live account (GoogleWorkspaceService.findLiveAccount). */
 export type LiveAccountAnswer =
@@ -106,8 +110,8 @@ export interface ConnectionTestResult {
   success: boolean;
   message: string;
   details?: {
-    projectId: string;
-    clientEmail: string;
+    project_id: string;
+    client_email: string;
     domain?: string;
   };
   error?: string;
@@ -119,7 +123,7 @@ export interface ConnectionTestResult {
  */
 export interface MigrationFailureDetail {
   timestamp?: string;
-  executionId?: string;
+  execution_id?: string;
   user?: string;
   source?: string;
   target?: string;
@@ -137,12 +141,12 @@ export interface MigrationFailureDetail {
  */
 export interface MigrationUserProgress {
   user: string;
-  executionId: string | null;
+  execution_id: string | null;
   total: number;
   failures: number;
-  byName: Record<string, number>;
-  firstActivity?: string;
-  lastActivity?: string;
+  by_name: Record<string, number>;
+  first_activity?: string;
+  last_activity?: string;
 }
 
 export class GoogleWorkspaceService {
@@ -186,8 +190,8 @@ export class GoogleWorkspaceService {
         success: true,
         message: 'Successfully connected to Google Workspace',
         details: {
-          projectId: serviceAccount.project_id,
-          clientEmail: serviceAccount.client_email,
+          project_id: serviceAccount.project_id,
+          client_email: serviceAccount.client_email,
           domain: domain
         }
       };
@@ -273,7 +277,7 @@ export class GoogleWorkspaceService {
       // the caller immediately after this returns, hence sync_status 'syncing'.
       await this.markModuleEnabled(
         organizationId,
-        { domain, adminEmail: adminEmailToUse },
+        { domain, admin_email: adminEmailToUse },
         'syncing'
       );
 
@@ -318,7 +322,7 @@ export class GoogleWorkspaceService {
    */
   async markModuleEnabled(
     organizationId: string,
-    config: { domain: string; adminEmail: string },
+    config: GoogleModuleConfig,
     syncStatus: string = 'syncing'
   ): Promise<void> {
     // Ensure the canonical Google Workspace module row exists.
@@ -554,8 +558,8 @@ export class GoogleWorkspaceService {
         success: true,
         message: 'Domain-Wide Delegation connection successful',
         details: {
-          projectId: credentials.project_id,
-          clientEmail: credentials.client_email,
+          project_id: credentials.project_id,
+          client_email: credentials.client_email,
           domain
         }
       };
@@ -749,14 +753,14 @@ export class GoogleWorkspaceService {
    * Get Domain-Wide Delegation setup information
    */
   getDomainWideDelegationInfo(): {
-    clientId: string | null;
-    serviceAccountEmail: string | null;
-    requiredScopes: string[];
-    requiredScopesCsv: string;
-    scopeDetails: { scope: string; reason: string }[];
+    client_id: string | null;
+    service_account_email: string | null;
+    required_scopes: string[];
+    required_scopes_csv: string;
+    scope_details: { scope: string; reason: string }[];
     /** The same scopes grouped by the feature that needs them (setup screen). */
     features: PermissionFeature[];
-    setupInstructions: string[];
+    setup_instructions: string[];
   } {
     // Single source of truth: config/google-scopes.ts. Advertise the FULL
     // delegation set (base + optional, e.g. Vault's ediscovery) so a one-time
@@ -768,13 +772,13 @@ export class GoogleWorkspaceService {
     const requiredScopes = DELEGATION_SCOPES;
 
     return {
-      clientId: process.env.GOOGLE_CLIENT_ID || null,
-      serviceAccountEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || null,
-      requiredScopes,
-      requiredScopesCsv: requiredScopes.join(','),
-      scopeDetails: DELEGATION_SCOPE_DETAILS,
+      client_id: process.env.GOOGLE_CLIENT_ID || null,
+      service_account_email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || null,
+      required_scopes: requiredScopes,
+      required_scopes_csv: requiredScopes.join(','),
+      scope_details: DELEGATION_SCOPE_DETAILS,
       features: PERMISSION_FEATURES,
-      setupInstructions: [
+      setup_instructions: [
         'Create a service account in Google Cloud Console',
         'Download the service account JSON file',
         'Enable Domain-Wide Delegation for the service account',
@@ -788,7 +792,7 @@ export class GoogleWorkspaceService {
   /**
    * Get organizational units from Google Workspace
    */
-  async getOrgUnits(organizationId: string): Promise<any> {
+  async getOrgUnits(organizationId: string): Promise<{ success: boolean; data?: { org_units: OrgUnitReply[] }; error?: string }> {
     try {
       // Get organization info and credentials
       const orgResult = await db.query(
@@ -832,18 +836,18 @@ export class GoogleWorkspaceService {
         type: 'all'
       });
 
-      const orgUnits = response.data.organizationUnits || [];
+      const orgUnits = (response.data.organizationUnits || []).map(fromGoogleOrgUnit);
 
-      // Get user counts from database for each org unit
-      const userCountsResult = await db.query(`
+      // How many of Helios's synced Google accounts are in each org unit
+      const accountCountsResult = await db.query(`
         SELECT org_unit_path, COUNT(*) as platform_account_count
         FROM gw_synced_users
         WHERE organization_id = $1
         GROUP BY org_unit_path
       `, [organizationId]);
 
-      const userCounts = new Map(
-        userCountsResult.rows.map((row: { org_unit_path: string; platform_account_count: string }) => [row.org_unit_path, parseInt(row.platform_account_count)])
+      const accountCounts = new Map<string | null | undefined, number>(
+        accountCountsResult.rows.map((row: { org_unit_path: string; platform_account_count: string }) => [row.org_unit_path, parseInt(row.platform_account_count)])
       );
 
       logger.info('Retrieved organizational units', {
@@ -855,14 +859,14 @@ export class GoogleWorkspaceService {
       return {
         success: true,
         data: {
-          orgUnits: orgUnits.map((unit: any) => ({
-            id: unit.orgUnitId,
+          org_units: orgUnits.map((unit) => ({
+            id: unit.id,
             name: unit.name,
-            path: unit.orgUnitPath,
-            parentPath: unit.parentOrgUnitPath || null,
+            path: unit.path,
+            parent_path: unit.parent_path || null,
             description: unit.description || '',
-            blockInheritance: unit.blockInheritance || false,
-            userCount: userCounts.get(unit.orgUnitPath) || 0
+            block_inheritance: unit.block_inheritance || false,
+            platform_account_count: accountCounts.get(unit.path) || 0
           }))
         }
       };
@@ -883,16 +887,18 @@ export class GoogleWorkspaceService {
   /**
    * Sync organizational units from Google Workspace to database
    */
-  async syncOrgUnits(organizationId: string): Promise<any> {
+  async syncOrgUnits(organizationId: string): Promise<{
+    success: boolean; message?: string; count?: number; org_units?: OrgUnitReply[]; error?: string;
+  }> {
     try {
       // First get the org units from Google
       const fetchResult = await this.getOrgUnits(organizationId);
 
-      if (!fetchResult.success) {
-        return fetchResult;
+      if (!fetchResult.success || !fetchResult.data) {
+        return { success: false, error: fetchResult.error };
       }
 
-      const orgUnits = fetchResult.data.orgUnits;
+      const orgUnits = fetchResult.data.org_units;
 
       // Begin transaction
       await db.inTransaction(async () => {
@@ -913,7 +919,7 @@ export class GoogleWorkspaceService {
             unit.id,
             unit.name,
             unit.path,
-            unit.parentPath || null,
+            unit.parent_path || null,
             unit.description || null
           ]);
         }
@@ -940,7 +946,7 @@ export class GoogleWorkspaceService {
         success: true,
         message: `Successfully synced ${orgUnits.length} organizational units`,
         count: orgUnits.length,
-        orgUnits
+        org_units: orgUnits
       };
 
     } catch (error: any) {
@@ -998,7 +1004,7 @@ export class GoogleWorkspaceService {
   /**
    * Get Google Workspace groups
    */
-  async getGroups(organizationId: string): Promise<any> {
+  async getGroups(organizationId: string): Promise<{ success: boolean; data?: { groups: GoogleGroupReply[] }; error?: string }> {
     try {
       // Get organization and credentials
       const credResult = await db.query(
@@ -1032,13 +1038,13 @@ export class GoogleWorkspaceService {
         if (++pages > 1000) throw new Error('Google returned more pages of groups than expected');
       } while (pageToken);
 
-      const groups = listed.map((group: any) => ({
-        id: group.id,
+      const groups = listed.map(fromGoogleGroup).map((group) => ({
+        id: group.id!,
         name: group.name,
         email: group.email,
         description: group.description || '',
-        directMembersCount: group.directMembersCount || 0,
-        adminCreated: group.adminCreated || false
+        member_count: group.member_count || 0,
+        is_admin_created: group.is_admin_created || false
       }));
 
       logger.info('Retrieved Google Workspace groups', {
@@ -1430,7 +1436,7 @@ export class GoogleWorkspaceService {
       email: group.email || null,
       description: group.description || '',
       groupType: 'google_group',
-      metadata: { directMembersCount: 0, adminCreated: true },
+      metadata: { member_count: 0, is_admin_created: true } satisfies GoogleGroupMetadata,
     });
   }
 
@@ -1464,11 +1470,16 @@ export class GoogleWorkspaceService {
    * id); a group's synced members become exactly Google's, and members added
    * in Helios by hand or by a rule stay.
    */
-  async syncGroups(organizationId: string): Promise<any> {
+  async syncGroups(organizationId: string): Promise<{
+    success: boolean; message?: string; count?: number;
+    /** Groups missing from Google that were left in place because too many would go at once. */
+    removals_held?: number;
+    groups?: GoogleGroupReply[]; error?: string;
+  }> {
     try {
       const fetchResult = await this.getGroups(organizationId);
-      if (!fetchResult.success) {
-        return fetchResult;
+      if (!fetchResult.success || !fetchResult.data) {
+        return { success: false, error: fetchResult.error };
       }
       const groups = fetchResult.data.groups;
 
@@ -1500,7 +1511,7 @@ export class GoogleWorkspaceService {
             INSERT INTO gw_groups
             (organization_id, google_id, name, email, description, member_count, last_sync_at)
             VALUES ($1, $2, $3, $4, $5, $6, NOW())
-          `, [organizationId, group.id, group.name, group.email, group.description, group.directMembersCount || 0]);
+          `, [organizationId, group.id, group.name, group.email, group.description, group.member_count || 0]);
         }
       });
 
@@ -1518,9 +1529,9 @@ export class GoogleWorkspaceService {
             description: group.description || '',
             groupType: 'google_group',
             metadata: {
-              directMembersCount: group.directMembersCount || 0,
-              adminCreated: group.adminCreated || false,
-            },
+              member_count: group.member_count || 0,
+              is_admin_created: group.is_admin_created || false,
+            } satisfies GoogleGroupMetadata,
           });
           const googleMembers = membersByGroup.get(group.id);
           if (googleMembers) {
@@ -1582,7 +1593,7 @@ export class GoogleWorkspaceService {
         message: `Successfully synced ${groups.length} groups`
           + (removalsHeld ? `; ${gone.rows.length} group(s) missing from Google were left in place` : ''),
         count: groups.length,
-        removalsHeld: removalsHeld ? gone.rows.length : 0,
+        removals_held: removalsHeld ? gone.rows.length : 0,
         groups
       };
 
@@ -3846,7 +3857,7 @@ export class GoogleWorkspaceService {
    *                  payload); the full stream is aggregated, not returned.
    *   - `failures` — per-item detail for every CRAWL_FAILURE (user/source/target/
    *                  reason) so an admin can see WHAT failed, not just how many.
-   *   - `byUser`   — a per-migrated-user breakdown (grouped by the derived mailbox
+   *   - `by_user`  — a per-migrated-user breakdown (grouped by the derived mailbox
    *                  owner email) with counts and failure totals, so the UI can
    *                  show status per user.
    */
@@ -3857,14 +3868,14 @@ export class GoogleWorkspaceService {
     success: boolean;
     events: any[];
     failures: MigrationFailureDetail[];
-    byUser: MigrationUserProgress[];
+    by_user: MigrationUserProgress[];
     summary?: {
       total: number;
       failures: number;
-      byName: Record<string, number>;
-      windowStart: string;
-      windowEnd: string;
-      pagesFetched: number;
+      by_name: Record<string, number>;
+      window_start: string;
+      window_end: string;
+      pages_fetched: number;
       truncated: boolean;
     };
     error?: string;
@@ -3872,11 +3883,11 @@ export class GoogleWorkspaceService {
     try {
       const credentials = await this.getCredentials(organizationId);
       if (!credentials) {
-        return { success: false, events: [], failures: [], byUser: [], error: 'No credentials found' };
+        return { success: false, events: [], failures: [], by_user: [], error: 'No credentials found' };
       }
       const adminEmail = await this.getAdminEmail(organizationId);
       if (!adminEmail) {
-        return { success: false, events: [], failures: [], byUser: [], error: 'No admin email configured' };
+        return { success: false, events: [], failures: [], by_user: [], error: 'No admin email configured' };
       }
 
       // Default to the last 7 days (migrations run over hours/days).
@@ -3939,14 +3950,14 @@ export class GoogleWorkspaceService {
 
           // ---- bounded, most-recent activity sample (rawEvent dropped) ----
           if (sample.length < SAMPLE_LIMIT) {
-            sample.push({ timestamp, actor: item.actor?.email, name, type: ev.type, executionId, source, target, status, params });
+            sample.push({ timestamp, actor: item.actor?.email, name, type: ev.type, execution_id: executionId, source, target, status, params });
           }
 
           // ---- per-item failure detail ----
           if (isFailure && failures.length < FAILURE_LIMIT) {
             failures.push({
               timestamp,
-              executionId,
+              execution_id: executionId,
               user,
               source,
               target,
@@ -3974,19 +3985,19 @@ export class GoogleWorkspaceService {
               if (byUserMap.size >= GROUP_LIMIT) {
                 groupsTruncated = true;
               } else {
-                group = { user, executionId: executionId || null, total: 0, failures: 0, byName: {}, firstActivity: timestamp, lastActivity: timestamp };
+                group = { user, execution_id: executionId || null, total: 0, failures: 0, by_name: {}, first_activity: timestamp, last_activity: timestamp };
                 byUserMap.set(user, group);
               }
             }
             if (group) {
               group.total++;
               if (isFailure) group.failures++;
-              if (name) group.byName[name] = (group.byName[name] || 0) + 1;
-              if (executionId && !group.executionId) group.executionId = executionId;
+              if (name) group.by_name[name] = (group.by_name[name] || 0) + 1;
+              if (executionId && !group.execution_id) group.execution_id = executionId;
               // Reports API returns newest-first, so first-seen is the latest.
               if (timestamp) {
-                if (!group.lastActivity || timestamp > group.lastActivity) group.lastActivity = timestamp;
-                if (!group.firstActivity || timestamp < group.firstActivity) group.firstActivity = timestamp;
+                if (!group.last_activity || timestamp > group.last_activity) group.last_activity = timestamp;
+                if (!group.first_activity || timestamp < group.first_activity) group.first_activity = timestamp;
               }
             }
           }
@@ -4030,14 +4041,14 @@ export class GoogleWorkspaceService {
         success: true,
         events: sample,
         failures,
-        byUser,
+        by_user: byUser,
         summary: {
           total,
           failures: failureCount,
-          byName,
-          windowStart: startTime.toISOString(),
-          windowEnd: endTime.toISOString(),
-          pagesFetched,
+          by_name: byName,
+          window_start: startTime.toISOString(),
+          window_end: endTime.toISOString(),
+          pages_fetched: pagesFetched,
           truncated,
         },
       };
@@ -4046,7 +4057,7 @@ export class GoogleWorkspaceService {
         organizationId,
         error: error.message,
       });
-      return { success: false, events: [], failures: [], byUser: [], error: error.message };
+      return { success: false, events: [], failures: [], by_user: [], error: error.message };
     }
   }
 
@@ -4226,7 +4237,7 @@ export class GoogleWorkspaceService {
    */
   async listBuildings(organizationId: string): Promise<{
     success: boolean;
-    buildings?: any[];
+    buildings?: Array<ReturnType<typeof fromGoogleBuilding>>;
     error?: string;
   }> {
     const { scopes } = googleScopesForPath('GET', 'admin/directory/v1/customer/my_customer/resources/buildings');
@@ -4248,14 +4259,7 @@ export class GoogleWorkspaceService {
         return { items: response.data.buildings, next: response.data.nextPageToken };
       }, 'buildings');
 
-      const buildings = listed.map((building: any) => ({
-        buildingId: building.buildingId,
-        buildingName: building.buildingName,
-        description: building.description,
-        floorNames: building.floorNames,
-        address: building.address,
-        coordinates: building.coordinates
-      }));
+      const buildings = listed.map(fromGoogleBuilding);
 
       logger.info('Listed buildings', { organizationId, count: buildings.length });
       return { success: true, buildings };
@@ -4273,7 +4277,7 @@ export class GoogleWorkspaceService {
     options: { buildingId?: string; resourceType?: string } = {}
   ): Promise<{
     success: boolean;
-    resources?: any[];
+    resources?: Array<ReturnType<typeof fromGoogleCalendarResource>>;
     error?: string;
   }> {
     // The default admin client's contract scopes do not cover calendar
@@ -4309,27 +4313,14 @@ export class GoogleWorkspaceService {
         return { items: response.data.items, next: response.data.nextPageToken };
       }, 'calendar resources');
 
-      let resources = listed.map((resource: any) => ({
-        resourceId: resource.resourceId,
-        resourceName: resource.resourceName,
-        generatedResourceName: resource.generatedResourceName,
-        resourceEmail: resource.resourceEmail,
-        resourceType: resource.resourceType,
-        resourceCategory: resource.resourceCategory,
-        capacity: resource.capacity,
-        buildingId: resource.buildingId,
-        floorName: resource.floorName,
-        floorSection: resource.floorSection,
-        userVisibleDescription: resource.userVisibleDescription,
-        featureInstances: resource.featureInstances
-      }));
+      let resources = listed.map(fromGoogleCalendarResource);
 
       // Filter by resource type if specified
       if (options.resourceType) {
         const typeFilter = options.resourceType.toLowerCase();
-        resources = resources.filter((r: any) =>
-          (r.resourceType || '').toLowerCase().includes(typeFilter) ||
-          (r.resourceCategory || '').toLowerCase().includes(typeFilter)
+        resources = resources.filter((r) =>
+          (r.resource_type || '').toLowerCase().includes(typeFilter) ||
+          (r.resource_category || '').toLowerCase().includes(typeFilter)
         );
       }
 
@@ -4625,7 +4616,7 @@ export class GoogleWorkspaceService {
   }
 
   /**
-   * Get users assigned to a specific license
+   * The addresses of everyone who holds one licence.
    */
   async getLicenseUsers(
     organizationId: string,
@@ -4633,7 +4624,7 @@ export class GoogleWorkspaceService {
     skuId: string
   ): Promise<{
     success: boolean;
-    users?: Array<{ email: string; userId: string }>;
+    users?: Array<{ email: string }>;
     error?: string;
   }> {
     try {
@@ -4643,10 +4634,7 @@ export class GoogleWorkspaceService {
         return { success: false, error: result.error };
       }
 
-      const users = (result.assignments || []).map((a: any) => ({
-        email: a.userId, // userId is the email in Licensing API
-        userId: a.userId
-      }));
+      const users = (result.assignments || []).map(fromGoogleLicenseAssignment);
 
       return { success: true, users };
     } catch (error: any) {

@@ -7,6 +7,7 @@ import { googleWorkspaceService } from '../services/google-workspace.service.js'
 import { fail, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
 import { PLATFORM_LICENSE_COLUMNS, PlatformLicense } from '../lib/platform-licenses.js';
 import { googleLicensesSync } from '../lib/google-license-summary.js';
+import { fromGraphLicenseRecord, type ServicePlan } from '../lib/microsoft-graph-user.js';
 
 /**
  * Licences across Google Workspace and Microsoft 365 (`platform_licenses`,
@@ -22,8 +23,8 @@ const router = Router();
 /** One licence in the overview: a `platform_licenses` row, plus its feature names. */
 type LicenseInfo = PlatformLicense & { features: string[] };
 
-const featureNames = (servicePlans: unknown): string[] =>
-  Array.isArray(servicePlans) ? servicePlans.map((sp: any) => sp?.servicePlanName).filter((n): n is string => typeof n === 'string') : [];
+const featureNames = (servicePlans: ServicePlan[] | null | undefined): string[] =>
+  Array.isArray(servicePlans) ? servicePlans.map((plan) => plan?.service_plan_name).filter((n): n is string => typeof n === 'string') : [];
 
 /**
  * @openapi
@@ -125,7 +126,7 @@ router.get('/', requirePermission('platform_licenses:read'), async (req: Request
  * /organization/licenses/{id}:
  *   get:
  *     summary: Get license details
- *     description: One licence, with its service plans and the vendor's record of it.
+ *     description: One licence, with its service plans and what else Microsoft 365 reports about it.
  *     tags: [Licenses]
  *     security:
  *       - SessionCookie: []
@@ -138,7 +139,7 @@ router.get('/', requirePermission('platform_licenses:read'), async (req: Request
  *         description: License ID
  *     responses:
  *       200:
- *         description: "`{ data: license }`: the PlatformLicense fields plus `features`, `service_plans` and `raw_data`"
+ *         description: "`{ data: license }`: the PlatformLicense fields plus `features`, `service_plans` (`service_plan_id`, `service_plan_name`, `provisioning_status`, `applies_to`), and `applies_to`, `capability_status`, `seats_suspended` and `seats_in_warning` (null for a Google licence)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       404:
@@ -162,8 +163,9 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
       return notFound(res, 'License not found');
     }
 
-    const row = result.rows[0];
-    ok(res, { ...row, features: featureNames(row.service_plans) });
+    // raw_data is the vendor's own object: what else it says is replied under Helios's names.
+    const { raw_data: record, ...row } = result.rows[0];
+    ok(res, { ...row, features: featureNames(row.service_plans), ...fromGraphLicenseRecord(record) });
   } catch {
     logger.error('Failed to fetch license', { organizationId: req.user?.organizationId });
     serverError(res, 'Failed to fetch license');
@@ -172,7 +174,7 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
 
 /**
  * @openapi
- * /organization/licenses/{productId}/{skuId}/users:
+ * /organization/licenses/{product_id}/{sku_id}/users:
  *   get:
  *     summary: Get users assigned to a license
  *     description: |
@@ -183,20 +185,20 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: productId
+ *         name: product_id
  *         required: true
  *         schema:
  *           type: string
  *         description: Product ID, the part of a Google licence's `external_id` before the slash
  *       - in: path
- *         name: skuId
+ *         name: sku_id
  *         required: true
  *         schema:
  *           type: string
  *         description: SKU ID, the part of a Google licence's `external_id` after the slash
  *     responses:
  *       200:
- *         description: "`{ data: [...users], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
+ *         description: "`{ data: [{ email }], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
  *       400:
  *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       401:
@@ -204,9 +206,9 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/:productId/:skuId/users', requirePermission('platform_licenses:read'), async (req: Request, res: Response) => {
+router.get('/:product_id/:sku_id/users', requirePermission('platform_licenses:read'), async (req: Request, res: Response) => {
   try {
-    const { productId, skuId } = req.params;
+    const { product_id: productId, sku_id: skuId } = req.params;
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {

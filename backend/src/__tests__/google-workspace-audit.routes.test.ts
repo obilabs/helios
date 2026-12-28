@@ -123,9 +123,9 @@ describe('google-workspace REST mutations write the audit trail', () => {
     const res = await request(buildApp())
       .post('/gw/setup')
       .send({
-        organizationId: ORG_ID,
+        organization_id: ORG_ID,
         domain: 'corp.test',
-        adminEmail: 'admin@corp.test',
+        admin_email: 'admin@corp.test',
         credentials: {
           client_email: 'svc@project.iam.gserviceaccount.com',
           private_key: 'PK',
@@ -145,7 +145,7 @@ describe('google-workspace REST mutations write the audit trail', () => {
   it('POST /gw/groups audits group creation', async () => {
     const res = await request(buildApp())
       .post('/gw/groups')
-      .send({ organizationId: ORG_ID, email: 'team@corp.test', name: 'Team' });
+      .send({ organization_id: ORG_ID, email: 'team@corp.test', name: 'Team' });
 
     expect(res.status).toBe(200);
     const entry = auditFor('group.create');
@@ -163,18 +163,18 @@ describe('google-workspace REST mutations write the audit trail', () => {
 
     const res = await request(buildApp())
       .post('/gw/groups')
-      .send({ organizationId: ORG_ID, email: 'team@corp.test', name: 'Team', description: 'Team mail' });
+      .send({ organization_id: ORG_ID, email: 'team@corp.test', name: 'Team', description: 'Team mail' });
 
     expect(res.status).toBe(200);
     expect(gw.recordCreatedGroup).toHaveBeenCalledWith(ORG_ID, created);
     expect(gw.syncGroups).not.toHaveBeenCalled();
-    expect(res.body.data.group.localId).toBe('local-grp-1');
+    expect(res.body.data.group.helios_group_id).toBe('local-grp-1');
   });
 
   it('PATCH /gw/groups/:groupId audits group update', async () => {
     const res = await request(buildApp())
       .patch('/gw/groups/grp-1')
-      .send({ organizationId: ORG_ID, name: 'Renamed' });
+      .send({ organization_id: ORG_ID, name: 'Renamed' });
 
     expect(res.status).toBe(200);
     const entry = auditFor('group.update');
@@ -185,7 +185,7 @@ describe('google-workspace REST mutations write the audit trail', () => {
   it('POST /gw/groups/:groupId/members audits a membership add', async () => {
     const res = await request(buildApp())
       .post('/gw/groups/grp-1/members')
-      .send({ organizationId: ORG_ID, email: 'member@corp.test', role: 'MEMBER' });
+      .send({ organization_id: ORG_ID, email: 'member@corp.test', role: 'MEMBER' });
 
     expect(res.status).toBe(200);
     // The request is recorded before Google is asked; the outcome row is
@@ -201,7 +201,7 @@ describe('google-workspace REST mutations write the audit trail', () => {
   it('DELETE /gw/groups/:groupId/members/:memberEmail audits a membership removal', async () => {
     const res = await request(buildApp())
       .delete('/gw/groups/grp-1/members/member@corp.test')
-      .query({ organizationId: ORG_ID });
+      .query({ organization_id: ORG_ID });
 
     expect(res.status).toBe(200);
     expect(auditFor('group_member.remove.requested')).toBeTruthy();
@@ -215,7 +215,7 @@ describe('google-workspace REST mutations write the audit trail', () => {
   it('POST /gw/users audits creation of a Google directory user', async () => {
     const res = await request(buildApp())
       .post('/gw/users')
-      .send({ email: 'New@corp.test', firstName: 'New', lastName: 'User' });
+      .send({ email: 'New@corp.test', first_name: 'New', last_name: 'User' });
 
     expect(res.status).toBe(201);
     const entry = auditFor('person.create');
@@ -229,7 +229,7 @@ describe('google-workspace REST mutations write the audit trail', () => {
     gw.createGroup.mockResolvedValueOnce({ success: false, error: 'boom' } as any);
     const res = await request(buildApp())
       .post('/gw/groups')
-      .send({ organizationId: ORG_ID, email: 'team@corp.test', name: 'Team' });
+      .send({ organization_id: ORG_ID, email: 'team@corp.test', name: 'Team' });
 
     expect(res.status).toBe(502); // a failed Google op is an error, not a 200
     expect(auditFor('group.create')).toBeUndefined();

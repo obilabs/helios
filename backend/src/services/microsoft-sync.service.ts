@@ -1,8 +1,8 @@
 import { db } from '../database/connection.js';
 import { deleteGroup, peopleByMicrosoftId, syncGroupMembers, upsertExternalGroup } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
-import { fromGraphLicense, fromGraphUser, type GraphLicense, type GraphUser } from '../lib/microsoft-graph-user.js';
-import { microsoftGraphService, MicrosoftGroup } from './microsoft-graph.service.js';
+import { fromGraphGroup, fromGraphLicense, fromGraphUser, type GraphGroup, type GraphLicense, type GraphUser } from '../lib/microsoft-graph-user.js';
+import { microsoftGraphService } from './microsoft-graph.service.js';
 import crypto from 'crypto';
 import { userSyncService } from './user-sync.service.js';
 import { syncSettingsNeedSaving, SYNC_SETTINGS_NEED_SAVING } from '../lib/sync-settings.js';
@@ -152,10 +152,11 @@ class MicrosoftSyncService {
   ): Promise<'created' | 'updated' | 'unchanged'> {
     const fields = fromGraphUser(user);
 
-    // Create hash of user data to detect changes
+    // What Graph sent and what Helios stores of it, so a row written under
+    // other names is written again although the account did not change.
     const dataHash = crypto
-      .createHash('md5')
-      .update(JSON.stringify(user))
+      .createHash('sha256')
+      .update(JSON.stringify({ user, fields }))
       .digest('hex');
 
     // Check if user exists and if data has changed
@@ -305,8 +306,9 @@ class MicrosoftSyncService {
    */
   private async upsertGroup(
     organizationId: string,
-    group: MicrosoftGroup
+    group: GraphGroup
   ): Promise<'created' | 'updated' | 'unchanged'> {
+    const fields = fromGraphGroup(group);
     const dataHash = crypto
       .createHash('md5')
       .update(JSON.stringify(group))
@@ -338,12 +340,12 @@ class MicrosoftSyncService {
         [
           organizationId,
           group.id,
-          group.displayName,
-          group.description,
-          group.mail,
-          group.mailEnabled,
-          group.securityEnabled,
-          JSON.stringify(group.groupTypes || []),
+          fields.display_name,
+          fields.description,
+          fields.mail,
+          fields.mail_enabled,
+          fields.security_enabled,
+          JSON.stringify(fields.group_types),
           JSON.stringify(group),
           dataHash,
         ]
@@ -359,12 +361,12 @@ class MicrosoftSyncService {
       [
         organizationId,
         group.id,
-        group.displayName,
-        group.description,
-        group.mail,
-        group.mailEnabled,
-        group.securityEnabled,
-        JSON.stringify(group.groupTypes || []),
+        fields.display_name,
+        fields.description,
+        fields.mail,
+        fields.mail_enabled,
+        fields.security_enabled,
+        JSON.stringify(fields.group_types),
         JSON.stringify(group),
         dataHash,
       ]
@@ -434,17 +436,18 @@ class MicrosoftSyncService {
    * Microsoft's. `memberIds` null (members could not be read) leaves the
    * members as they are.
    */
-  private async syncHeliosGroup(organizationId: string, group: MicrosoftGroup, memberIds: string[] | null): Promise<void> {
+  private async syncHeliosGroup(organizationId: string, group: GraphGroup, memberIds: string[] | null): Promise<void> {
     try {
-      const isUnified = Array.isArray(group.groupTypes) && group.groupTypes.includes('Unified');
+      const fields = fromGraphGroup(group);
+      const isUnified = fields.group_types.includes('Unified');
       const groupId = await upsertExternalGroup({
         organizationId,
         source: 'microsoft_365',
         externalId: group.id,
-        name: group.displayName,
-        email: group.mail,
-        description: group.description,
-        groupType: isUnified ? 'microsoft_365_group' : group.securityEnabled ? 'security_group' : 'distribution_group',
+        name: fields.display_name,
+        email: fields.mail,
+        description: fields.description,
+        groupType: isUnified ? 'microsoft_365_group' : fields.security_enabled ? 'security_group' : 'distribution_group',
       });
       if (memberIds) {
         const people = await peopleByMicrosoftId(organizationId, memberIds);
@@ -517,11 +520,11 @@ class MicrosoftSyncService {
    * Get sync status for an organization
    */
   async getSyncStatus(organizationId: string): Promise<{
-    isConfigured: boolean;
-    isActive: boolean;
-    syncStatus: string;
-    lastSyncAt: string | null;
-    syncError: string | null;
+    is_configured: boolean;
+    is_active: boolean;
+    sync_status: string;
+    last_sync_at: string | null;
+    sync_error: string | null;
     stats: {
       users: number;
       groups: number;
@@ -537,11 +540,11 @@ class MicrosoftSyncService {
 
     if (credResult.rows.length === 0) {
       return {
-        isConfigured: false,
-        isActive: false,
-        syncStatus: 'not_configured',
-        lastSyncAt: null,
-        syncError: null,
+        is_configured: false,
+        is_active: false,
+        sync_status: 'not_configured',
+        last_sync_at: null,
+        sync_error: null,
         stats: { users: 0, groups: 0, licenses: 0 },
       };
     }
@@ -565,11 +568,11 @@ class MicrosoftSyncService {
     ]);
 
     return {
-      isConfigured: true,
-      isActive: cred.is_active,
-      syncStatus: cred.sync_status,
-      lastSyncAt: cred.last_sync_at,
-      syncError: cred.sync_error,
+      is_configured: true,
+      is_active: cred.is_active,
+      sync_status: cred.sync_status,
+      last_sync_at: cred.last_sync_at,
+      sync_error: cred.sync_error,
       stats: {
         users: parseInt(usersResult.rows[0].count),
         groups: parseInt(groupsResult.rows[0].count),

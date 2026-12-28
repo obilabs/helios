@@ -8,21 +8,21 @@ const svc = new MigrationPlanService();
 
 function target(over: Partial<MigrationTarget> = {}): MigrationTarget {
   return {
-    sourceMs365Id: 'ms1',
-    sourceUpn: 'u@old.onmicrosoft.com',
-    sourceEmail: 'u@old.com',
-    sourceName: 'U',
-    targetGoogleEmail: null,
-    targetExists: false,
+    source_microsoft_365_id: 'ms1',
+    source_upn: 'u@old.onmicrosoft.com',
+    source_email: 'u@old.com',
+    source_name: 'U',
+    target_google_email: null,
+    target_exists: false,
     transfer: { mail: true, drive: true, calendar: true, contacts: true },
-    destinationType: 'mailbox',
+    destination_type: 'mailbox',
     status: 'unmapped',
     ...over,
   };
 }
 
 function plan(targets: MigrationTarget[]): MigrationPlan {
-  return { organizationId: 'org1', generatedAt: '2026-01-01T00:00:00.000Z', targets };
+  return { organization_id: 'org1', generated_at: '2026-01-01T00:00:00.000Z', targets };
 }
 
 describe('MigrationPlanService.validatePlan', () => {
@@ -31,32 +31,32 @@ describe('MigrationPlanService.validatePlan', () => {
       plan([
         target(),
         target({
-          sourceEmail: 'v@old.com',
-          targetGoogleEmail: 'v@new.com',
-          targetExists: true,
+          source_email: 'v@old.com',
+          target_google_email: 'v@new.com',
+          target_exists: true,
           status: 'ready',
         }),
       ]),
     );
     expect(v.unmapped).toEqual(['u@old.com']);
-    expect(v.readyCount).toBe(1);
+    expect(v.ready_count).toBe(1);
     expect(v.ok).toBe(false);
   });
 
   it('flags a chosen destination that does not exist yet (must be created + licensed)', () => {
     const v = svc.validatePlan(
-      plan([target({ targetGoogleEmail: 'y@new.com', targetExists: false, status: 'ready' })]),
+      plan([target({ target_google_email: 'y@new.com', target_exists: false, status: 'ready' })]),
     );
-    expect(v.missingDestination).toEqual(['u@old.com -> y@new.com']);
+    expect(v.missing_destination).toEqual(['u@old.com -> y@new.com']);
     expect(v.ok).toBe(false);
   });
 
   it('is ok when every target has an existing destination', () => {
     const v = svc.validatePlan(
-      plan([target({ targetGoogleEmail: 'u@new.com', targetExists: true, status: 'ready' })]),
+      plan([target({ target_google_email: 'u@new.com', target_exists: true, status: 'ready' })]),
     );
     expect(v.ok).toBe(true);
-    expect(v.readyCount).toBe(1);
+    expect(v.ready_count).toBe(1);
   });
 });
 
@@ -64,14 +64,14 @@ describe('MigrationPlanService.toGoogleMigrationCsv', () => {
   it('includes ready mailbox/delegated targets and EXCLUDES group destinations', () => {
     const csv = svc.toGoogleMigrationCsv(
       plan([
-        target({ sourceEmail: 'a@old.com', targetGoogleEmail: 'a@new.com', targetExists: true, status: 'ready', destinationType: 'mailbox' }),
-        target({ sourceEmail: 'shared@old.com', targetGoogleEmail: 'shared@new.com', targetExists: true, status: 'ready', destinationType: 'delegated' }),
+        target({ source_email: 'a@old.com', target_google_email: 'a@new.com', target_exists: true, status: 'ready', destination_type: 'mailbox' }),
+        target({ source_email: 'shared@old.com', target_google_email: 'shared@new.com', target_exists: true, status: 'ready', destination_type: 'delegated' }),
         // group = no history import -> excluded from the Google import CSV
-        target({ sourceEmail: 'info@old.com', targetGoogleEmail: 'info@new.com', targetExists: true, status: 'ready', destinationType: 'group' }),
+        target({ source_email: 'info@old.com', target_google_email: 'info@new.com', target_exists: true, status: 'ready', destination_type: 'group' }),
         // chosen but destination missing -> excluded (never import into a non-existent mailbox)
-        target({ sourceEmail: 'b@old.com', targetGoogleEmail: 'b@new.com', targetExists: false, status: 'ready', destinationType: 'mailbox' }),
+        target({ source_email: 'b@old.com', target_google_email: 'b@new.com', target_exists: false, status: 'ready', destination_type: 'mailbox' }),
         // unmapped -> excluded
-        target({ sourceEmail: 'z@old.com' }),
+        target({ source_email: 'z@old.com' }),
       ]),
     );
     expect(csv).toBe(
@@ -83,7 +83,7 @@ describe('MigrationPlanService.toGoogleMigrationCsv', () => {
 
   it('supports migrating source X into a DIFFERENT user Y', () => {
     const csv = svc.toGoogleMigrationCsv(
-      plan([target({ sourceEmail: 'x@old.com', targetGoogleEmail: 'manager@new.com', targetExists: true, status: 'ready', destinationType: 'mailbox' })]),
+      plan([target({ source_email: 'x@old.com', target_google_email: 'manager@new.com', target_exists: true, status: 'ready', destination_type: 'mailbox' })]),
     );
     expect(csv).toBe('Source Email,Destination Email\nx@old.com,manager@new.com\n');
   });

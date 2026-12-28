@@ -147,7 +147,7 @@ describe('the mail permission', () => {
 
   it('is opt-in: not granted is "not chosen" and never in the missing list', () => {
     const feature = PERMISSION_FEATURES.find((f) => f.id === 'mail_search')!;
-    expect(feature.optIn).toBe(true);
+    expect(feature.opt_in).toBe(true);
     const status = buildPermissionStatus(
       [feature],
       [{ scope: MAIL_SEARCH_SCOPE, granted: false, error: 'unauthorized_client', checkedAt: '2026-12-02T00:00:00Z' }],

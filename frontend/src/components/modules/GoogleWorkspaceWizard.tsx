@@ -95,7 +95,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
 
           // Stored credentials (even for a disabled module) mean saving will
           // overwrite an existing configuration — warn before doing so.
-          if (status && (status.hasCredentials || (status.isEnabled && status.configuration))) {
+          if (status && (status.has_credentials || (status.is_enabled && status.configuration))) {
             setExistingConfig(true);
           }
         }
@@ -153,7 +153,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
     setError('');
 
     try {
-      await testGoogleCredentials({ serviceAccount: serviceAccountData, adminEmail, domain });
+      await testGoogleCredentials({ service_account: serviceAccountData, admin_email: adminEmail, domain });
       setTestStatus('success');
     } catch (err) {
       setTestStatus('error');
@@ -179,10 +179,10 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
 
       await setupGoogleWorkspace({
         credentials: serviceAccountData,
-        adminEmail,
+        admin_email: adminEmail,
         domain,
-        organizationId: parsedOrgData.organizationId || parsedOrgData.id || null,
-        organizationName: parsedOrgData.organizationName || parsedOrgData.name || ''
+        organization_id: parsedOrgData.organizationId || parsedOrgData.id || null,
+        organization_name: parsedOrgData.organizationName || parsedOrgData.name || ''
       });
       // Show an explicit success screen instead of silently closing the
       // modal, so the admin gets confirmation that the module is now enabled

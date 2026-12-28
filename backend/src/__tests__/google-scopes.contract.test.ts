@@ -298,8 +298,8 @@ describe('permissions by feature (2026-12-01)', () => {
     for (const f of PERMISSION_FEATURES) {
       expect(f.name.length).toBeGreaterThan(0);
       expect(f.does.length).toBeGreaterThan(20);
-      if (f.required) expect(f.withoutIt).toBeNull();
-      else expect((f.withoutIt ?? '').length).toBeGreaterThan(10);
+      if (f.required) expect(f.without_it).toBeNull();
+      else expect((f.without_it ?? '').length).toBeGreaterThan(10);
       for (const s of f.scopes) expect(s.reason.length).toBeGreaterThan(10);
       expect(Object.values(GOOGLE_APIS).map((a) => a.id)).toContain(f.api.id);
     }

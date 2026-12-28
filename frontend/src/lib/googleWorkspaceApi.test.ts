@@ -13,6 +13,8 @@ import {
   listGoogleOrgUnits,
   listRelayRules,
   saveGoogleSignInClient,
+  setupGoogleWorkspace,
+  syncGoogleGroups,
   syncGoogleNow,
   testGoogleCredentials,
 } from './googleWorkspaceApi';
@@ -45,13 +47,13 @@ const GW = '/api/v1/google-workspace';
 
 describe('Google Workspace', () => {
   it('reads the module status from `data`', async () => {
-    stub({ [`GET ${GW}/module-status/org-1`]: { body: { data: { isEnabled: true, hasCredentials: true } } } });
-    await expect(googleModuleStatus('org-1')).resolves.toEqual({ isEnabled: true, hasCredentials: true });
+    stub({ [`GET ${GW}/module-status/org-1`]: { body: { data: { is_enabled: true, has_credentials: true } } } });
+    await expect(googleModuleStatus('org-1')).resolves.toEqual({ is_enabled: true, has_credentials: true });
   });
 
   it('a refused credential test throws with the message written for people', async () => {
     stub({ [`POST ${GW}/test-credentials`]: { status: 400, body: { error: { code: 'invalid_request', message: 'Delegation is missing a scope.' } } } });
-    const err = await testGoogleCredentials({ serviceAccount: {}, adminEmail: 'a@example.com', domain: 'example.com' }).catch((e) => e);
+    const err = await testGoogleCredentials({ service_account: {}, admin_email: 'a@example.com', domain: 'example.com' }).catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err.message).toBe('Delegation is missing a scope.');
   });
@@ -75,6 +77,16 @@ describe('Google Workspace', () => {
     await expect(syncGoogleNow('org-1')).resolves.toMatchObject({ stats: { total_users: 3 } });
   });
 
+  it('every request names the organization organization_id', async () => {
+    const calls = stub(Object.fromEntries(['enable', 'sync-now', 'sync-groups', 'setup'].map((path) => [`POST ${GW}/${path}`, { body: { data: {} } }])));
+    const setup = { organization_id: 'org-1', organization_name: 'Corp', domain: 'corp.test', admin_email: 'admin@corp.test', credentials: {} };
+    await enableGoogleWorkspace('org-1');
+    await syncGoogleNow('org-1');
+    await syncGoogleGroups('org-1');
+    await setupGoogleWorkspace(setup);
+    expect(calls.map((c) => c.body)).toEqual([{ organization_id: 'org-1' }, { organization_id: 'org-1' }, { organization_id: 'org-1' }, setup]);
+  });
+
   it('a legacy `{ success: true }` body is not read as an answer', async () => {
     stub({ [`GET ${GW}/module-status/org-1`]: { body: { success: true } } });
     await expect(googleModuleStatus('org-1')).rejects.toBeInstanceOf(ApiError);
@@ -93,8 +105,8 @@ describe('Google Workspace', () => {
 // The Org Units page (pages/OrgUnits.tsx) and Add user's unit picker
 // (pages/AddUser.tsx) read their units through lib/orgUnitList.
 describe('Org Units page and Add user picker', () => {
-  const page1 = { data: [{ orgUnitId: 'ou-1', name: 'Staff', orgUnitPath: '/Staff', parentOrgUnitPath: '/', userCount: 4 }], next_cursor: 'c2' };
-  const page2 = { data: [{ id: 'ou-2', name: 'Sales', path: '/Staff/Sales', parentPath: '/Staff' }], next_cursor: null };
+  const page1 = { data: [{ id: 'ou-1', name: 'Staff', path: '/Staff', parent_path: '/', platform_account_count: 4 }], next_cursor: 'c2' };
+  const page2 = { data: [{ id: 'ou-2', name: 'Sales', path: '/Staff/Sales', parent_path: '/Staff', platform_account_count: 0 }], next_cursor: null };
 
   it('the page shows every unit on every page, not an empty list', async () => {
     stub({
@@ -102,7 +114,7 @@ describe('Org Units page and Add user picker', () => {
       [`GET ${GW}/org-units/org-1?limit=500&cursor=c2`]: { body: page2 },
     });
     const rows = await loadOrgUnitRows('org-1');
-    expect(rows.map((r) => [r.id, r.path, r.parentPath, r.userCount])).toEqual([
+    expect(rows.map((r) => [r.id, r.path, r.parentPath, r.platformAccountCount])).toEqual([
       ['ou-1', '/Staff', '/', 4],
       ['ou-2', '/Staff/Sales', '/Staff', 0],
     ]);
@@ -122,7 +134,7 @@ describe('Org Units page and Add user picker', () => {
     });
     await expect(syncOrgUnits('org-1')).resolves.toMatchObject({ count: 2 });
     await expect(syncOrgUnits('org-1')).rejects.toMatchObject({ code: 'not_configured' });
-    expect(calls[0]).toEqual({ call: `POST ${GW}/sync-org-units`, body: { organizationId: 'org-1' } });
+    expect(calls[0]).toEqual({ call: `POST ${GW}/sync-org-units`, body: { organization_id: 'org-1' } });
   });
 
   it('the Add user picker offers every unit, past the first page, with the root first', async () => {
@@ -150,7 +162,7 @@ describe('Developer console lists', () => {
   it('cached users: every page, so a filtered bulk command sees everyone', async () => {
     const first = Array.from({ length: 500 }, (_, i) => ({ email: `u${i}@corp.test` }));
     stub(two(`${GW}/cached-users/org-1`, first, [{ email: 'last@corp.test' }]));
-    const users = await listCachedGoogleUsers<{ email: string }>('org-1');
+    const users = await listCachedGoogleUsers('org-1');
     expect(users).toHaveLength(501);
     expect(users.at(-1)?.email).toBe('last@corp.test');
   });
@@ -161,17 +173,17 @@ describe('Developer console lists', () => {
   });
 
   it('group members: every page, the group key in the path', async () => {
-    const calls = stub(two(`${GW}/groups/team%40corp.test/members?organizationId=org-1`, [{ email: 'a@corp.test' }], [{ email: 'b@corp.test' }]));
+    const calls = stub(two(`${GW}/groups/team%40corp.test/members?organization_id=org-1`, [{ email: 'a@corp.test' }], [{ email: 'b@corp.test' }]));
     await expect(listGoogleGroupMembers('team@corp.test', 'org-1')).resolves.toHaveLength(2);
     expect(calls).toHaveLength(2);
   });
 
   it('buildings and calendar resources: every page, filters passed on', async () => {
-    stub(two(`${GW}/resources/buildings/org-1`, [{ buildingId: 'b1' }], [{ buildingId: 'b2' }]));
+    stub(two(`${GW}/resources/buildings/org-1`, [{ building_id: 'b1' }], [{ building_id: 'b2' }]));
     await expect(listGoogleBuildings('org-1')).resolves.toHaveLength(2);
     const calls = stub({
-      [`GET ${GW}/resources/calendars/org-1?limit=500&buildingId=b1&resourceType=room`]: { body: { data: [{ resourceName: 'R1' }], next_cursor: 'p2' } },
-      [`GET ${GW}/resources/calendars/org-1?limit=500&buildingId=b1&resourceType=room&cursor=p2`]: { body: { data: [{ resourceName: 'R2' }], next_cursor: null } },
+      [`GET ${GW}/resources/calendars/org-1?limit=500&building_id=b1&resource_type=room`]: { body: { data: [{ resource_name: 'R1' }], next_cursor: 'p2' } },
+      [`GET ${GW}/resources/calendars/org-1?limit=500&building_id=b1&resource_type=room&cursor=p2`]: { body: { data: [{ resource_name: 'R2' }], next_cursor: null } },
     });
     await expect(listGoogleCalendarResources('org-1', { buildingId: 'b1', resourceType: 'room' })).resolves.toHaveLength(2);
     expect(calls).toHaveLength(2);
@@ -183,8 +195,8 @@ describe('Developer console lists', () => {
   });
 
   it('module status for `gw domains`: a connected workspace reads as enabled', async () => {
-    stub({ [`GET ${GW}/module-status/org-1`]: { body: { data: { isEnabled: true, configuration: { adminEmail: 'admin@corp.test' }, userCount: 3 } } } });
-    await expect(googleModuleStatus<any>('org-1')).resolves.toMatchObject({ isEnabled: true, configuration: { adminEmail: 'admin@corp.test' } });
+    stub({ [`GET ${GW}/module-status/org-1`]: { body: { data: { is_enabled: true, configuration: { admin_email: 'admin@corp.test' }, platform_account_count: 3 } } } });
+    await expect(googleModuleStatus('org-1')).resolves.toMatchObject({ is_enabled: true, configuration: { admin_email: 'admin@corp.test' } });
   });
 });
 

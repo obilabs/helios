@@ -642,13 +642,13 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     setIsCreatingInGoogle(true);
     try {
       await createGoogleUser({
-        heliosUserId: user.id,
+        person_id: user.id,
         email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
+        first_name: user.firstName,
+        last_name: user.lastName,
         job_title_name: user.job_title_name,
         department: user.department,
-        orgUnitPath: user.organizationalUnit || '/'
+        org_unit_path: user.organizationalUnit || '/'
       });
       showSuccess('User created in Google Workspace successfully');
       onUserUpdated?.();

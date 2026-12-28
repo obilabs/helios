@@ -15,7 +15,7 @@ export function useMicrosoftConnected(): boolean {
     queryFn: async (): Promise<boolean> => {
       // A refusal (no settings:read) or a failure counts as not connected.
       const status = await microsoftStatus().catch(() => null);
-      return status?.isConfigured === true;
+      return status?.is_configured === true;
     },
     staleTime: 5 * 60 * 1000,
     retry: false,

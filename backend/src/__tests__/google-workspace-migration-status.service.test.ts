@@ -96,8 +96,8 @@ describe('GoogleWorkspaceService.fetchDataMigrationActivity', () => {
     expect(res.success).toBe(true);
     // Totals reflect BOTH pages, not just the most-recent one.
     expect(res.summary?.total).toBe(3);
-    expect(res.summary?.byName).toEqual({ CREATE_GMAIL_MESSAGE: 2, CREATE_CALENDAR_EVENT: 1 });
-    expect(res.summary?.pagesFetched).toBe(2);
+    expect(res.summary?.by_name).toEqual({ CREATE_GMAIL_MESSAGE: 2, CREATE_CALENDAR_EVENT: 1 });
+    expect(res.summary?.pages_fetched).toBe(2);
     expect(res.summary?.truncated).toBe(false);
 
     // Second call continues from the token; first has no token.
@@ -137,9 +137,10 @@ describe('GoogleWorkspaceService.fetchDataMigrationActivity', () => {
         user: 'alex@dest.com',
         source: 'drives/alex@dest.com',
         reason: 'Item exceeded size limit', // MIGRATION_ERROR_TITLE wins the fallback chain
-        executionId: 'ex9',
+        execution_id: 'ex9',
       })
     );
+    expect(res.events.map((e) => e.execution_id)).toContain('ex9');
   });
 
   it('collapses per-message TARGET_IDENTIFIERs into ONE per-user group (the real DMS shape)', async () => {
@@ -157,9 +158,9 @@ describe('GoogleWorkspaceService.fetchDataMigrationActivity', () => {
 
     const res = await googleWorkspaceService.fetchDataMigrationActivity(orgId);
 
-    expect(res.byUser).toHaveLength(1);
-    expect(res.byUser[0].user).toBe('jamie@dest.com');
-    expect(res.byUser[0].total).toBe(3);
+    expect(res.by_user).toHaveLength(1);
+    expect(res.by_user[0].user).toBe('jamie@dest.com');
+    expect(res.by_user[0].total).toBe(3);
   });
 
   it('groups a per-migrated-user breakdown by mailbox owner, sorted by volume, with failures', async () => {
@@ -178,15 +179,15 @@ describe('GoogleWorkspaceService.fetchDataMigrationActivity', () => {
 
     const res = await googleWorkspaceService.fetchDataMigrationActivity(orgId);
 
-    expect(res.byUser).toHaveLength(2); // alice + bob only; the setup event is excluded
+    expect(res.by_user).toHaveLength(2); // alice + bob only; the setup event is excluded
     // Sorted by total desc — alice (3) before bob (1).
-    expect(res.byUser[0].user).toBe('alice@dest.com');
-    expect(res.byUser[0].total).toBe(3);
-    expect(res.byUser[0].failures).toBe(1);
-    expect(res.byUser[0].byName).toEqual({ CREATE_GMAIL_MESSAGE: 2, CRAWL_FAILURE: 1 });
-    expect(res.byUser[1].user).toBe('bob@dest.com');
-    expect(res.byUser[1].total).toBe(1);
-    expect(res.byUser[1].failures).toBe(0);
+    expect(res.by_user[0].user).toBe('alice@dest.com');
+    expect(res.by_user[0].total).toBe(3);
+    expect(res.by_user[0].failures).toBe(1);
+    expect(res.by_user[0].by_name).toEqual({ CREATE_GMAIL_MESSAGE: 2, CRAWL_FAILURE: 1 });
+    expect(res.by_user[1].user).toBe('bob@dest.com');
+    expect(res.by_user[1].total).toBe(1);
+    expect(res.by_user[1].failures).toBe(0);
   });
 
   it('stops at maxPages and flags the result as truncated (counts are a lower bound)', async () => {
@@ -202,7 +203,7 @@ describe('GoogleWorkspaceService.fetchDataMigrationActivity', () => {
 
     expect(res.success).toBe(true);
     expect(res.summary?.truncated).toBe(true);
-    expect(res.summary?.pagesFetched).toBe(2);
+    expect(res.summary?.pages_fetched).toBe(2);
     expect(mockActivitiesList).toHaveBeenCalledTimes(2);
   });
 
@@ -214,7 +215,7 @@ describe('GoogleWorkspaceService.fetchDataMigrationActivity', () => {
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/credentials/i);
     expect(res.failures).toEqual([]);
-    expect(res.byUser).toEqual([]);
+    expect(res.by_user).toEqual([]);
     expect(mockActivitiesList).not.toHaveBeenCalled();
   });
 });

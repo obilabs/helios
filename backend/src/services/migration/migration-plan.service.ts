@@ -5,6 +5,7 @@ import { googleWorkspaceService } from '../google-workspace.service.js';
 import { microsoftGraphService } from '../microsoft-graph.service.js';
 import { purposeFromMicrosoft, type AccountPurpose } from '../../lib/account-purpose.js';
 import { linkDirectoryAccount } from '../../lib/directory-link.js';
+import { retiredPlanName } from '../../lib/platform-names.js';
 
 /**
  * Cross-cloud migration destination mapping (M365 -> Google Workspace).
@@ -33,14 +34,14 @@ export interface MigrateWhat {
 }
 
 export interface MigrationTarget {
-  sourceMs365Id: string;
-  sourceUpn: string | null;
-  sourceEmail: string;
-  sourceName: string;
+  source_microsoft_365_id: string;
+  source_upn: string | null;
+  source_email: string;
+  source_name: string;
   /** Destination Google email — MAY be a different user than the source. null = unmapped. */
-  targetGoogleEmail: string | null;
-  /** Whether a Google account with targetGoogleEmail is known in the directory. */
-  targetExists: boolean;
+  target_google_email: string | null;
+  /** Whether a Google account with target_google_email is known in the directory. */
+  target_exists: boolean;
   transfer: MigrateWhat;
   /**
    * Destination strategy. Regular users -> 'mailbox' (a licensed Google account).
@@ -56,7 +57,7 @@ export interface MigrationTarget {
    * a retention policy. Helios does NOT do this import yet — reading a mailbox needs a
    * broad Gmail scope we do not ask for.
    */
-  destinationType: 'mailbox' | 'group' | 'delegated';
+  destination_type: 'mailbox' | 'group' | 'delegated';
   /**
    * What Microsoft says the source mailbox is for, read when the plan is built.
    * A SUGGESTION, not a fact: Exchange also reports 'shared' for a person's
@@ -64,19 +65,32 @@ export interface MigrationTarget {
    * unlicensed people's mailboxes all reported 'shared'), so the admin confirms it.
    * null when the connection lacks MailboxSettings.Read or the account has no mailbox.
    */
-  sourceMailboxPurpose?: AccountPurpose | null;
+  source_mailbox_purpose?: AccountPurpose | null;
   /** For 'delegated' = who gets mailbox access; for 'group' = members. */
   delegates?: string[];
   status: 'unmapped' | 'ready';
 }
 
 export interface MigrationPlan {
-  organizationId: string;
-  generatedAt: string;
+  organization_id: string;
+  generated_at: string;
   targets: MigrationTarget[];
 }
 
 const SETTINGS_KEY = 'migration.plan';
+
+/**
+ * The saved plan was written by an earlier build, under field names Helios no
+ * longer reads. Its choices (who goes where, who is left out) cannot be taken
+ * from it, and a fresh default plan in its place could create accounts the
+ * admin had left out. So nothing acts until an admin saves the plan again.
+ */
+export class OutdatedMigrationPlanError extends Error {
+  constructor() {
+    super('The saved migration plan is from an earlier version of Helios and can no longer be read. Open Migration, check every destination and save the plan again.');
+    this.name = 'OutdatedMigrationPlanError';
+  }
+}
 const DEFAULT_TRANSFER: MigrateWhat = {
   mail: true,
   drive: true,
@@ -191,22 +205,22 @@ export class MigrationPlanService {
       const mailboxPurpose = mailboxPurposes.get(r.microsoft_365_id) ?? null;
       const isShared = mailboxPurpose === 'shared_mailbox' || (!mailboxPurpose && r.account_purpose === 'shared_mailbox');
       return {
-        sourceMs365Id: r.microsoft_365_id,
-        sourceUpn: r.microsoft_365_upn ?? null,
-        sourceEmail: r.email,
-        sourceName: r.name,
-        targetGoogleEmail,
-        targetExists: sameEmailExists,
+        source_microsoft_365_id: r.microsoft_365_id,
+        source_upn: r.microsoft_365_upn ?? null,
+        source_email: r.email,
+        source_name: r.name,
+        target_google_email: targetGoogleEmail,
+        target_exists: sameEmailExists,
         transfer: { ...DEFAULT_TRANSFER },
-        sourceMailboxPurpose: mailboxPurpose ?? (r.account_purpose && r.account_purpose !== 'person' ? r.account_purpose : null),
-        destinationType: isShared ? 'delegated' : 'mailbox',
+        source_mailbox_purpose: mailboxPurpose ?? (r.account_purpose && r.account_purpose !== 'person' ? r.account_purpose : null),
+        destination_type: isShared ? 'delegated' : 'mailbox',
         status: targetStatus(targetGoogleEmail),
       };
     });
 
     return {
-      organizationId,
-      generatedAt: new Date().toISOString(),
+      organization_id: organizationId,
+      generated_at: new Date().toISOString(),
       targets,
     };
   }
@@ -218,7 +232,7 @@ export class MigrationPlanService {
    */
   async setDestination(
     plan: MigrationPlan,
-    sourceMs365Id: string,
+    sourceMicrosoft365Id: string,
     targetGoogleEmail: string | null,
     transfer?: Partial<MigrateWhat>,
   ): Promise<MigrationPlan> {
@@ -230,17 +244,17 @@ export class MigrationPlanService {
         `SELECT 1 FROM person_directory
           WHERE organization_id = $1 AND LOWER(email) = $2 AND google_workspace_id IS NOT NULL
           LIMIT 1`,
-        [plan.organizationId, email],
+        [plan.organization_id, email],
       );
       exists = r.rows.length > 0;
     }
 
     const targets = plan.targets.map((t) =>
-      t.sourceMs365Id === sourceMs365Id
+      t.source_microsoft_365_id === sourceMicrosoft365Id
         ? {
             ...t,
-            targetGoogleEmail: email,
-            targetExists: exists,
+            target_google_email: email,
+            target_exists: exists,
             transfer: transfer ? { ...t.transfer, ...transfer } : t.transfer,
             status: targetStatus(email),
           }
@@ -251,7 +265,7 @@ export class MigrationPlanService {
   }
 
   /**
-   * Re-derive targetExists + status for every target against the CURRENT set of
+   * Re-derive target_exists + status for every target against the CURRENT set of
    * Google accounts. Used when persisting a client-edited plan so existence is
    * server-authoritative (client flags are not trusted).
    */
@@ -259,16 +273,16 @@ export class MigrationPlanService {
     const gw = await db.query(
       `SELECT LOWER(email) AS email FROM person_directory
         WHERE organization_id = $1 AND google_workspace_id IS NOT NULL`,
-      [plan.organizationId],
+      [plan.organization_id],
     );
     const googleEmails = new Set<string>(gw.rows.map((r: any) => r.email));
 
     const targets = plan.targets.map((t) => {
-      const email = t.targetGoogleEmail ? t.targetGoogleEmail.toLowerCase() : null;
+      const email = t.target_google_email ? t.target_google_email.toLowerCase() : null;
       return {
         ...t,
-        targetGoogleEmail: email,
-        targetExists: email ? googleEmails.has(email) : false,
+        target_google_email: email,
+        target_exists: email ? googleEmails.has(email) : false,
         status: targetStatus(email),
       };
     });
@@ -283,23 +297,23 @@ export class MigrationPlanService {
   validatePlan(plan: MigrationPlan): {
     ok: boolean;
     unmapped: string[];
-    missingDestination: string[];
-    readyCount: number;
+    missing_destination: string[];
+    ready_count: number;
   } {
     const unmapped = plan.targets
-      .filter((t) => !t.targetGoogleEmail)
-      .map((t) => t.sourceEmail);
+      .filter((t) => !t.target_google_email)
+      .map((t) => t.source_email);
     const missingDestination = plan.targets
-      .filter((t) => t.targetGoogleEmail && !t.targetExists)
-      .map((t) => `${t.sourceEmail} -> ${t.targetGoogleEmail}`);
+      .filter((t) => t.target_google_email && !t.target_exists)
+      .map((t) => `${t.source_email} -> ${t.target_google_email}`);
     const readyCount = plan.targets.filter(
-      (t) => t.targetGoogleEmail && t.targetExists,
+      (t) => t.target_google_email && t.target_exists,
     ).length;
     return {
       ok: unmapped.length === 0 && missingDestination.length === 0,
       unmapped,
-      missingDestination,
-      readyCount,
+      missing_destination: missingDestination,
+      ready_count: readyCount,
     };
   }
 
@@ -308,7 +322,7 @@ export class MigrationPlanService {
     const value = JSON.stringify(plan);
     const existing = await db.query(
       'SELECT id FROM organization_settings WHERE organization_id = $1 AND key = $2',
-      [plan.organizationId, SETTINGS_KEY],
+      [plan.organization_id, SETTINGS_KEY],
     );
     if (existing.rows.length > 0) {
       await db.query(
@@ -319,11 +333,12 @@ export class MigrationPlanService {
       await db.query(
         `INSERT INTO organization_settings (organization_id, key, value, is_sensitive, created_at, updated_at)
          VALUES ($1, $2, $3, false, NOW(), NOW())`,
-        [plan.organizationId, SETTINGS_KEY, value],
+        [plan.organization_id, SETTINGS_KEY, value],
       );
     }
   }
 
+  /** The saved plan, or null when there is none. Throws OutdatedMigrationPlanError for one an earlier build saved. */
   async loadPlan(organizationId: string): Promise<MigrationPlan | null> {
     const r = await db.query(
       'SELECT value FROM organization_settings WHERE organization_id = $1 AND key = $2',
@@ -333,15 +348,17 @@ export class MigrationPlanService {
     if (!raw) return null;
     try {
       const plan = JSON.parse(raw) as MigrationPlan;
+      if (retiredPlanName(plan) !== null) throw new OutdatedMigrationPlanError();
       // Forward-compat: backfill fields added after a plan was persisted so older
-      // stored plans keep working (e.g. destinationType, added for shared-mailbox
+      // stored plans keep working (e.g. destination_type, added for shared-mailbox
       // group-vs-delegated choice).
       plan.targets = (plan.targets || []).map((t) => ({
-        destinationType: 'mailbox' as const,
+        destination_type: 'mailbox' as const,
         ...t,
       }));
       return plan;
-    } catch {
+    } catch (error) {
+      if (error instanceof OutdatedMigrationPlanError) throw error;
       return null;
     }
   }
@@ -362,8 +379,8 @@ export class MigrationPlanService {
     for (const t of plan.targets) {
       // 'group' destinations are excluded — a Google Group cannot receive
       // imported mail history (that source's old mail is intentionally not migrated).
-      if (t.targetGoogleEmail && t.targetExists && t.destinationType !== 'group') {
-        rows.push(`${esc(t.sourceEmail)},${esc(t.targetGoogleEmail)}`);
+      if (t.target_google_email && t.target_exists && t.destination_type !== 'group') {
+        rows.push(`${esc(t.source_email)},${esc(t.target_google_email)}`);
       }
     }
     return rows.join('\n') + '\n';
@@ -382,8 +399,8 @@ export class MigrationPlanService {
     const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
     const rows: string[] = [header];
     for (const t of plan.targets) {
-      if (t.targetGoogleEmail && t.targetExists && t.destinationType !== 'group') {
-        rows.push(esc(t.sourceEmail));
+      if (t.target_google_email && t.target_exists && t.destination_type !== 'group') {
+        rows.push(esc(t.source_email));
       }
     }
     return rows.join('\n') + '\n';
@@ -403,7 +420,7 @@ export class MigrationPlanService {
     email: string,
     googleUserId: string,
     sourceName: string,
-    destinationType: MigrationTarget['destinationType'],
+    destinationType: MigrationTarget['destination_type'],
   ): Promise<void> {
     const lower = email.toLowerCase();
     try {
@@ -449,7 +466,7 @@ export class MigrationPlanService {
   ): Promise<{
     execute: boolean;
     created: number;
-    wouldCreate: number;
+    would_create: number;
     results: Array<{ source: string; target?: string; action: string; error?: string }>;
   }> {
     const base =
@@ -459,42 +476,42 @@ export class MigrationPlanService {
     const results: Array<{ source: string; target?: string; action: string; error?: string }> = [];
 
     for (const t of plan.targets) {
-      if (!t.targetGoogleEmail) {
-        results.push({ source: t.sourceEmail, action: 'skipped-unmapped' });
+      if (!t.target_google_email) {
+        results.push({ source: t.source_email, action: 'skipped-unmapped' });
         continue;
       }
-      if (t.targetExists) {
-        results.push({ source: t.sourceEmail, target: t.targetGoogleEmail, action: 'exists' });
+      if (t.target_exists) {
+        results.push({ source: t.source_email, target: t.target_google_email, action: 'exists' });
         continue;
       }
       if (!execute) {
         results.push({
-          source: t.sourceEmail,
-          target: t.targetGoogleEmail,
-          action: `would-create-${t.destinationType}`,
+          source: t.source_email,
+          target: t.target_google_email,
+          action: `would-create-${t.destination_type}`,
         });
         continue;
       }
 
-      if (t.destinationType === 'group') {
+      if (t.destination_type === 'group') {
         // A Google Group — free, receives NEW mail only (no history import).
         const gres = await googleWorkspaceService.createGroup(
           organizationId,
-          t.targetGoogleEmail,
-          t.sourceName || t.targetGoogleEmail,
-          `Migrated shared mailbox (${t.sourceEmail})`,
+          t.target_google_email,
+          t.source_name || t.target_google_email,
+          `Migrated shared mailbox (${t.source_email})`,
         );
         const ok = gres && gres.success !== false;
         if (ok) {
           for (const m of t.delegates || []) {
             try {
-              await googleWorkspaceService.addGroupMember(organizationId, t.targetGoogleEmail, m);
+              await googleWorkspaceService.addGroupMember(organizationId, t.target_google_email, m);
             } catch { /* best-effort membership */ }
           }
         }
         results.push({
-          source: t.sourceEmail,
-          target: t.targetGoogleEmail,
+          source: t.source_email,
+          target: t.target_google_email,
           action: ok ? 'created-group' : 'error',
           ...(ok ? {} : { error: gres?.error || 'group create failed' }),
         });
@@ -502,11 +519,11 @@ export class MigrationPlanService {
       }
 
       // 'mailbox' or 'delegated' — a licensed Google account.
-      const parts = (t.sourceName || '').trim().split(/\s+/).filter(Boolean);
-      const firstName = parts[0] || t.sourceEmail.split('@')[0];
+      const parts = (t.source_name || '').trim().split(/\s+/).filter(Boolean);
+      const firstName = parts[0] || t.source_email.split('@')[0];
       const lastName = parts.slice(1).join(' ') || firstName;
       const res = await googleWorkspaceService.createUser(organizationId, {
-        email: t.targetGoogleEmail,
+        email: t.target_google_email,
         firstName,
         lastName,
         // Strong random temp password (meets Google complexity); force reset.
@@ -519,25 +536,25 @@ export class MigrationPlanService {
         if (res.userId) {
           await this.writeThroughProvisionedUser(
             organizationId,
-            t.targetGoogleEmail,
+            t.target_google_email,
             res.userId,
-            t.sourceName,
-            t.destinationType,
+            t.source_name,
+            t.destination_type,
           );
         }
-        if (t.destinationType === 'delegated') {
+        if (t.destination_type === 'delegated') {
           for (const d of t.delegates || []) {
             try {
-              await googleWorkspaceService.addGmailDelegate(organizationId, t.targetGoogleEmail, d);
+              await googleWorkspaceService.addGmailDelegate(organizationId, t.target_google_email, d);
             } catch { /* best-effort delegation */ }
           }
         }
       }
       results.push({
-        source: t.sourceEmail,
-        target: t.targetGoogleEmail,
+        source: t.source_email,
+        target: t.target_google_email,
         action: res.success
-          ? t.destinationType === 'delegated'
+          ? t.destination_type === 'delegated'
             ? 'created-delegated'
             : 'created'
           : 'error',
@@ -548,7 +565,7 @@ export class MigrationPlanService {
     return {
       execute,
       created: results.filter((r) => r.action.startsWith('created')).length,
-      wouldCreate: results.filter((r) => r.action.startsWith('would-create')).length,
+      would_create: results.filter((r) => r.action.startsWith('would-create')).length,
       results,
     };
   }

@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from '@jest/globals';
 import { fromGraphLicense, fromGraphUser, toGraphNewUser, toGraphUserChanges } from '../lib/microsoft-graph-user.js';
-import { fromGoogleUser, googleOwnedValues, toGoogleManager, toGoogleOrganizations } from '../lib/google-user.js';
+import { fromGoogleAccount, fromGoogleUser, googleOwnedValues, toGoogleManager, toGoogleOrganizations } from '../lib/google-user.js';
 
 describe('Microsoft Graph users and licences', () => {
   it('reads a user into the columns of the synced copy; what Graph left out stays undefined', () => {
@@ -42,6 +42,17 @@ describe('Google users', () => {
     phones: [{ type: 'work', value: '1' }, { type: 'mobile', value: '2' }],
     locations: [{ area: 'Toronto' }],
   };
+
+  it('reads an account into the columns of the synced copy; what Google left out stays undefined', () => {
+    expect(fromGoogleAccount({
+      id: 'g1', primaryEmail: 'pat@x.test', name: { givenName: 'Pat', familyName: 'Lee', fullName: 'Pat Lee' }, isAdmin: true, isDelegatedAdmin: false, suspended: false,
+      orgUnitPath: '/Sales', creationTime: 't1', lastLoginTime: 't2', isEnrolledIn2Sv: true, isEnforcedIn2Sv: false,
+    })).toEqual({
+      google_id: 'g1', email: 'pat@x.test', given_name: 'Pat', family_name: 'Lee', full_name: 'Pat Lee', is_admin: true, is_delegated_admin: false, is_suspended: false,
+      org_unit_path: '/Sales', creation_time: 't1', last_login_time: 't2', is_enrolled_2sv: true, is_enforced_2sv: false,
+    });
+    expect(fromGoogleAccount({ id: 'g1' })).toMatchObject({ google_id: 'g1', email: undefined, is_suspended: undefined });
+  });
 
   it('the synced copy shows the first organization Google lists', () => {
     expect(fromGoogleUser(user)).toEqual({ job_title_name: 'Second', department: 'B', manager_email: 'boss@x.test' });

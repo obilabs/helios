@@ -22,7 +22,7 @@ describe('Developer console: security and module commands', () => {
   it('an admin syncs Google Workspace and sees the counts', async () => {
     const api = fakeApi({
       ...AUDIT,
-      'POST /api/v1/modules/google-workspace/sync': ok({ success: true, usersCreated: 2, usersUpdated: 5, usersRemoved: 1 }),
+      'POST /api/v1/modules/google-workspace/sync': ok({ success: true, platform_accounts_created: 2, platform_accounts_updated: 5, platform_accounts_removed: 1 }),
     });
     const { user } = renderPage(<DeveloperConsole organizationId="org-1" />, { permissions: ['admin:full'] });
 

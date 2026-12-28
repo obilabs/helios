@@ -7,7 +7,9 @@ import { ApiError, api, authFetch, messageOf } from '../../config/api';
 import { GROUPS_BASE, loadGroups } from '../../lib/groupLists';
 import { errorText } from '../../lib/errorText';
 import { createGoogleGroup, syncGoogleGroups } from '../../lib/googleWorkspaceApi';
-import { createMicrosoftGroup as createMicrosoftGroupRequest, listMicrosoftGroups } from '../../lib/microsoftApi';
+import {
+  createMicrosoftGroup as createMicrosoftGroupRequest, listMicrosoftGroups, type CreatedMicrosoftGroup, type NewMicrosoftGroup,
+} from '../../lib/microsoftApi';
 
 export interface Group {
   id: string;
@@ -27,7 +29,7 @@ export interface GroupFilters {
 
 interface CreateGroupData {
   /** Required by POST /google-workspace/groups. */
-  organizationId?: string;
+  organization_id: string;
   email: string;
   name: string;
   description?: string;
@@ -55,7 +57,7 @@ async function fetchGroups(): Promise<Group[]> {
     email: group.email ?? '',
     memberCount: group.member_count,
     platform: group.platform,
-    type: group.group_type || (group.metadata?.adminCreated ? 'Admin' : 'User'),
+    type: group.group_type || (group.metadata?.is_admin_created ? 'Admin' : 'User'),
     createdAt: group.created_at,
   }));
 
@@ -87,7 +89,7 @@ async function fetchGroups(): Promise<Group[]> {
 
 // Create a new group
 async function createGroup(data: CreateGroupData): Promise<Group> {
-  return createGoogleGroup<Group>(data as unknown as Record<string, unknown>);
+  return createGoogleGroup<Group>(data);
 }
 
 // Sync groups from Google Workspace
@@ -213,21 +215,13 @@ export function useCreateHeliosGroup() {
 // update/delete/member ops).
 // ---------------------------------------------------------------------------
 
-interface CreateMicrosoftGroupData {
-  displayName: string;
-  description?: string;
-  mailNickname?: string;
-  securityEnabled?: boolean;
-  mailEnabled?: boolean;
-}
-
 /**
  * A refusal throws with the reason for people: a group kind Microsoft cannot
  * manage (`group_not_manageable`), Microsoft 365 not connected
  * (`not_configured`) or a missing name (`validation_failed`).
  */
-function createMicrosoftGroup(data: CreateMicrosoftGroupData): Promise<Record<string, unknown>> {
-  return createMicrosoftGroupRequest({ ...data });
+function createMicrosoftGroup(data: NewMicrosoftGroup): Promise<CreatedMicrosoftGroup> {
+  return createMicrosoftGroupRequest(data);
 }
 
 /**

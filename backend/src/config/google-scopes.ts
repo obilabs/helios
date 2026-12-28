@@ -57,14 +57,14 @@ export interface PermissionFeature {
   /** What Helios does with these permissions, in the admin's words. */
   does: string
   /** What stops working if the feature is left out. Null for the required group. */
-  withoutIt: string | null
+  without_it: string | null
   required: boolean
   /**
    * Opt-in: left unticked on the setup screen and never counted as missing. For
    * features whose permission reaches people's content (D-050, D-083), so an
    * install grants it only when an admin chooses to.
    */
-  optIn?: boolean
+  opt_in?: boolean
   /** The Google API this feature calls; it must be on in the Cloud project. */
   api: GoogleApi
   scopes: ScopeDetail[]
@@ -81,7 +81,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'core',
     name: 'Connect and sync',
     does: 'Reads and manages users, groups, group members, org units and domains. This is what connecting Helios to Google needs.',
-    withoutIt: null,
+    without_it: null,
     required: true,
     api: GOOGLE_APIS.admin,
     scopes: [
@@ -96,7 +96,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'account_security',
     name: 'Connected apps and sign-out',
     does: 'Lists the third-party apps people have connected, removes an app\'s access, signs people out of their sessions, and manages 2-step verification backup codes and app passwords.',
-    withoutIt: 'The connected apps list stays empty, and offboarding cannot remove app access or sign the person out.',
+    without_it: 'The connected apps list stays empty, and offboarding cannot remove app access or sign the person out.',
     required: false,
     api: GOOGLE_APIS.admin,
     scopes: [
@@ -107,7 +107,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'audit_logs',
     name: 'Activity and audit log',
     does: "Reads Google's admin and sign-in logs: the activity feed, sign-in history, and app access requests and decisions for the app register.",
-    withoutIt: 'No activity feed, no sign-in history, and the app register cannot show requests or decisions.',
+    without_it: 'No activity feed, no sign-in history, and the app register cannot show requests or decisions.',
     required: false,
     api: GOOGLE_APIS.admin,
     scopes: [
@@ -118,7 +118,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'app_access_setting',
     name: 'App access setting',
     does: "Reads Google's setting for third-party apps no admin has configured, so the app register can say whether any app can connect.",
-    withoutIt: 'The app register can only see changes to that setting in the audit log, not the setting itself.',
+    without_it: 'The app register can only see changes to that setting in the audit log, not the setting itself.',
     required: false,
     api: GOOGLE_APIS.cloudIdentity,
     scopes: [
@@ -129,7 +129,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'usage_reports',
     name: 'Usage reports',
     does: "Reads Google's usage reports. Helios uses them for licence totals: how many licences you have, for the editions Google reports a total for.",
-    withoutIt: 'Licence totals are not shown.',
+    without_it: 'Licence totals are not shown.',
     required: false,
     api: GOOGLE_APIS.admin,
     scopes: [
@@ -140,7 +140,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'licences',
     name: 'Licences',
     does: 'Reads who holds which Google Workspace licence, and assigns or removes licences.',
-    withoutIt: 'No licence view, and onboarding and offboarding cannot assign or remove licences.',
+    without_it: 'No licence view, and onboarding and offboarding cannot assign or remove licences.',
     required: false,
     api: GOOGLE_APIS.licensing,
     scopes: [
@@ -151,7 +151,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'mail_settings',
     name: 'Mail settings',
     does: 'Manages email signatures, forwarding, out-of-office replies and mailbox delegation.',
-    withoutIt: 'No signature management, and offboarding cannot forward mail or give someone access to the mailbox.',
+    without_it: 'No signature management, and offboarding cannot forward mail or give someone access to the mailbox.',
     required: false,
     api: GOOGLE_APIS.gmail,
     scopes: [
@@ -163,7 +163,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'data_transfer',
     name: 'Hand over Drive and Calendar',
     does: "Transfers a departing person's Drive files and calendars to someone else.",
-    withoutIt: 'Offboarding cannot hand over Drive files or calendars.',
+    without_it: 'Offboarding cannot hand over Drive files or calendars.',
     required: false,
     api: GOOGLE_APIS.admin,
     scopes: [
@@ -174,7 +174,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'drive',
     name: 'Drive sharing',
     does: 'Finds files shared outside your organisation and removes that sharing, and stores files Helios creates.',
-    withoutIt: 'No external sharing audit and no bulk removal of sharing.',
+    without_it: 'No external sharing audit and no bulk removal of sharing.',
     required: false,
     api: GOOGLE_APIS.drive,
     scopes: [
@@ -187,7 +187,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'calendar',
     name: 'Calendars',
     does: "Manages people's calendars and their sharing, for example handing a calendar over when someone leaves.",
-    withoutIt: 'Lifecycle actions cannot change calendars or calendar sharing.',
+    without_it: 'Lifecycle actions cannot change calendars or calendar sharing.',
     required: false,
     api: GOOGLE_APIS.calendar,
     scopes: [
@@ -198,7 +198,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'mobile_devices',
     name: 'Mobile devices',
     does: 'Lists the phones and tablets that sync with Google Workspace, and blocks or wipes them when someone leaves.',
-    withoutIt: 'No device list, and offboarding cannot block or wipe devices.',
+    without_it: 'No device list, and offboarding cannot block or wipe devices.',
     required: false,
     api: GOOGLE_APIS.admin,
     scopes: [
@@ -209,7 +209,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'rooms',
     name: 'Rooms and equipment',
     does: 'Lists, creates and changes buildings, meeting rooms and equipment.',
-    withoutIt: 'No rooms and equipment page.',
+    without_it: 'No rooms and equipment page.',
     required: false,
     api: GOOGLE_APIS.admin,
     scopes: [
@@ -221,7 +221,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'group_settings',
     name: 'Group settings',
     does: 'Applies and checks a group\'s settings (who can post, moderation, replies, Collaborative Inbox) when a group is created from a scenario.',
-    withoutIt: 'Groups are still created, but their settings are left at Google\'s defaults.',
+    without_it: 'Groups are still created, but their settings are left at Google\'s defaults.',
     required: false,
     api: GOOGLE_APIS.groupsSettings,
     scopes: [
@@ -232,7 +232,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'vault',
     name: 'Vault holds',
     does: "Places a Google Vault hold to keep a departing person's mail and files before the account is deleted (Business Plus and above).",
-    withoutIt: 'Offboarding cannot place a Vault hold.',
+    without_it: 'Offboarding cannot place a Vault hold.',
     required: false,
     api: GOOGLE_APIS.vault,
     scopes: [
@@ -243,7 +243,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'custom_attributes',
     name: 'Custom user attributes',
     does: 'Adds Helios fields, such as account purpose, to the Google user record.',
-    withoutIt: 'Helios-specific fields are kept in Helios only.',
+    without_it: 'Helios-specific fields are kept in Helios only.',
     required: false,
     api: GOOGLE_APIS.admin,
     scopes: [
@@ -258,9 +258,9 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'mail_search',
     name: 'Mail Search',
     does: 'Finds a message an admin names (by sender, subject or message ID) in every mailbox and moves the copies to Trash, where Gmail keeps them 30 days. Message bodies are never shown or stored, and every search and removal is recorded.',
-    withoutIt: 'Mail Search cannot run. Nothing else needs this permission.',
+    without_it: 'Mail Search cannot run. Nothing else needs this permission.',
     required: false,
-    optIn: true,
+    opt_in: true,
     api: GOOGLE_APIS.gmail,
     scopes: [
       { scope: `${A}gmail.modify`, reason: 'Search mailboxes for a named message and move it to Trash or back (no permanent delete).' },
@@ -273,7 +273,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'api_relay',
     name: 'Read-only API relay',
     does: "Lets the API relay (Settings > Security) use read-only access for reads, so a tool connected through Helios can look but not change.",
-    withoutIt: 'The API relay cannot narrow reads to read-only access.',
+    without_it: 'The API relay cannot narrow reads to read-only access.',
     required: false,
     api: GOOGLE_APIS.admin,
     scopes: [

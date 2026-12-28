@@ -106,11 +106,11 @@ async function main(): Promise<void> {
   let groupId: string | undefined;
   await run('group.create POST /groups', async () => {
     const g = await microsoftGraphService.createGroup({
-      displayName: 'ZZ Helios Record Test',
+      display_name: 'ZZ Helios Record Test',
       description: 'temporary — safe to delete',
-      mailNickname: 'zz-helios-record-test',
-      securityEnabled: true,
-      mailEnabled: false,
+      mail_nickname: 'zz-helios-record-test',
+      security_enabled: true,
+      mail_enabled: false,
     });
     groupId = (g as any)?.id;
     console.log(`  created group ${groupId}`);

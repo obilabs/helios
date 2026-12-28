@@ -13,6 +13,7 @@ import {
   migrationPlan,
   provisionMigration,
   removeMicrosoftGroupMember,
+  saveMigrationPlan,
   startMicrosoftSync,
   testMicrosoftConnection,
 } from './microsoftApi';
@@ -45,20 +46,20 @@ const W = '/api/v1/organization/workspaces';
 
 describe('Microsoft 365 connection', () => {
   it('reads the status from `data`', async () => {
-    stub({ [`GET ${M}/status`]: { body: { data: { isConfigured: true, isActive: true, stats: { users: 3, groups: 1, licenses: 0 } } } } });
-    await expect(microsoftStatus()).resolves.toMatchObject({ isConfigured: true, stats: { users: 3 } });
+    stub({ [`GET ${M}/status`]: { body: { data: { is_configured: true, is_active: true, stats: { users: 3, groups: 1, licenses: 0 } } } } });
+    await expect(microsoftStatus()).resolves.toMatchObject({ is_configured: true, stats: { users: 3 } });
   });
 
   it('a refused connection test throws with the reason written for people', async () => {
     stub({ [`POST ${M}/test`]: { status: 400, body: { error: { code: 'connection_failed', message: 'Invalid client ID or secret' } } } });
-    const err = await testMicrosoftConnection({ microsoft_tenant_id: 't', clientId: 'c', clientSecret: 's' }).catch((e) => e);
+    const err = await testMicrosoftConnection({ microsoft_tenant_id: 't', client_id: 'c', client_secret: 's' }).catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect([err.status, err.code, err.message]).toEqual([400, 'connection_failed', 'Invalid client ID or secret']);
   });
 
   it('a passed test answers the tenant details', async () => {
-    stub({ [`POST ${M}/test`]: { body: { data: { message: 'ok', details: { displayName: 'Contoso' } } } } });
-    await expect(testMicrosoftConnection({ microsoft_tenant_id: 't', clientId: 'c', clientSecret: 's' })).resolves.toEqual({ message: 'ok', details: { displayName: 'Contoso' } });
+    stub({ [`POST ${M}/test`]: { body: { data: { message: 'ok', details: { display_name: 'Contoso' } } } } });
+    await expect(testMicrosoftConnection({ microsoft_tenant_id: 't', client_id: 'c', client_secret: 's' })).resolves.toEqual({ message: 'ok', details: { display_name: 'Contoso' } });
   });
 
   it('a sync answers at once that it started', async () => {
@@ -93,7 +94,7 @@ describe("Helios's copy of the tenant", () => {
 
   it('a group kind Microsoft cannot manage throws with the reason', async () => {
     stub({ [`POST ${M}/groups`]: { status: 400, body: { error: { code: 'group_not_manageable', message: 'Dynamic-membership groups require Entra ID P1.' } } } });
-    const err = await createMicrosoftGroup({ displayName: 'D', groupTypes: ['DynamicMembership'] }).catch((e) => e);
+    const err = await createMicrosoftGroup({ display_name: 'D', group_types: ['DynamicMembership'] }).catch((e) => e);
     expect([err.code, err.message]).toEqual(['group_not_manageable', 'Dynamic-membership groups require Entra ID P1.']);
   });
 
@@ -105,13 +106,20 @@ describe("Helios's copy of the tenant", () => {
     await addMicrosoftGroupMember('g/1', 'u1');
     await removeMicrosoftGroupMember('g/1', 'u 1');
     expect(calls).toEqual([
-      { call: `POST ${M}/groups/g%2F1/members`, body: { userId: 'u1' } },
+      { call: `POST ${M}/groups/g%2F1/members`, body: { microsoft_account_id: 'u1' } },
       { call: `DELETE ${M}/groups/g%2F1/members/u%201`, body: undefined },
     ]);
   });
 });
 
 describe('Migration', () => {
+  it('saves the plan it is given, as `plan`', async () => {
+    const plan = { organization_id: 'org-1', generated_at: '2026-12-01T00:00:00Z', targets: [] };
+    const calls = stub({ [`PUT ${M}/migration/plan`]: { body: { data: { plan, validation: { ok: true } } } } });
+    await expect(saveMigrationPlan(plan)).resolves.toMatchObject({ plan });
+    expect(calls[0].body).toEqual({ plan });
+  });
+
   it('reads the plan and runs provisioning dry unless told to execute', async () => {
     const calls = stub({
       [`GET ${M}/migration/plan`]: { body: { data: { plan: { targets: [] }, validation: { ok: true } } } },
@@ -135,10 +143,10 @@ describe('Licences and workspaces', () => {
 
   it('the holders of a Google licence are read page by page', async () => {
     stub({
-      [`GET ${L}/Google-Apps/1010020025/users?limit=500`]: { body: { data: [{ userId: 'a@example.com' }], next_cursor: 'n' } },
-      [`GET ${L}/Google-Apps/1010020025/users?limit=500&cursor=n`]: { body: { data: [{ userId: 'b@example.com' }], next_cursor: null } },
+      [`GET ${L}/Google-Apps/1010020025/users?limit=500`]: { body: { data: [{ email: 'a@example.com' }], next_cursor: 'n' } },
+      [`GET ${L}/Google-Apps/1010020025/users?limit=500&cursor=n`]: { body: { data: [{ email: 'b@example.com' }], next_cursor: null } },
     });
-    await expect(listLicenseUsers('Google-Apps', '1010020025')).resolves.toEqual([{ userId: 'a@example.com' }, { userId: 'b@example.com' }]);
+    await expect(listLicenseUsers('Google-Apps', '1010020025')).resolves.toEqual([{ email: 'a@example.com' }, { email: 'b@example.com' }]);
   });
 
   it('workspaces are read page by page', async () => {

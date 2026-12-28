@@ -218,7 +218,7 @@ run('platform_licenses: filled by sync only (real database)', () => {
 
       const one = await request(app()).get(`/api/v1/organization/licenses/${ms.id}`);
       expect(one.status).toBe(200);
-      expect(one.body.data).toMatchObject({ id: ms.id, external_id: `sku-1-${tag}`, service_plans: [{ servicePlanName: 'EXCHANGE_S_ENTERPRISE' }] });
+      expect(one.body.data).toMatchObject({ id: ms.id, external_id: `sku-1-${tag}`, service_plans: [{ service_plan_name: 'EXCHANGE_S_ENTERPRISE' }] });
     });
 
     it('the Microsoft list holds only Microsoft rows', async () => {

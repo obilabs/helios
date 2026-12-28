@@ -76,7 +76,7 @@ describe('listBuildings', () => {
   it('reads every page', async () => {
     twoPages(fake.buildingsList, 'buildings', [{ buildingId: 'b1' }], [{ buildingId: 'b2' }]);
     const r = await googleWorkspaceService.listBuildings('org-1');
-    expect(r.buildings?.map((b) => b.buildingId)).toEqual(['b1', 'b2']);
+    expect(r.buildings?.map((b) => b.building_id)).toEqual(['b1', 'b2']);
     expect(fake.buildingsList.mock.calls[1][0]).toMatchObject({ pageToken: 'page-2' });
   });
 
@@ -98,7 +98,7 @@ describe('listCalendarResources', () => {
     );
     const r = await googleWorkspaceService.listCalendarResources('org-1', { resourceType: 'conference_room' });
     expect(fake.calendarsList).toHaveBeenCalledTimes(2);
-    expect(r.resources?.map((x) => x.resourceId)).toEqual(['r2']);
+    expect(r.resources?.map((x) => x.resource_id)).toEqual(['r2']);
   });
 
   it('a failed page fails the read', async () => {

@@ -133,14 +133,14 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
         // App-only Graph can create pure security groups; Unified/mail-enabled
         // need extra support, so we create a security group here.
         await createMsMutation.mutateAsync({
-          displayName: newGroupName,
+          display_name: newGroupName,
           description: newGroupDescription,
-          securityEnabled: true,
-          mailEnabled: false,
+          security_enabled: true,
+          mail_enabled: false,
         });
       } else {
         await createMutation.mutateAsync({
-          organizationId,
+          organization_id: organizationId,
           email: newGroupEmail,
           name: newGroupName,
           description: newGroupDescription,

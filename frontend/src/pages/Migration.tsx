@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { RefreshCw, Download, PlayCircle, ExternalLink, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { API_BASE_URL, authFetch, messageOf } from '../config/api';
 import { MICROSOFT_MIGRATION_PLAN_CSV_PATH } from '../config/apiPaths';
-import { migrationPlan, migrationStatus, provisionMigration } from '../lib/microsoftApi';
+import {
+  migrationPlan, migrationStatus, provisionMigration, saveMigrationPlan,
+  type MigrationPlan, type MigrationPlanValidation, type MigrationProvisionResult, type MigrationStatus, type MigrationTarget,
+} from '../lib/microsoftApi';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './Migration.css';
 
@@ -16,51 +19,6 @@ import './Migration.css';
  * data_migration audit stream.
  */
 
-interface MigrationTarget {
-  sourceMs365Id: string;
-  sourceUpn: string | null;
-  sourceEmail: string;
-  sourceName: string;
-  targetGoogleEmail: string | null;
-  targetExists: boolean;
-  transfer: { mail: boolean; drive: boolean; calendar: boolean; contacts: boolean };
-  destinationType: 'mailbox' | 'group' | 'delegated';
-  status: 'unmapped' | 'ready';
-}
-interface MigrationPlan {
-  organizationId: string;
-  generatedAt: string;
-  targets: MigrationTarget[];
-}
-interface PlanValidation {
-  ok: boolean;
-  unmapped: string[];
-  missingDestination: string[];
-  readyCount: number;
-}
-interface ProvisionResult {
-  execute: boolean;
-  created: number;
-  wouldCreate: number;
-  results: Array<{ source: string; target?: string; action: string; error?: string }>;
-}
-interface MigrationFailure {
-  timestamp?: string;
-  executionId?: string;
-  user?: string;
-  source?: string;
-  target?: string;
-  reason?: string;
-}
-interface MigrationUserProgress {
-  user: string;
-  executionId: string | null;
-  total: number;
-  failures: number;
-  byName: Record<string, number>;
-  firstActivity?: string;
-  lastActivity?: string;
-}
 /**
  * What each destination actually is, in the words an admin would use. The table
  * used to print the internal values ('mailbox', 'delegated', 'group'), which meant
@@ -81,15 +39,6 @@ const DESTINATION_TYPES: Record<string, { label: string; detail: string }> = {
     detail: 'A free Google Group. New mail arrives from the switch-over, but past mail is not migrated.',
   },
 };
-
-interface MigrationStatus {
-  /** The window the server actually searched, in days. */
-  windowDays?: number;
-  summary?: { total: number; failures: number; byName: Record<string, number>; windowStart: string; windowEnd: string; pagesFetched?: number; truncated?: boolean };
-  events?: Array<{ timestamp: string; name: string; target?: string; status?: string }>;
-  failures?: MigrationFailure[];
-  byUser?: MigrationUserProgress[];
-}
 
 // Friendly labels for the data_migration event names Google emits per object.
 const EVENT_LABELS: Record<string, string> = {
@@ -117,21 +66,25 @@ const CONSOLE_LINKS = [
 
 export default function Migration() {
   const [plan, setPlan] = useState<MigrationPlan | null>(null);
-  const [validation, setValidation] = useState<PlanValidation | null>(null);
+  const [validation, setValidation] = useState<MigrationPlanValidation | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [provisioning, setProvisioning] = useState(false);
-  const [provisionResult, setProvisionResult] = useState<ProvisionResult | null>(null);
+  const [provisionResult, setProvisionResult] = useState<MigrationProvisionResult | null>(null);
   const [status, setStatus] = useState<MigrationStatus | null>(null);
   const [showProvisionConfirm, setShowProvisionConfirm] = useState(false);
+  // The saved plan is from an earlier version of Helios: nothing acts on it until one is saved again.
+  const [planOutdated, setPlanOutdated] = useState(false);
+  const [savingPlan, setSavingPlan] = useState(false);
 
   const loadPlan = async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await migrationPlan<{ plan: MigrationPlan; validation: PlanValidation }>();
+      const data = await migrationPlan();
       setPlan(data.plan);
       setValidation(data.validation);
+      setPlanOutdated(data.saved_plan_outdated);
     } catch (e: unknown) {
       setError(messageOf(e, 'Failed to load migration plan'));
     } finally {
@@ -139,9 +92,25 @@ export default function Migration() {
     }
   };
 
+  const savePlan = async () => {
+    if (!plan) return;
+    setSavingPlan(true);
+    setError(null);
+    try {
+      const saved = await saveMigrationPlan(plan);
+      setPlan(saved.plan);
+      setValidation(saved.validation);
+      setPlanOutdated(false);
+    } catch (e: unknown) {
+      setError(messageOf(e, 'Failed to save the migration plan'));
+    } finally {
+      setSavingPlan(false);
+    }
+  };
+
   const loadStatus = async () => {
     try {
-      setStatus(await migrationStatus<MigrationStatus>());
+      setStatus(await migrationStatus());
     } catch {
       /* status is best-effort */
     }
@@ -169,7 +138,7 @@ export default function Migration() {
     setProvisioning(true);
     setProvisionResult(null);
     try {
-      setProvisionResult(await provisionMigration<ProvisionResult>(execute));
+      setProvisionResult(await provisionMigration(execute));
       if (execute) loadPlan(); // refresh: destinations now exist
     } catch (e: unknown) {
       setError(messageOf(e, 'Provisioning failed'));
@@ -198,10 +167,10 @@ export default function Migration() {
   };
 
   const targets = plan?.targets || [];
-  const mapped = targets.filter((t) => t.targetGoogleEmail);
+  const mapped = targets.filter((t) => t.target_google_email);
   const badge = (t: MigrationTarget) => {
-    if (t.status === 'ready' && t.targetExists) return <span className="mig-badge ready">ready</span>;
-    if (t.targetGoogleEmail && !t.targetExists) return <span className="mig-badge pending">needs provisioning</span>;
+    if (t.status === 'ready' && t.target_exists) return <span className="mig-badge ready">ready</span>;
+    if (t.target_google_email && !t.target_exists) return <span className="mig-badge pending">needs provisioning</span>;
     return <span className="mig-badge unmapped">unmapped</span>;
   };
 
@@ -221,25 +190,39 @@ export default function Migration() {
         <div className="mig-error"><AlertTriangle size={16} /> {error}</div>
       )}
 
+      {planOutdated && (
+        <div className="mig-error" role="alert">
+          <AlertTriangle size={16} />
+          <span>
+            The saved migration plan is from an earlier version of Helios and can no longer be read. Below is a new
+            default plan: anyone you had left out or sent somewhere else is back at the default. Check every
+            destination, then save it to provision accounts or download the CSV.
+          </span>
+          <button className="btn-secondary" onClick={savePlan} disabled={savingPlan || loading}>
+            {savingPlan ? 'Saving...' : 'Save this plan'}
+          </button>
+        </div>
+      )}
+
       {/* Validation summary */}
       {validation && (
         <div className="mig-summary">
           <div className="mig-card"><div className="mig-card-num">{targets.length}</div><div className="mig-card-label">Sources</div></div>
-          <div className="mig-card"><div className="mig-card-num">{validation.readyCount}</div><div className="mig-card-label">Ready</div></div>
-          <div className="mig-card"><div className="mig-card-num">{validation.missingDestination.length}</div><div className="mig-card-label">Need provisioning</div></div>
+          <div className="mig-card"><div className="mig-card-num">{validation.ready_count}</div><div className="mig-card-label">Ready</div></div>
+          <div className="mig-card"><div className="mig-card-num">{validation.missing_destination.length}</div><div className="mig-card-label">Need provisioning</div></div>
           <div className="mig-card"><div className="mig-card-num">{validation.unmapped.length}</div><div className="mig-card-label">Unmapped</div></div>
         </div>
       )}
 
       {/* Actions */}
       <div className="mig-actions">
-        <button className="btn-secondary" onClick={() => provision(false)} disabled={provisioning || mapped.length === 0}>
+        <button className="btn-secondary" onClick={() => provision(false)} disabled={provisioning || planOutdated || mapped.length === 0}>
           <PlayCircle size={16} /> Preview provisioning (dry-run)
         </button>
-        <button className="btn-primary" onClick={() => provision(true)} disabled={provisioning || mapped.length === 0}>
+        <button className="btn-primary" onClick={() => provision(true)} disabled={provisioning || planOutdated || mapped.length === 0}>
           <PlayCircle size={16} /> Provision destinations
         </button>
-        <button className="btn-secondary" onClick={downloadCsv} disabled={!validation || validation.readyCount === 0}>
+        <button className="btn-secondary" onClick={downloadCsv} disabled={!validation || planOutdated || validation.ready_count === 0}>
           <Download size={16} /> Download import CSV
         </button>
       </div>
@@ -247,7 +230,7 @@ export default function Migration() {
       {/* Provision results */}
       {provisionResult && (
         <div className="mig-provision-result">
-          <strong>{provisionResult.execute ? `Created ${provisionResult.created}` : `Would create ${provisionResult.wouldCreate}`}</strong>
+          <strong>{provisionResult.execute ? `Created ${provisionResult.created}` : `Would create ${provisionResult.would_create}`}</strong>
           <ul>
             {provisionResult.results.filter((r) => r.action !== 'skipped-unmapped').map((r, i) => (
               <li key={i}>
@@ -276,15 +259,15 @@ export default function Migration() {
             </thead>
             <tbody>
               {targets.map((t) => (
-                <tr key={t.sourceMs365Id}>
-                  <td><div className="mig-email">{t.sourceEmail}</div><div className="mig-sub">{t.sourceName}</div></td>
-                  <td>{t.targetGoogleEmail || <span className="mig-sub">—</span>}</td>
+                <tr key={t.source_microsoft_365_id}>
+                  <td><div className="mig-email">{t.source_email}</div><div className="mig-sub">{t.source_name}</div></td>
+                  <td>{t.target_google_email || <span className="mig-sub">—</span>}</td>
                   <td>
                     <span
-                      className={`mig-type ${t.destinationType}`}
-                      title={DESTINATION_TYPES[t.destinationType]?.detail}
+                      className={`mig-type ${t.destination_type}`}
+                      title={DESTINATION_TYPES[t.destination_type]?.detail}
                     >
-                      {DESTINATION_TYPES[t.destinationType]?.label ?? t.destinationType}
+                      {DESTINATION_TYPES[t.destination_type]?.label ?? t.destination_type}
                     </span>
                   </td>
                   <td className="mig-data">
@@ -336,17 +319,17 @@ export default function Migration() {
             {status.summary.truncated && (
               <p className="mig-sub mig-truncated">
                 <AlertTriangle size={13} /> Counts are a lower bound — the audit window returned more pages than were read
-                {status.summary.pagesFetched ? ` (${status.summary.pagesFetched} pages)` : ''}. Narrow the window or raise <code>maxPages</code> for an exact total.
+                {status.summary.pages_fetched ? ` (${status.summary.pages_fetched} pages)` : ''}. Narrow the window or raise <code>max_pages</code> for an exact total.
               </p>
             )}
             <ul className="mig-status-breakdown">
-              {Object.entries(status.summary.byName).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, n]) => (
+              {Object.entries(status.summary.by_name).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, n]) => (
                 <li key={name}><code>{name}</code>: {n.toLocaleString()}</li>
               ))}
             </ul>
 
             {/* Per-migrated-user breakdown */}
-            {status.byUser && status.byUser.length > 0 && (
+            {status.by_user && status.by_user.length > 0 && (
               <div className="mig-table-wrap mig-status-table">
                 <table className="mig-table">
                   <thead>
@@ -359,17 +342,17 @@ export default function Migration() {
                     </tr>
                   </thead>
                   <tbody>
-                    {status.byUser.map((g, i) => (
+                    {status.by_user.map((g, i) => (
                       <tr key={g.user || `grp-${i}`}>
                         <td><div className="mig-email">{g.user}</div></td>
-                        <td className="mig-data">{dataSummary(g.byName)}</td>
+                        <td className="mig-data">{dataSummary(g.by_name)}</td>
                         <td>{g.total.toLocaleString()}</td>
                         <td>
                           {g.failures > 0
                             ? <span className="mig-badge mig-badge-fail"><AlertTriangle size={12} /> {g.failures.toLocaleString()} failed</span>
                             : <span className="mig-badge ready"><CheckCircle2 size={12} /> ok</span>}
                         </td>
-                        <td className="mig-sub">{g.lastActivity ? new Date(g.lastActivity).toLocaleString() : '—'}</td>
+                        <td className="mig-sub">{g.last_activity ? new Date(g.last_activity).toLocaleString() : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -404,7 +387,7 @@ export default function Migration() {
           </>
         ) : (
           <p className="mig-sub">
-            No migration activity in the last {status?.windowDays ?? 60} days. This tracks Google's
+            No migration activity in the last {status?.window_days ?? 60} days. This tracks Google's
             Data Migration service, which imports mail, calendar and contacts from Microsoft 365.
             Drive and Calendar ownership handovers from offboarding are a different Google feature
             and appear on that person's offboarding record, not here.

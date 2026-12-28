@@ -32,6 +32,6 @@ describe('Microsoft testConnection', () => {
 
     expect(r.success).toBe(true);
     expect(paths).toEqual(['/organization', '/users', '/groups']);
-    expect(r.details).toEqual({ microsoft_tenant_id: 't', displayName: 'Example Ltd' });
+    expect(r.details).toEqual({ microsoft_tenant_id: 't', display_name: 'Example Ltd' });
   });
 });

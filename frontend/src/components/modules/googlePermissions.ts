@@ -10,10 +10,10 @@ export interface PermissionFeature {
   id: string;
   name: string;
   does: string;
-  withoutIt: string | null;
+  without_it: string | null;
   required: boolean;
   /** Opt-in: left unticked at setup, and "not chosen" (not a fault) when not granted. */
-  optIn?: boolean;
+  opt_in?: boolean;
   /** The Google API the feature calls; it must be turned on in the Cloud project. */
   api: GoogleApi;
   scopes: { scope: string; reason: string }[];
@@ -37,11 +37,11 @@ export interface FeaturePermissionStatus extends Omit<PermissionFeature, 'scopes
 
 export interface PermissionStatus {
   features: FeaturePermissionStatus[];
-  checkedAt: string | null;
+  checked_at: string | null;
   missing: string[];
-  apisOff: GoogleApi[];
-  projectId: string | null;
-  enableApisLink: string | null;
+  apis_off: GoogleApi[];
+  project_id: string | null;
+  enable_apis_link: string | null;
 }
 
 export const SCOPE_PREFIX = 'https://www.googleapis.com/auth/';
@@ -54,7 +54,7 @@ export const shortScope = (scope: string): string => scope.replace(SCOPE_PREFIX,
  * without granting a permission that reaches people's mail (D-083).
  */
 export function defaultSelection(features: PermissionFeature[]): Set<string> {
-  return new Set(features.filter((f) => !f.optIn).map((f) => f.id));
+  return new Set(features.filter((f) => !f.opt_in).map((f) => f.id));
 }
 
 /** Tick or untick a feature. The required one cannot be unticked. */
@@ -96,8 +96,8 @@ export function enableApisLink(apiIds: string[], projectId?: string | null): str
 
 /** One line under the picker: everything, or what was left out. */
 export function selectionSummary(features: PermissionFeature[], selected: Set<string>): string {
-  const left = features.filter((f) => !f.required && !f.optIn && !selected.has(f.id));
-  const optOff = features.filter((f) => f.optIn && !selected.has(f.id));
+  const left = features.filter((f) => !f.required && !f.opt_in && !selected.has(f.id));
+  const optOff = features.filter((f) => f.opt_in && !selected.has(f.id));
   const n = selectedScopes(features, selected).length;
   const optional = optOff.length > 0 ? ` Optional and off: ${optOff.map((f) => f.name).join(', ')}.` : '';
   if (left.length === 0) {
@@ -114,12 +114,12 @@ export const isOff = (f: Pick<FeaturePermissionStatus, 'status'>): boolean => f.
 
 /** The Settings summary line, without the check time. */
 export function permissionSummary(s: PermissionStatus): string {
-  if (s.checkedAt === null) return 'Not checked yet. Helios checks each permission with Google after connecting and once a day.';
+  if (s.checked_at === null) return 'Not checked yet. Helios checks each permission with Google after connecting and once a day.';
   const off = s.features.filter(isOff);
   if (off.length === 0) return 'Every feature Helios has is on.';
   const reasons: string[] = [];
   if (s.missing.length > 0) reasons.push(s.missing.length === 1 ? 'a permission is not granted' : `${s.missing.length} permissions are not granted`);
-  if (s.apisOff.length > 0) reasons.push(s.apisOff.length === 1 ? `the ${s.apisOff[0].name} is turned off` : `${s.apisOff.length} Google APIs are turned off`);
+  if (s.apis_off.length > 0) reasons.push(s.apis_off.length === 1 ? `the ${s.apis_off[0].name} is turned off` : `${s.apis_off.length} Google APIs are turned off`);
   return `${off.length} ${off.length === 1 ? 'feature is' : 'features are'} off: ${reasons.join(' and ')}.`;
 }
 

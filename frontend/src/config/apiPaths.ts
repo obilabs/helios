@@ -118,8 +118,8 @@ export const microsoftGroupPath = (id: string): string =>
   `/api/v1/microsoft/groups/${encodeURIComponent(id)}`;
 export const microsoftGroupMembersPath = (id: string): string =>
   `/api/v1/microsoft/groups/${encodeURIComponent(id)}/members`;
-export const microsoftGroupMemberPath = (id: string, userId: string): string =>
-  `/api/v1/microsoft/groups/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`;
+export const microsoftGroupMemberPath = (id: string, accountId: string): string =>
+  `/api/v1/microsoft/groups/${encodeURIComponent(id)}/members/${encodeURIComponent(accountId)}`;
 export const MICROSOFT_MIGRATION_PLAN_PATH = '/api/v1/microsoft/migration/plan';
 export const MICROSOFT_MIGRATION_PLAN_CSV_PATH = '/api/v1/microsoft/migration/plan/csv';
 export const MICROSOFT_MIGRATION_STATUS_PATH = '/api/v1/microsoft/migration/status';

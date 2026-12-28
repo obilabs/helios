@@ -67,20 +67,21 @@ const CONVERTED = [
   // Organization and the setup link
   'auth.routes.ts',
   'organization.routes.ts',
+  // Google Workspace, Microsoft 365, modules and licences
+  'google-workspace.routes.ts',
+  'licenses.routes.ts',
+  'microsoft.routes.ts',
+  'modules.routes.ts',
+  'two-factor-status.ts',
 ];
 
 const NOT_YET = [
   'access-groups.routes.ts',
   'automation.routes.ts',
-  'google-workspace.routes.ts',
-  'licenses.routes.ts',
   'mcp.routes.ts',
-  'microsoft.routes.ts',
-  'modules.routes.ts',
   'mtp.routes.ts',
   'relay.routes.ts',
   'training-contract.routes.ts',
-  'two-factor-status.ts',
   'workspaces.routes.ts',
 ];
 

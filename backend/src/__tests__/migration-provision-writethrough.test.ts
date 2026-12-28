@@ -116,7 +116,7 @@ describe('provisioning write-through', () => {
     const res = await svc.provisionMigrationDestinations('org-1', false);
 
     expect(res.created).toBe(0);
-    expect(res.wouldCreate).toBe(1);
+    expect(res.would_create).toBe(1);
     expect(mockCreateUser).not.toHaveBeenCalled();
     expect(mockQuery.mock.calls.some((c) => /INSERT INTO (people|platform_accounts)/i.test(c[0]))).toBe(false);
   });

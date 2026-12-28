@@ -178,9 +178,9 @@ describe('google-workspace: organization scoping and honest status codes', () =>
     expect(gw.getGroups).not.toHaveBeenCalled();
   });
 
-  it('a query organizationId that is not the session org -> 403', async () => {
+  it('a query organization_id that is not the session org -> 403', async () => {
     const res = await request(apps.gw)
-      .get(`/google-workspace/groups/${ORG}?organizationId=other-org`)
+      .get(`/google-workspace/groups/${ORG}?organization_id=other-org`)
       .set('Cookie', cookieFor('admin'));
     expect(res.status).toBe(403);
   });
@@ -202,7 +202,7 @@ describe('google-workspace: organization scoping and honest status codes', () =>
     const res = await request(apps.gw)
       .post('/google-workspace/test-connection')
       .set('Cookie', cookieFor('admin'))
-      .send({ domain: 'corp.test', adminEmail: 'admin@corp.test' });
+      .send({ domain: 'corp.test', admin_email: 'admin@corp.test' });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('not_configured');
   });

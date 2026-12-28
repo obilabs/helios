@@ -77,7 +77,7 @@ describe('classifyApiError', () => {
 describe('buildPermissionStatus', () => {
   it('is "not checked" before any check, never "granted"', () => {
     const s = buildPermissionStatus(PERMISSION_FEATURES, []);
-    expect(s.checkedAt).toBeNull();
+    expect(s.checked_at).toBeNull();
     expect(new Set(s.features.map((f) => f.status))).toEqual(new Set(['not_checked']));
   });
 
@@ -101,17 +101,17 @@ describe('buildPermissionStatus', () => {
     const s = buildPermissionStatus(PERMISSION_FEATURES, grants, apis, 'example-project');
     expect(s.features.find((f) => f.id === 'group_settings')).toMatchObject({ status: 'api_off', missing: [], api: { name: 'Groups Settings API', enabled: false, checked: true } });
     expect(s.features.filter((f) => f.status !== 'granted').map((f) => f.id)).toEqual(['group_settings']);
-    expect(s.apisOff).toEqual([GOOGLE_APIS.groupsSettings]);
-    expect(s.enableApisLink).toBe('https://console.cloud.google.com/flows/enableapi?apiid=groupssettings.googleapis.com&project=example-project');
+    expect(s.apis_off).toEqual([GOOGLE_APIS.groupsSettings]);
+    expect(s.enable_apis_link).toBe('https://console.cloud.google.com/flows/enableapi?apiid=groupssettings.googleapis.com&project=example-project');
   });
 
   it('lists an API once even when several features need it', () => {
     const grants = DELEGATION_SCOPES.map((s) => grant(s, true));
     const apis = GOOGLE_API_LIST.map((a) => apiState(a.id, a.id !== GOOGLE_APIS.admin.id));
     const s = buildPermissionStatus(PERMISSION_FEATURES, grants, apis, null);
-    expect(s.apisOff).toEqual([GOOGLE_APIS.admin]);
+    expect(s.apis_off).toEqual([GOOGLE_APIS.admin]);
     expect(s.features.filter((f) => f.status === 'api_off').length).toBeGreaterThan(1);
-    expect(s.enableApisLink).toBe('https://console.cloud.google.com/flows/enableapi?apiid=admin.googleapis.com');
+    expect(s.enable_apis_link).toBe('https://console.cloud.google.com/flows/enableapi?apiid=admin.googleapis.com');
   });
 
   it('never reads a feature as on before its API was checked, or when the API check could not tell', () => {
@@ -119,12 +119,12 @@ describe('buildPermissionStatus', () => {
     expect(buildPermissionStatus(PERMISSION_FEATURES, grants).features.find((f) => f.id === 'core')!.status).toBe('not_checked');
     const apis = GOOGLE_API_LIST.map((a) => apiState(a.id, a.id === GOOGLE_APIS.vault.id ? null : true));
     expect(buildPermissionStatus(PERMISSION_FEATURES, grants, apis).features.find((f) => f.id === 'vault')!.status).toBe('unknown');
-    expect(buildPermissionStatus(PERMISSION_FEATURES, grants, apis).enableApisLink).toBeNull();
+    expect(buildPermissionStatus(PERMISSION_FEATURES, grants, apis).enable_apis_link).toBeNull();
   });
 
   it('reports the oldest check time', () => {
     const grants = [grant(`${G}ediscovery`, true), { ...grant(`${G}drive`, true), checkedAt: '2026-11-30T00:00:00.000Z' }];
-    expect(buildPermissionStatus(PERMISSION_FEATURES, grants).checkedAt).toBe('2026-11-30T00:00:00.000Z');
+    expect(buildPermissionStatus(PERMISSION_FEATURES, grants).checked_at).toBe('2026-11-30T00:00:00.000Z');
   });
 });
 
@@ -181,7 +181,7 @@ describe('GoogleScopeGrantsService', () => {
     expect(inserts.find(([, p]) => (p as any[])[1] === 'groupssettings.googleapis.com')![1]).toEqual(['org-1', 'groupssettings.googleapis.com', false, expect.stringContaining('has not been used'), NOW]);
     expect(s!.features.find((f) => f.id === 'group_settings')!.status).toBe('api_off');
     expect(s!.features.find((f) => f.id === 'core')!.status).toBe('granted');
-    expect(s!.enableApisLink).toBe('https://console.cloud.google.com/flows/enableapi?apiid=groupssettings.googleapis.com&project=example-project');
+    expect(s!.enable_apis_link).toBe('https://console.cloud.google.com/flows/enableapi?apiid=groupssettings.googleapis.com&project=example-project');
   });
 
   it('does not call an API whose permission was refused, and leaves it unknown', async () => {
@@ -204,7 +204,7 @@ describe('GoogleScopeGrantsService', () => {
     expect(s.features.find((f) => f.id === 'vault')).toMatchObject({ status: 'missing', missing: [`${G}ediscovery`] });
     expect(s.features.find((f) => f.id === 'group_settings')!.status).toBe('api_off');
     expect(s.features.find((f) => f.id === 'core')!.status).toBe('not_checked');
-    expect(s.projectId).toBe('example-project');
+    expect(s.project_id).toBe('example-project');
   });
 });
 

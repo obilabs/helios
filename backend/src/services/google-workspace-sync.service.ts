@@ -5,42 +5,26 @@ import { logger } from '../utils/logger.js';
 import { googleLicenseSyncService } from './google-license-sync.service.js';
 import { telemetryService } from './telemetry.service.js';
 import { forgetRequestAccess } from '../lib/session-gate.js';
-import { fromGoogleUser, type GoogleUserLists } from '../lib/google-user.js';
+import {
+  fromGoogleAccount, fromGoogleGroup, fromGoogleOrgUnit, fromGoogleUser, type GoogleAccount, type GoogleGroup, type GoogleOrgUnit, type GoogleUserLists,
+} from '../lib/google-user.js';
 
-interface GoogleUser {
-  id: string;
-  primaryEmail: string;
-  name: {
-    givenName?: string;
-    familyName?: string;
-    fullName?: string;
-  };
-  isAdmin?: boolean;
-  isDelegatedAdmin?: boolean;
-  suspended?: boolean;
-  orgUnitPath?: string;
-  creationTime?: string;
-  lastLoginTime?: string;
-  thumbnailPhotoUrl?: string;
-  customSchemas?: any;
-  organizations?: GoogleUserLists['organizations'];
-  // 2FA fields
-  isEnrolledIn2Sv?: boolean;
-  isEnforcedIn2Sv?: boolean;
-}
+/** An account as the full listing sends it: Google always gives the id and the address. */
+type ListedAccount = GoogleAccount & GoogleUserLists & { id: string; primaryEmail: string };
 
-interface SyncResult {
+/** What POST /modules/google-workspace/sync replies with. */
+export interface GoogleSyncResult {
   success: boolean;
-  usersCreated: number;
-  usersUpdated: number;
-  usersRemoved: number;
-  groupsCreated: number;
-  groupsUpdated: number;
-  orgUnitsCreated: number;
-  totalUsers: number;
-  totalGroups: number;
+  platform_accounts_created: number;
+  platform_accounts_updated: number;
+  platform_accounts_removed: number;
+  groups_created: number;
+  groups_updated: number;
+  org_units_created: number;
+  platform_account_count: number;
+  group_count: number;
   error?: string;
-  details?: any;
+  details?: { sync_duration_ms: number; domain: string };
 }
 
 export class GoogleWorkspaceSyncService {
@@ -52,7 +36,7 @@ export class GoogleWorkspaceSyncService {
     domain: string,
     adminEmail: string,
     serviceAccount: any
-  ): Promise<SyncResult> {
+  ): Promise<GoogleSyncResult> {
     const startTime = Date.now();
     logger.info('Starting Google Workspace sync', { organizationId, domain });
 
@@ -107,16 +91,16 @@ export class GoogleWorkspaceSyncService {
 
       return {
         success: true,
-        usersCreated: userResult.created,
-        usersUpdated: userResult.updated,
-        usersRemoved: userResult.removed,
-        groupsCreated: groupResult.created,
-        groupsUpdated: groupResult.updated,
-        orgUnitsCreated: orgUnitResult.created,
-        totalUsers: userResult.total,
-        totalGroups: groupResult.total,
+        platform_accounts_created: userResult.created,
+        platform_accounts_updated: userResult.updated,
+        platform_accounts_removed: userResult.removed,
+        groups_created: groupResult.created,
+        groups_updated: groupResult.updated,
+        org_units_created: orgUnitResult.created,
+        platform_account_count: userResult.total,
+        group_count: groupResult.total,
         details: {
-          syncDuration: duration,
+          sync_duration_ms: duration,
           domain
         }
       };
@@ -131,14 +115,14 @@ export class GoogleWorkspaceSyncService {
 
       return {
         success: false,
-        usersCreated: 0,
-        usersUpdated: 0,
-        usersRemoved: 0,
-        groupsCreated: 0,
-        groupsUpdated: 0,
-        orgUnitsCreated: 0,
-        totalUsers: 0,
-        totalGroups: 0,
+        platform_accounts_created: 0,
+        platform_accounts_updated: 0,
+        platform_accounts_removed: 0,
+        groups_created: 0,
+        groups_updated: 0,
+        org_units_created: 0,
+        platform_account_count: 0,
+        group_count: 0,
         error: error.message || 'Sync failed'
       };
     }
@@ -186,8 +170,9 @@ export class GoogleWorkspaceSyncService {
         const users = response.data.users || [];
         total += users.length;
 
-        for (const user of users as GoogleUser[]) {
+        for (const user of users as ListedAccount[]) {
           processedIds.add(user.id);
+          const account = { ...fromGoogleAccount(user), email: user.primaryEmail };
           const profile = fromGoogleUser(user);
 
           // Check if user exists
@@ -215,20 +200,20 @@ export class GoogleWorkspaceSyncService {
             `, [
               organizationId,
               user.id,
-              user.primaryEmail.toLowerCase(),
-              user.name?.givenName || null,
-              user.name?.familyName || null,
-              user.name?.fullName || null,
-              user.isAdmin || false,
-              user.suspended || false,
-              user.orgUnitPath || null,
+              account.email.toLowerCase(),
+              account.given_name || null,
+              account.family_name || null,
+              account.full_name || null,
+              account.is_admin || false,
+              account.is_suspended || false,
+              account.org_unit_path || null,
               profile.department || null,
               profile.job_title_name || null,
-              user.lastLoginTime ? new Date(user.lastLoginTime) : null,
-              user.creationTime ? new Date(user.creationTime) : null,
+              account.last_login_time ? new Date(account.last_login_time) : null,
+              account.creation_time ? new Date(account.creation_time) : null,
               JSON.stringify(user),
-              user.isEnrolledIn2Sv || false,
-              user.isEnforcedIn2Sv || false
+              account.is_enrolled_2sv || false,
+              account.is_enforced_2sv || false
             ]);
             updated++;
           } else {
@@ -247,20 +232,20 @@ export class GoogleWorkspaceSyncService {
             `, [
               organizationId,
               user.id,
-              user.primaryEmail.toLowerCase(),
-              user.name?.givenName || null,
-              user.name?.familyName || null,
-              user.name?.fullName || null,
-              user.isAdmin || false,
-              user.suspended || false,
-              user.orgUnitPath || null,
+              account.email.toLowerCase(),
+              account.given_name || null,
+              account.family_name || null,
+              account.full_name || null,
+              account.is_admin || false,
+              account.is_suspended || false,
+              account.org_unit_path || null,
               profile.department || null,
               profile.job_title_name || null,
-              user.lastLoginTime ? new Date(user.lastLoginTime) : null,
-              user.creationTime ? new Date(user.creationTime) : null,
+              account.last_login_time ? new Date(account.last_login_time) : null,
+              account.creation_time ? new Date(account.creation_time) : null,
               JSON.stringify(user),
-              user.isEnrolledIn2Sv || false,
-              user.isEnforcedIn2Sv || false
+              account.is_enrolled_2sv || false,
+              account.is_enforced_2sv || false
             ]);
             created++;
           }
@@ -335,10 +320,10 @@ export class GoogleWorkspaceSyncService {
         const groups = response.data.groups || [];
         total += groups.length;
 
-        for (const group of groups) {
+        for (const group of groups as Array<GoogleGroup & { id: string; email: string }>) {
           // Google's own count of direct members, on the group itself. Unknown
           // (null) when Google leaves it out, never a made-up 0.
-          const parsedCount = Number.parseInt(String(group.directMembersCount ?? ''), 10);
+          const parsedCount = Number.parseInt(String(fromGoogleGroup(group).member_count ?? ''), 10);
           const memberCount: number | null = Number.isNaN(parsedCount) ? null : parsedCount;
 
           if (existingGroups.has(group.id)) {
@@ -438,8 +423,9 @@ export class GoogleWorkspaceSyncService {
       const orgUnits = response.data.organizationUnits || [];
       total = orgUnits.length;
 
-      for (const orgUnit of orgUnits) {
-        if (existingOrgUnits.has(orgUnit.orgUnitId)) {
+      for (const orgUnit of orgUnits as GoogleOrgUnit[]) {
+        const unit = fromGoogleOrgUnit(orgUnit);
+        if (existingOrgUnits.has(unit.id)) {
           // Update existing org unit
           await db.query(`
             UPDATE gw_org_units SET
@@ -453,11 +439,11 @@ export class GoogleWorkspaceSyncService {
             WHERE organization_id = $1 AND google_id = $2
           `, [
             organizationId,
-            orgUnit.orgUnitId,
-            orgUnit.name,
-            orgUnit.orgUnitPath,
-            orgUnit.parentOrgUnitId || null,
-            orgUnit.description || null,
+            unit.id,
+            unit.name,
+            unit.path,
+            unit.parent_id || null,
+            unit.description || null,
             JSON.stringify(orgUnit)
           ]);
           updated++;
@@ -472,11 +458,11 @@ export class GoogleWorkspaceSyncService {
             )
           `, [
             organizationId,
-            orgUnit.orgUnitId,
-            orgUnit.name,
-            orgUnit.orgUnitPath,
-            orgUnit.parentOrgUnitId || null,
-            orgUnit.description || null,
+            unit.id,
+            unit.name,
+            unit.path,
+            unit.parent_id || null,
+            unit.description || null,
             JSON.stringify(orgUnit)
           ]);
           created++;

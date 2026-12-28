@@ -1,8 +1,11 @@
 /**
  * The one place that reads and writes Microsoft Graph's own field names for a
- * user and a licence. The rest of Helios uses the shared vocabulary, which is
- * also what the synced copy (`ms_synced_users`) stores. A new Graph user field
- * is added here, never read from Graph's object somewhere else.
+ * user, a group and a licence. The rest of Helios uses the shared vocabulary,
+ * which is also what the synced copies (`ms_synced_users`, `ms_synced_groups`,
+ * `platform_licenses`) store and what the API replies with. A new Graph field
+ * is added here, never read from Graph's object somewhere else. The copies'
+ * `raw_data` column is the exception: Graph's object as it came, never sent in
+ * a reply.
  *
  * (The Developer Console talks to Graph through the relay and has the same
  * mapping for the browser in frontend/src/lib/graphUser.ts.)
@@ -24,7 +27,7 @@ export interface GraphUser {
   mobilePhone?: string; // vocabulary-allow: Microsoft Graph user field
   businessPhones?: string[];
   accountEnabled: boolean;
-  assignedLicenses?: Array<{ skuId: string }>;
+  assignedLicenses?: Array<{ skuId: string; disabledPlans?: string[] }>;
   /** Member or Guest. */
   userType?: string | null; // vocabulary-allow: Microsoft Graph user field
   /** Invitation for B2B guests; null for accounts created in the tenant. */
@@ -39,6 +42,13 @@ export const GRAPH_USER_SELECT = [
   'mobilePhone', // vocabulary-allow: Microsoft Graph user field
   'businessPhones,accountEnabled,assignedLicenses,userType,creationType,externalUserState', // vocabulary-allow: Microsoft Graph user fields
 ].join(',');
+
+/** One licence an account holds, as `ms_synced_users.assigned_licenses` stores it. */
+export interface AssignedLicense {
+  sku_id: string;
+  /** The service plan ids of the licence that are turned off for the account. */
+  disabled_plans?: string[];
+}
 
 /** A Microsoft 365 user in Helios's words: the columns of `ms_synced_users`. */
 export interface MicrosoftAccountFields {
@@ -56,7 +66,7 @@ export interface MicrosoftAccountFields {
   business_phones: string[];
   /** Undefined when the reply did not say. */
   is_account_enabled: boolean | undefined;
-  assigned_licenses: Array<{ skuId: string }>;
+  assigned_licenses: AssignedLicense[];
 }
 
 export function fromGraphUser(user: Partial<GraphUser>): MicrosoftAccountFields {
@@ -74,7 +84,19 @@ export function fromGraphUser(user: Partial<GraphUser>): MicrosoftAccountFields 
     mobile_phone: user.mobilePhone, // vocabulary-allow: Microsoft Graph user field
     business_phones: user.businessPhones || [],
     is_account_enabled: user.accountEnabled,
-    assigned_licenses: user.assignedLicenses || [],
+    assigned_licenses: (user.assignedLicenses || []).map((l) => ({ sku_id: l.skuId, disabled_plans: l.disabledPlans })),
+  };
+}
+
+/**
+ * What Graph says about an account beyond the columns of `ms_synced_users`,
+ * from the record as Graph sent it (`raw_data`) and the sign-in name.
+ */
+export function fromGraphUserRecord(record: Partial<GraphUser> | null | undefined, upn: string | null | undefined) {
+  return {
+    is_guest_account: isMicrosoftGuest({ ...record, userPrincipalName: upn ?? undefined }),
+    creation_type: record?.creationType ?? null,
+    external_user_state: record?.externalUserState ?? null,
   };
 }
 
@@ -130,6 +152,78 @@ export function toGraphNewUser(user: NewMicrosoftUser): Record<string, unknown> 
   };
 }
 
+/** The tenant as Graph's `/organization` sends it, in Helios's words. */
+export function fromGraphOrganization(organization: { displayName?: string | null } | null | undefined) {
+  return { display_name: organization?.displayName };
+}
+
+/** A group as Graph sends one. */
+export interface GraphGroup {
+  id: string;
+  displayName: string;
+  description?: string | null;
+  mail?: string | null;
+  mailNickname?: string | null;
+  mailEnabled?: boolean | null;
+  securityEnabled?: boolean | null;
+  groupTypes?: string[] | null;
+}
+
+/** The group fields Helios reads. One list, so the list and single-group reads agree. */
+export const GRAPH_GROUP_SELECT = 'id,displayName,description,mail,mailEnabled,securityEnabled,groupTypes';
+
+/** A Microsoft 365 group in Helios's words: the columns of `ms_synced_groups`. A field Graph left out stays undefined. */
+export function fromGraphGroup(group: GraphGroup) {
+  return {
+    ms_id: group.id,
+    display_name: group.displayName,
+    description: group.description,
+    mail: group.mail,
+    mail_nickname: group.mailNickname,
+    mail_enabled: group.mailEnabled,
+    security_enabled: group.securityEnabled,
+    group_types: group.groupTypes || [],
+  };
+}
+
+/** A Microsoft 365 group to create. */
+export interface NewMicrosoftGroup {
+  display_name: string;
+  description?: string;
+  /** Made from the name when left out. */
+  mail_nickname?: string;
+  /** False when left out. */
+  mail_enabled?: boolean;
+  /** True when left out. */
+  security_enabled?: boolean;
+}
+
+export function toGraphNewGroup(group: NewMicrosoftGroup): Record<string, unknown> {
+  return {
+    displayName: group.display_name,
+    description: group.description,
+    mailEnabled: group.mail_enabled ?? false,
+    mailNickname: group.mail_nickname || group.display_name.toLowerCase().replace(/\s+/g, '-'),
+    securityEnabled: group.security_enabled ?? true,
+  };
+}
+
+/** What Helios changes on a Microsoft 365 group. A field left out is not sent. */
+export interface MicrosoftGroupChanges {
+  display_name?: string;
+  description?: string;
+  mail_nickname?: string;
+}
+
+export function toGraphGroupChanges(changes: MicrosoftGroupChanges): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    displayName: changes.display_name,
+    description: changes.description,
+    mailNickname: changes.mail_nickname,
+  };
+  return Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined));
+}
+
 /** A subscribedSku as Graph sends one. */
 export interface GraphLicense {
   skuId: string;
@@ -140,7 +234,22 @@ export interface GraphLicense {
     suspended: number;
     warning: number;
   };
-  servicePlans?: any[];
+  servicePlans?: Array<{
+    servicePlanId?: string;
+    servicePlanName?: string;
+    provisioningStatus?: string;
+    appliesTo?: string;
+  }>;
+  appliesTo?: string;
+  capabilityStatus?: string;
+}
+
+/** One service in a licence, as `platform_licenses.service_plans` stores it. */
+export interface ServicePlan {
+  service_plan_id?: string;
+  service_plan_name?: string;
+  provisioning_status?: string;
+  applies_to?: string;
 }
 
 /** One Graph subscribedSku as Helios stores it. `friendlyName` is Helios's name for the SKU, if it has one. */
@@ -155,8 +264,27 @@ export function fromGraphLicense(sku: GraphLicense, friendlyName: string | null)
     seats_assigned: seatsAssigned,
     // None left when more are assigned than the tenant has; the two counts above show by how many.
     seats_available: Math.max(0, seatCount - seatsAssigned),
-    service_plans: sku.servicePlans || [],
+    service_plans: (sku.servicePlans || []).map((plan): ServicePlan => ({
+      service_plan_id: plan.servicePlanId,
+      service_plan_name: plan.servicePlanName,
+      provisioning_status: plan.provisioningStatus,
+      applies_to: plan.appliesTo,
+    })),
     raw_data: sku,
+  };
+}
+
+/**
+ * What Graph says about a licence beyond the columns of `platform_licenses`,
+ * from the record as Graph sent it (`raw_data`). Nulls for a licence with no
+ * Microsoft record (Google's).
+ */
+export function fromGraphLicenseRecord(record: Partial<GraphLicense> | null | undefined) {
+  return {
+    applies_to: record?.appliesTo ?? null,
+    capability_status: record?.capabilityStatus ?? null,
+    seats_suspended: record?.prepaidUnits?.suspended ?? null,
+    seats_in_warning: record?.prepaidUnits?.warning ?? null,
   };
 }
 

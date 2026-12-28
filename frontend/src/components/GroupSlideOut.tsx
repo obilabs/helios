@@ -250,7 +250,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
     setIsSaving(true);
     try {
       if (isMicrosoft) {
-        await updateMicrosoftGroup(groupId, { displayName: editedGroup.name, description: editedGroup.description });
+        await updateMicrosoftGroup(groupId, { display_name: editedGroup.name, description: editedGroup.description });
       } else {
         await api(`${GROUPS_BASE}/${groupId}`, {
           method: 'PUT',

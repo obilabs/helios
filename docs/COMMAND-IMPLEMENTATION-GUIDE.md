@@ -40,12 +40,11 @@ POST /api/v1/google-workspace/users
 ```json
 {
   "email": "john.smith@example.com",
-  "firstName": "John",
-  "lastName": "Smith",
-  "password": "CHANGE_ME",
-  "organizationUnit": "/Engineering",
-  "changePasswordAtNextLogin": true,
-  "suspended": false
+  "first_name": "John",
+  "last_name": "Smith",
+  "department": "Engineering",
+  "org_unit_path": "/Engineering",
+  "person_id": "<the person the account belongs to, optional>"
 }
 ```
 
