@@ -266,6 +266,7 @@ describe('what the screens send is read', () => {
   });
 
   it('a block that Google refuses names each step and what it was sent', async () => {
+    answers = [[/^SELECT id, email, google_workspace_id FROM person_directory/, [{ id: BOSS, email: 'max@example.test', google_workspace_id: '100003' }]]];
     google.mockResolvedValue({ status: 500, body: {} });
     const res = await send('post', `${ON}/block`, {
       delegate_to: 'dee@example.test', email_forwarding: { enabled: true, forward_to: ['f@example.test'], auto_reply: { enabled: false } },
