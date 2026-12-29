@@ -343,14 +343,14 @@ run('The target rule through the routes (real database)', () => {
       await db.query(
         `INSERT INTO organization_modules (organization_id, module_id, is_enabled, config)
          VALUES ($1, $2, true, $3)`,
-        [org, m.rows[0].id, JSON.stringify({ adminEmail: email('owner') })],
+        [org, m.rows[0].id, JSON.stringify({ admin_email: email('owner'), adminEmail: 'from an earlier build' })],
       );
       const a = await app('modules.routes.js');
       const asMember = await request(a).get(`/r/${m.rows[0].id}`).set(as(ids.member));
       expect(asMember.status).toBe(200);
       expect(asMember.body.data.config).toBeUndefined();
       const asAdmin = await request(a).get(`/r/${m.rows[0].id}`).set(as(ids.admin));
-      expect(asAdmin.body.data.config).toEqual({ adminEmail: email('owner') });
+      expect(asAdmin.body.data.config).toEqual({ admin_email: email('owner') });
     });
   });
 });
