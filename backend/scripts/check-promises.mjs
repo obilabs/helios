@@ -73,7 +73,12 @@ const eslint = new ESLint({
     { ignores: ['**/__tests__/**', 'src/scripts/**'] },
     {
       files: ['**/*.ts'],
-      languageOptions: { parser, parserOptions: { project: path.join(root, 'tsconfig.json'), tsconfigRootDir: root } },
+      languageOptions: { parser, parserOptions: {
+        project: path.join(root, 'tsconfig.json'),
+        tsconfigRootDir: root,
+        // In CI the parser would otherwise read files from disk, not the sample it is given.
+        disallowAutomaticSingleRunInference: true,
+      } },
       linterOptions: { reportUnusedDisableDirectives: 'off' },
       plugins: { promises: { rules: {
         'no-floating-promises': plugin.rules['no-floating-promises'],
