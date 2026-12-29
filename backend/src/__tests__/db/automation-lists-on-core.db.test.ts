@@ -43,7 +43,6 @@ jest.unstable_mockModule('../../middleware/auth.js', () => ({
 jest.unstable_mockModule('../../services/feature-flags.service.js', () => ({ featureFlagsService: { isEnabled: async () => true } }));
 jest.unstable_mockModule('../../services/queue.service.js', () => ({ queueService: { addBulkOperation: async (): Promise<void> => undefined } }));
 jest.unstable_mockModule('../../services/google-workspace.service.js', () => ({ googleWorkspaceService: {} }));
-jest.unstable_mockModule('../../services/google-workspace-batch.service.js', () => ({ googleWorkspaceBatchService: {} }));
 
 const { db } = await import('../../database/connection.js');
 const { default: automationRoutes } = await import('../../routes/automation.routes.js');

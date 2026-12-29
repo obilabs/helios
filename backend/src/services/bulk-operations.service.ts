@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { checkTarget } from '../lib/account-guard.js';
 import { db } from '../database/connection.js';
 import { securityAudit } from './security-audit.service.js';
@@ -5,7 +6,6 @@ import { addGroupMember, removeGroupMember } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
 import { queueService, BulkOperationJobData } from './queue.service.js';
 import { bulkOperationEvents, type BulkOperationProgressEvent } from '../websocket/bulk-operations.gateway.js';
-import { googleWorkspaceBatchService, BulkUserUpdate } from './google-workspace-batch.service.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { endSessions } from '../lib/session-gate.js';
 import { createPerson, updatePerson, setPlatformState, type PersonFields } from '../lib/person-store.js';
@@ -43,17 +43,36 @@ export interface CreateBulkOperationParams {
   syncToGoogleWorkspace?: boolean;  // Enable Google Workspace sync for this operation
 }
 
-// Supported operation types that can sync to Google Workspace
-export const GOOGLE_WORKSPACE_SYNC_OPERATIONS = [
-  'user_update',
-  'user_suspend',
-  'user_activate',
-  'user_move_ou',
-  'group_membership_add',
-  'group_membership_remove'
-] as const;
+/** What became of one row of an update that is answered at once. */
+export interface BulkRowResult {
+  email: string;
+  success: boolean;
+  person_id?: string;
+  /** Set when the row was made: whether the person's Google Workspace account was changed too. */
+  google_workspace?: 'updated' | 'not linked' | 'not sent';
+  /** Set when it was not: why. */
+  error?: string;
+}
 
-export type GoogleWorkspaceSyncOperation = typeof GOOGLE_WORKSPACE_SYNC_OPERATIONS[number];
+/** What the Google Workspace service answers when Helios itself is not set up to ask Google. */
+const NOT_SET_UP = ['Google Workspace not configured', 'Admin email not configured'];
+
+/**
+ * A row Google did not take. Google's own words are not repeated: the Google
+ * Workspace service has logged them.
+ */
+function googleRefused(what: string, answer: string | undefined): Error {
+  return NOT_SET_UP.includes(answer ?? '')
+    ? new Error(`${answer}. Nothing was changed.`)
+    : new Error(`Google Workspace refused ${what}. Nothing was changed. The server log has the reason.`);
+}
+
+/** What a failed row says. A database error is logged and answered with fixed text. */
+function rowError(error: any, organizationId: string): string {
+  if (error?.severity === undefined) return error.message;
+  logger.error('Bulk row: the database refused it', { organizationId, code: error.code, error: error.message });
+  return 'Helios could not save this row';
+}
 
 export class BulkOperationsService {
   /**
@@ -191,13 +210,14 @@ export class BulkOperationsService {
             successCount++;
             await this.addItemAuditLog(operation, item, 'success');
           } catch (error: any) {
+            const reason = rowError(error, operation.organization_id);
             results.push({
               item,
               success: false,
-              error: error.message,
+              error: reason,
             });
             failureCount++;
-            await this.addItemAuditLog(operation, item, 'failure', error.message);
+            await this.addItemAuditLog(operation, item, 'failure', reason);
           }
 
           // Update progress
@@ -358,11 +378,11 @@ export class BulkOperationsService {
     if (oldField) throw new Error(retiredNameMessage(oldField, RETIRED_ITEM_FIELDS));
     switch (operationType) {
       case 'user_update':
-        return await this.updateUser(item, organizationId, true, actor);
+        return await this.updateUser(item, organizationId, actor);
       case 'user_create':
         return await this.createUser(item, organizationId);
       case 'user_suspend':
-        return await this.suspendUser(item, organizationId, true, actor);
+        return await this.suspendUser(item, organizationId, actor);
       case 'group_membership_add':
         return await this.addGroupMember(item, organizationId, actor);
       case 'group_membership_remove':
@@ -383,9 +403,31 @@ export class BulkOperationsService {
   }
 
   /**
-   * Update a user
+   * Save a row in Helios. When Google has already taken the change and Helios
+   * cannot save it, the row says exactly that.
    */
-  private async updateUser(item: any, organizationId: string, pushToGoogle = true, actor: string | null = null): Promise<any> {
+  private async saveRow(googleChanged: boolean, personId: string, save: () => Promise<unknown>): Promise<void> {
+    try {
+      await save();
+    } catch (error: any) {
+      if (!googleChanged) throw error;
+      logger.error('Bulk row: changed in Google Workspace, not saved in Helios', { personId, code: error?.code, error: error?.message });
+      throw new Error('Google Workspace was changed, but Helios could not save the change. The server log has the reason.');
+    }
+  }
+
+  /**
+   * Update a person. `google` is what the row says about their Google
+   * Workspace account beyond the shared fields: whether to change it, the
+   * manager to set there (Helios is not told of it), and the account the row
+   * expects to change.
+   */
+  private async updateUser(
+    item: any,
+    organizationId: string,
+    actor: string | null,
+    google: { send: boolean; managerEmail?: string; accountId?: string } = { send: true },
+  ): Promise<{ id: string; email: string; google_workspace: 'updated' | 'not linked' | 'not sent' }> {
     const retiredTitle = retiredJobTitleName(item);
     if (retiredTitle) throw new Error(`'${item.email}': ${retiredJobTitleMessage(retiredTitle)}`);
     const fields: PersonFields = {};
@@ -395,7 +437,7 @@ export class BulkOperationsService {
     if (item.job_title_name) fields.job_title_name = item.job_title_name;
     if (item.organizational_unit) fields.organizational_unit = item.organizational_unit;
 
-    if (Object.keys(fields).length === 0) {
+    if (Object.keys(fields).length === 0 && google.managerEmail === undefined) {
       throw new Error('No fields to update');
     }
 
@@ -404,7 +446,15 @@ export class BulkOperationsService {
 
     // A linked account is changed in Google Workspace first. If Google refuses,
     // nothing is changed in Helios either, so the two never disagree silently.
-    const googleWorkspaceId = pushToGoogle ? person.google_workspace_id || null : null;
+    const googleWorkspaceId = google.send ? person.google_workspace_id || null : null;
+    if (google.accountId !== undefined && google.accountId !== person.google_workspace_id) {
+      throw new Error(`${item.email}: google_workspace_id is not this person's Google Workspace account. Nothing was changed.`);
+    }
+    if (google.managerEmail !== undefined && !googleWorkspaceId) {
+      throw new Error(
+        `${item.email}: manager_email is set in Google Workspace, and ${google.send ? 'this person has no linked account there' : 'this change is not sent there'}. Nothing was changed.`
+      );
+    }
     if (googleWorkspaceId) {
       const pushed = await googleWorkspaceService.updateUser(organizationId, googleWorkspaceId, {
         firstName: item.first_name || undefined,
@@ -412,21 +462,23 @@ export class BulkOperationsService {
         job_title_name: item.job_title_name || undefined,
         department: item.department || undefined,
         organizationalUnit: item.organizational_unit || undefined,
+        managerEmail: google.managerEmail,
       });
       if (!pushed.success) {
-        throw new Error(
-          `Google Workspace refused the change for ${item.email}: ${pushed.error || 'unknown error'}. Nothing was changed.`
-        );
+        throw googleRefused(`the change for ${item.email}`, pushed.error);
       }
     }
 
     // The person store requeues the signature when a field it shows changed.
-    await updatePerson(person.id, fields);
-    const row = { id: person.id, email: person.email };
+    if (Object.keys(fields).length > 0) {
+      await this.saveRow(!!googleWorkspaceId, person.id, () => updatePerson(person.id, fields));
+    }
 
-    return pushToGoogle
-      ? { ...row, google_workspace: googleWorkspaceId ? 'updated' : 'not linked' }
-      : row;
+    return {
+      id: person.id,
+      email: person.email,
+      google_workspace: googleWorkspaceId ? 'updated' : google.send ? 'not linked' : 'not sent',
+    };
   }
 
   /**
@@ -507,7 +559,7 @@ export class BulkOperationsService {
   /**
    * Suspend a user
    */
-  private async suspendUser(item: any, organizationId: string, pushToGoogle = true, actor: string | null = null): Promise<any> {
+  private async suspendUser(item: any, organizationId: string, actor: string | null): Promise<any> {
     const target = await this.findPerson(organizationId, item.email);
     // The target rule: owners and administrators are protected, and the last
     // owner and administrator keep their access (lib/account-guard.ts).
@@ -515,26 +567,26 @@ export class BulkOperationsService {
 
     // Google Workspace first for a linked account: a user shown as suspended in
     // Helios must not still be able to sign in to Google.
-    const googleWorkspaceId = pushToGoogle ? target.google_workspace_id || null : null;
+    const googleWorkspaceId = target.google_workspace_id || null;
     if (googleWorkspaceId) {
       const pushed = await googleWorkspaceService.suspendUser(organizationId, googleWorkspaceId);
+      if (pushed.protected_admin) {
+        throw new Error(`${item.email} was not suspended: it is the Google Workspace admin Helios connects with, or Google did not confirm that it is not. Nothing was changed.`);
+      }
       if (!pushed.success) {
-        throw new Error(
-          `Google Workspace refused to suspend ${item.email}: ${pushed.error || 'unknown error'}. Nothing was changed.`
-        );
+        throw googleRefused(`to suspend ${item.email}`, pushed.error);
       }
     }
 
-    await suspendAccount(target.id, null, 'bulk_suspension');
-    if (googleWorkspaceId) {
-      await setPlatformState(target.id, 'google_workspace', 'suspended');
-    }
-    await endSessions(target.id);
+    await this.saveRow(!!googleWorkspaceId, target.id, async () => {
+      await suspendAccount(target.id, null, 'bulk_suspension');
+      if (googleWorkspaceId) {
+        await setPlatformState(target.id, 'google_workspace', 'suspended');
+      }
+      await endSessions(target.id);
+    });
 
-    const row = { id: target.id, email: target.email };
-    return pushToGoogle
-      ? { ...row, google_workspace: googleWorkspaceId ? 'suspended' : 'not linked' }
-      : row;
+    return { id: target.id, email: target.email, google_workspace: googleWorkspaceId ? 'suspended' : 'not linked' };
   }
 
   /**
@@ -594,7 +646,7 @@ export class BulkOperationsService {
    * Add a person to a group. A Google Workspace group is changed in Google
    * first; if Google refuses, the row fails and Helios is not changed.
    */
-  private async addGroupMember(item: any, organizationId: string, actor: string | null = null): Promise<any> {
+  private async addGroupMember(item: any, organizationId: string, actor: string | null): Promise<any> {
     const { user, group } = await this.resolveMembership(item, organizationId);
     await this.assertRowTarget(actor, user.id, user.email, false);
     if (group.external_source === 'microsoft_365') {
@@ -612,19 +664,19 @@ export class BulkOperationsService {
       const pushed = await googleWorkspaceService.addUserToGroup(
         organizationId, user.email, group.external_id!, role.toUpperCase() as 'OWNER' | 'MANAGER' | 'MEMBER');
       if (!pushed.success) {
-        throw new Error(`Google Workspace refused the change: ${pushed.error || 'no reason given'}. Nothing was changed.`);
+        throw googleRefused(`the change for ${user.email}`, pushed.error);
       }
       googleWorkspace = 'added';
     }
 
-    await addGroupMember({
+    await this.saveRow(googleGroup, user.id, () => addGroupMember({
       groupId: group.id,
       personId: user.id,
       actorId: actor,
       source: googleGroup ? 'synced' : 'assigned',
       role: googleGroup ? role : null,
       context: { actorType: actor ? 'account' : 'system', reason: 'bulk operation' },
-    });
+    }));
 
     logger.info('Group membership added', { userId: user.id, groupId: group.id });
     return { person_id: user.id, group_id: group.id, action: 'added', google_workspace: googleWorkspace };
@@ -634,7 +686,7 @@ export class BulkOperationsService {
    * Remove a person from a group. A Google Workspace group is changed in
    * Google first; if Google refuses, the row fails and Helios is not changed.
    */
-  private async removeGroupMember(item: any, organizationId: string, actor: string | null = null): Promise<any> {
+  private async removeGroupMember(item: any, organizationId: string, actor: string | null): Promise<any> {
     const { user, group } = await this.resolveMembership(item, organizationId);
     await this.assertRowTarget(actor, user.id, user.email, false);
     if (group.external_source === 'microsoft_365') {
@@ -656,17 +708,17 @@ export class BulkOperationsService {
     if (group.external_source === 'google_workspace' && group.external_id && member.rows[0].membership_source === 'synced') {
       const pushed = await googleWorkspaceService.removeUserFromGroup(organizationId, user.email, group.external_id);
       if (!pushed.success) {
-        throw new Error(`Google Workspace refused the change: ${pushed.error || 'no reason given'}. Nothing was changed.`);
+        throw googleRefused(`the change for ${user.email}`, pushed.error);
       }
       googleWorkspace = 'removed';
     }
 
-    await removeGroupMember({
+    await this.saveRow(googleWorkspace === 'removed', user.id, () => removeGroupMember({
       groupId: group.id,
       personId: user.id,
       actorId: actor,
       context: { actorType: actor ? 'account' : 'system', reason: 'bulk operation' },
-    });
+    }));
 
     logger.info('Group membership removed', { userId: user.id, groupId: group.id });
     return { person_id: user.id, group_id: group.id, action: 'removed', google_workspace: googleWorkspace };
@@ -786,7 +838,7 @@ export class BulkOperationsService {
    * The fields changed are named, their values are not kept.
    */
   private async addItemAuditLog(
-    operation: BulkOperation,
+    operation: Pick<BulkOperation, 'id' | 'operation_type' | 'organization_id' | 'created_by'>,
     item: any,
     outcome: 'success' | 'failure',
     errorMessage?: string
@@ -976,324 +1028,57 @@ export class BulkOperationsService {
     };
   }
 
-  // ===== GOOGLE WORKSPACE BULK SYNC =====
+  // ===== UPDATES ANSWERED AT ONCE =====
 
-  /**
-   * Check if Google Workspace sync is enabled for the organization
-   */
+  /** True when the organization's Google Workspace module is on. */
   private async isGoogleWorkspaceEnabled(organizationId: string): Promise<boolean> {
-    try {
-      const result = await db.query(`
-        SELECT om.is_enabled
-        FROM organization_modules om
-        JOIN modules m ON m.id = om.module_id
-        WHERE om.organization_id = $1 AND m.slug = 'google_workspace'
-      `, [organizationId]);
+    const result = await db.query(`
+      SELECT om.is_enabled
+      FROM organization_modules om
+      JOIN modules m ON m.id = om.module_id
+      WHERE om.organization_id = $1 AND m.slug = 'google_workspace'
+    `, [organizationId]);
 
-      return result.rows.length > 0 && result.rows[0].is_enabled;
-    } catch (error) {
-      return false;
-    }
+    return result.rows[0]?.is_enabled === true;
   }
 
   /**
-   * Process bulk user updates with Google Workspace sync
-   * This updates users locally AND in Google Workspace
+   * Update people one row at a time, as the queued operation does, and answer
+   * what became of each row; each has the audit row a queued one has. A
+   * refused row is not sent to Google, and a row Google does not accept is not
+   * changed in Helios. Beyond the queued rows' fields, a row may give
+   * `manager_email`, the manager to set in Google Workspace, and
+   * `google_workspace_id`, which must be the person's linked account.
    */
-  public async processBulkUserUpdatesWithSync(
+  public async updatePeople(
     organizationId: string,
     items: any[],
-    createdBy: string,
-    progressCallback?: (processed: number, total: number, phase: string) => void
-  ): Promise<{
-    localResults: any[];
-    gwResults: any[];
-    successCount: number;
-    failureCount: number;
-  }> {
-    const localResults: any[] = [];
-    const gwResults: any[] = [];
-    let successCount = 0;
-    let failureCount = 0;
-
-    // Phase 1: Update local database
-    if (progressCallback) progressCallback(0, items.length, 'local');
-
-    for (let i = 0; i < items.length; i++) {
+    actor: string,
+    sendToGoogle = true,
+  ): Promise<BulkRowResult[]> {
+    const send = sendToGoogle && await this.isGoogleWorkspaceEnabled(organizationId);
+    // Not stored as an operation; the id ties the audit rows of one request together.
+    const operation = { id: randomUUID(), operation_type: 'user_update', organization_id: organizationId, created_by: actor };
+    const results: BulkRowResult[] = [];
+    for (const item of items) {
+      const row = item && typeof item === 'object' ? item : {};
+      const email = String(row.email ?? '');
       try {
-        const result = await this.updateUser(items[i], organizationId, false, createdBy);
-        localResults.push({ item: items[i], success: true, result });
-        successCount++;
+        const done = await this.updateUser(row, organizationId, actor, {
+          send,
+          // An empty manager clears it.
+          ...(row.manager_email === undefined ? {} : { managerEmail: String(row.manager_email ?? '') }),
+          ...(row.google_workspace_id ? { accountId: String(row.google_workspace_id) } : {}),
+        });
+        results.push({ email, success: true, person_id: done.id, google_workspace: done.google_workspace });
+        await this.addItemAuditLog(operation, item, 'success');
       } catch (error: any) {
-        localResults.push({ item: items[i], success: false, error: error.message });
-        failureCount++;
+        const reason = rowError(error, organizationId);
+        results.push({ email, success: false, error: reason });
+        await this.addItemAuditLog(operation, item, 'failure', reason);
       }
-      if (progressCallback) progressCallback(i + 1, items.length, 'local');
     }
-
-    // Phase 2: Sync to Google Workspace (if enabled)
-    const gwEnabled = await this.isGoogleWorkspaceEnabled(organizationId);
-    if (gwEnabled) {
-      if (progressCallback) progressCallback(0, items.length, 'google_workspace');
-
-      // Build bulk update list for Google Workspace
-      const gwUpdates: BulkUserUpdate[] = items.map(item => ({
-        email: item.email,
-        googleWorkspaceId: item.google_workspace_id,
-        updates: {
-          firstName: item.first_name,
-          lastName: item.last_name,
-          job_title_name: item.job_title_name,
-          department: item.department,
-          managerEmail: item.manager_email,
-          organizationalUnit: item.organizational_unit,
-        }
-      }));
-
-      const gwResult = await googleWorkspaceBatchService.bulkUpdateUsers(
-        organizationId,
-        gwUpdates,
-        (processed, total) => {
-          if (progressCallback) progressCallback(processed, total, 'google_workspace');
-        }
-      );
-
-      gwResults.push(...gwResult.results);
-
-      // Log the sync results
-      logger.info('Google Workspace bulk sync completed', {
-        organizationId,
-        totalUsers: items.length,
-        gwSuccess: gwResult.successCount,
-        gwFailure: gwResult.failureCount,
-      });
-    }
-
-    return {
-      localResults,
-      gwResults,
-      successCount,
-      failureCount,
-    };
-  }
-
-  /**
-   * Process bulk user suspensions with Google Workspace sync
-   */
-  public async processBulkSuspendWithSync(
-    organizationId: string,
-    userEmails: string[],
-    createdBy: string,
-    progressCallback?: (processed: number, total: number, phase: string) => void
-  ): Promise<{
-    localResults: any[];
-    gwResults: any[];
-    successCount: number;
-    failureCount: number;
-  }> {
-    const localResults: any[] = [];
-    const gwResults: any[] = [];
-    let successCount = 0;
-    let failureCount = 0;
-
-    // Phase 1: Update local database
-    if (progressCallback) progressCallback(0, userEmails.length, 'local');
-
-    for (let i = 0; i < userEmails.length; i++) {
-      try {
-        const result = await this.suspendUser({ email: userEmails[i] }, organizationId, false, createdBy);
-        localResults.push({ email: userEmails[i], success: true, result });
-        successCount++;
-      } catch (error: any) {
-        localResults.push({ email: userEmails[i], success: false, error: error.message });
-        failureCount++;
-      }
-      if (progressCallback) progressCallback(i + 1, userEmails.length, 'local');
-    }
-
-    // Phase 2: Sync to Google Workspace
-    const gwEnabled = await this.isGoogleWorkspaceEnabled(organizationId);
-    if (gwEnabled) {
-      if (progressCallback) progressCallback(0, userEmails.length, 'google_workspace');
-
-      const gwResult = await googleWorkspaceBatchService.bulkSuspendUsers(
-        organizationId,
-        userEmails,
-        (processed, total) => {
-          if (progressCallback) progressCallback(processed, total, 'google_workspace');
-        }
-      );
-
-      gwResults.push(...gwResult.results);
-
-      logger.info('Google Workspace bulk suspend completed', {
-        organizationId,
-        totalUsers: userEmails.length,
-        gwSuccess: gwResult.successCount,
-        gwFailure: gwResult.failureCount,
-      });
-    }
-
-    return {
-      localResults,
-      gwResults,
-      successCount,
-      failureCount,
-    };
-  }
-
-  /**
-   * Process bulk OU moves with Google Workspace sync
-   */
-  public async processBulkMoveOUWithSync(
-    organizationId: string,
-    userEmails: string[],
-    targetOU: string,
-    createdBy: string,
-    progressCallback?: (processed: number, total: number, phase: string) => void
-  ): Promise<{
-    localResults: any[];
-    gwResults: any[];
-    successCount: number;
-    failureCount: number;
-  }> {
-    const localResults: any[] = [];
-    const gwResults: any[] = [];
-    let successCount = 0;
-    let failureCount = 0;
-
-    // Phase 1: Update local database
-    if (progressCallback) progressCallback(0, userEmails.length, 'local');
-
-    for (let i = 0; i < userEmails.length; i++) {
-      try {
-        const person = await this.findPerson(organizationId, userEmails[i]);
-        await updatePerson(person.id, { organizational_unit: targetOU });
-
-        localResults.push({ email: userEmails[i], success: true, result: { id: person.id, email: person.email } });
-        successCount++;
-      } catch (error: any) {
-        localResults.push({ email: userEmails[i], success: false, error: error.message });
-        failureCount++;
-      }
-      if (progressCallback) progressCallback(i + 1, userEmails.length, 'local');
-    }
-
-    // Phase 2: Sync to Google Workspace
-    const gwEnabled = await this.isGoogleWorkspaceEnabled(organizationId);
-    if (gwEnabled) {
-      if (progressCallback) progressCallback(0, userEmails.length, 'google_workspace');
-
-      const gwResult = await googleWorkspaceBatchService.bulkMoveToOU(
-        organizationId,
-        userEmails,
-        targetOU,
-        (processed, total) => {
-          if (progressCallback) progressCallback(processed, total, 'google_workspace');
-        }
-      );
-
-      gwResults.push(...gwResult.results);
-
-      logger.info('Google Workspace bulk OU move completed', {
-        organizationId,
-        totalUsers: userEmails.length,
-        targetOU,
-        gwSuccess: gwResult.successCount,
-        gwFailure: gwResult.failureCount,
-      });
-    }
-
-    return {
-      localResults,
-      gwResults,
-      successCount,
-      failureCount,
-    };
-  }
-
-  /**
-   * Process bulk group membership operations with Google Workspace sync
-   */
-  public async processBulkGroupMembershipWithSync(
-    organizationId: string,
-    operations: Array<{
-      person_email: string;
-      group_id: string;
-      operation: 'add' | 'remove';
-    }>,
-    createdBy: string,
-    progressCallback?: (processed: number, total: number, phase: string) => void
-  ): Promise<{
-    localResults: any[];
-    gwResults: any[];
-    successCount: number;
-    failureCount: number;
-  }> {
-    const localResults: any[] = [];
-    const gwResults: any[] = [];
-    let successCount = 0;
-    let failureCount = 0;
-
-    // Each row changes Google first when the group is a Google Workspace
-    // group (see addGroupMember/removeGroupMember), so a row that Google
-    // refuses fails and Helios is left unchanged.
-    if (progressCallback) progressCallback(0, operations.length, 'local');
-
-    for (let i = 0; i < operations.length; i++) {
-      const op = operations[i];
-      try {
-        const result = op.operation === 'add'
-          ? await this.addGroupMember({ person_email: op.person_email, group_id: op.group_id }, organizationId)
-          : await this.removeGroupMember({ person_email: op.person_email, group_id: op.group_id }, organizationId);
-        localResults.push({ ...op, success: true, result });
-        if (result.google_workspace !== 'not linked') {
-          gwResults.push({ group_id: op.group_id, person_email: op.person_email, operation: op.operation, success: true });
-        }
-        successCount++;
-      } catch (error: any) {
-        localResults.push({ ...op, success: false, error: error.message });
-        failureCount++;
-      }
-      if (progressCallback) progressCallback(i + 1, operations.length, 'local');
-    }
-
-    return {
-      localResults,
-      gwResults,
-      successCount,
-      failureCount,
-    };
-  }
-
-  /**
-   * Get estimated time for a bulk operation
-   */
-  public estimateBulkOperationTime(
-    itemCount: number,
-    includeGoogleWorkspaceSync: boolean = false
-  ): {
-    local_estimate_seconds: number;
-    gw_estimate_seconds: number;
-    total_estimate_seconds: number;
-    total_estimate_minutes: number;
-  } {
-    // Local operations: ~20ms per item
-    const localEstimateSeconds = Math.ceil((itemCount * 20) / 1000);
-
-    // Google Workspace sync estimate
-    const gwEstimate = includeGoogleWorkspaceSync
-      ? googleWorkspaceBatchService.estimateOperationTime(itemCount)
-      : { estimatedSeconds: 0 };
-
-    const totalEstimateSeconds = localEstimateSeconds + gwEstimate.estimatedSeconds;
-
-    return {
-      local_estimate_seconds: localEstimateSeconds,
-      gw_estimate_seconds: gwEstimate.estimatedSeconds,
-      total_estimate_seconds: totalEstimateSeconds,
-      total_estimate_minutes: Math.ceil(totalEstimateSeconds / 60),
-    };
+    return results;
   }
 }
 

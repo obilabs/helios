@@ -1611,9 +1611,10 @@ export class GoogleWorkspaceService {
   }
 
   /**
-   * Suspend a user in Google Workspace
+   * Suspend a user in Google Workspace. `protected_admin`: Helios did not ask
+   * Google, because this is, or may be, the admin it connects with.
    */
-  async suspendUser(organizationId: string, googleWorkspaceId: string): Promise<{ success: boolean; error?: string }> {
+  async suspendUser(organizationId: string, googleWorkspaceId: string): Promise<{ success: boolean; error?: string; protected_admin?: true }> {
     try {
       const credentials = await this.getCredentials(organizationId);
       if (!credentials) {
@@ -1653,7 +1654,7 @@ export class GoogleWorkspaceService {
         googleWorkspaceId,
         error: error.message
       });
-      return { success: false, error: error.message };
+      return { success: false, error: error.message, ...(error.code === 'PROTECTED_ADMIN' ? { protected_admin: true as const } : {}) };
     }
   }
 

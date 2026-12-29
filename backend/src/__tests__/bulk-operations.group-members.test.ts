@@ -19,7 +19,6 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 }));
 jest.unstable_mockModule('../services/queue.service.js', () => ({ queueService: {} }));
 jest.unstable_mockModule('../websocket/bulk-operations.gateway.js', () => ({ bulkOperationEvents: {} }));
-jest.unstable_mockModule('../services/google-workspace-batch.service.js', () => ({ googleWorkspaceBatchService: {} }));
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: { addUserToGroup, removeUserFromGroup },
 }));
@@ -79,7 +78,7 @@ describe('bulk group membership', () => {
     addUserToGroup.mockResolvedValue({ success: false, error: 'Not Authorized' });
 
     await expect(run('group_membership_add', { group_email: 'sales@corp.test', person_email: 'a@corp.test' }))
-      .rejects.toThrow(/Google Workspace refused.*Not Authorized.*Nothing was changed/);
+      .rejects.toThrow(/^Google Workspace refused the change for \S+\. Nothing was changed\. The server log has the reason\.$/);
     expect(wrote('helios_add_group_member')).toBe(false);
   });
 
