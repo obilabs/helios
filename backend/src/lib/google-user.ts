@@ -209,6 +209,24 @@ export interface GoogleModuleConfig {
   /** The service account's Cloud project and address. */
   project_id?: string;
   client_email?: string;
+  /** What the last syncs counted. */
+  platform_account_count?: number;
+  org_units_count?: number;
+  groups_count?: number;
+}
+
+const MODULE_CONFIG_FIELDS = [
+  'domain', 'admin_email', 'project_id', 'client_email', 'platform_account_count', 'org_units_count', 'groups_count',
+] as const satisfies readonly (keyof GoogleModuleConfig)[];
+
+/**
+ * A module's stored settings as the module routes answer them: the fields
+ * Helios knows and nothing else. A row an earlier build wrote answers only
+ * what it holds under these names.
+ */
+export function moduleConfigReply(stored: Partial<GoogleModuleConfig> | null | undefined): Partial<GoogleModuleConfig> | null {
+  if (!stored) return null;
+  return Object.fromEntries(MODULE_CONFIG_FIELDS.filter((field) => stored[field] !== undefined).map((field) => [field, stored[field]]));
 }
 
 /** Who holds a licence: Google's Licensing API gives the account's address as `userId`. */

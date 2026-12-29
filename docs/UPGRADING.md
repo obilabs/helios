@@ -198,7 +198,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `/auth/setup-password` answers `google_password_set`. The sign-in library's
     own routes (`/api/auth/*`) do not change.
   - `GET /stats` (and
-    `/api/v1/google-workspace/organization-stats/{organizationId}`) answers the
+    `/api/v1/google-workspace/organization-stats/{organization_id}`) answers the
     names of `GET /api/v1/dashboard/stats`: `person_count` (it was
     `totalUsers`), `suspended_count` (`suspendedUsers`, and `disabledUsers` for
     Microsoft 365), `admin_count` (`adminUsers`), `last_synced_at` (`lastSync`)
@@ -210,7 +210,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     - nothing syncs. A manual sync (`/api/v1/google-workspace/sync-now`,
       `/api/v1/modules/google-workspace/sync`, `/api/v1/microsoft/sync`)
       answers 409 `sync_settings_need_saving`, and connecting or enabling
-      Google Workspace answers `syncTriggered: false`;
+      Google Workspace answers `sync_triggered: false`;
     - deleting a person keeps their Google account, unless the request names a
       `google_action`;
     - `/sync-settings`, and `schedule` in `/sync-status`, answer
@@ -256,11 +256,16 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     with `saved_plan_outdated: true`, and the page says so. The import CSV, the
     scope CSV and provisioning answer 409 `outdated_plan` until a plan is saved
     ("Save this plan" on the page). Choices made in the old plan are not carried
-    over: make them again.
+    over: anyone left out, or sent to another destination, is back at the
+    default. The page cannot change a destination; until it can, make those
+    choices with `PUT /microsoft/migration/plan` (a target without
+    `target_google_email` is left out) instead of saving the default.
   - What Helios keeps with a Google group (`metadata`) gets the new names at the
     next group sync. The settings kept for the Google Workspace module get them
     when it is set up, enabled or configured again; the connection itself keeps
-    working.
+    working. Until then `config` in `GET /modules` and `/modules/{id}` holds
+    only `domain` and the counts of the last sync. `config` now answers only
+    the settings Helios knows.
   - `/google-workspace` requests: `organization_id` (also in the paths),
     `organization_name`, `admin_email`, `service_account`, `clear_credentials`,
     `first_name`, `last_name`, `org_unit_path`, `building_id` and
@@ -271,9 +276,6 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `userCount`), `last_sync`, `sync_status` and, in `configuration`,
     `admin_email`, `project_id` and `client_email`. An organizational unit also
     has `platform_account_count`: it counts Google accounts, not people.
-    `/organization-stats` (and `GET /organization/stats`) answers
-    `person_count`, `active_count`, `suspended_count`, `disabled_count`,
-    `admin_count` and `last_sync`.
   - Groups have `member_count` and `is_admin_created`; units have `parent_path`
     and `block_inheritance`; buildings and calendar resources have
     `building_id`, `building_name`, `floor_names`, `resource_name`,
@@ -688,7 +690,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     is `admin_limit`, no longer answered as the total. `providerTotal` and
     `reportDate` are gone from it.
   - `GET /api/v1/organization/stats` and
-    `/google-workspace/organization-stats/{organizationId}` no longer answer
+    `/google-workspace/organization-stats/{organization_id}` no longer answer
     `google.licenses`.
   - Google Vault licences are read under Google's product id `Google-Vault`
     (was the Education product's id), so they are listed, and a person's Vault

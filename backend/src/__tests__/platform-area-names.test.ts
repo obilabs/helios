@@ -387,6 +387,20 @@ describe('modules and licences', () => {
     expect((await send('get', `/modules/${MODULE_ID}`)).body.data).toEqual(module);
   });
 
+  it.each([
+    ['every known setting, and nothing else', {
+      domain: 'corp.test', admin_email: 'admin@corp.test', project_id: 'p', client_email: 'sa@corp.test', platform_account_count: 7, org_units_count: 2, groups_count: 3, other: 'x',
+    }, {
+      domain: 'corp.test', admin_email: 'admin@corp.test', project_id: 'p', client_email: 'sa@corp.test', platform_account_count: 7, org_units_count: 2, groups_count: 3,
+    }],
+    ['of a row an earlier build wrote, only what has a current name', { domain: 'corp.test', adminEmail: 'admin@corp.test', projectId: 'p', clientEmail: 'sa@corp.test' }, { domain: 'corp.test' }],
+    ['nothing for a row without settings', null, null],
+  ])('the config of a module: %s', async (_what, stored, answered) => {
+    rows.unshift(['FROM modules m LEFT JOIN', [{ id: MODULE_ID, slug: 'google_workspace', name: 'Google', config: stored }]]);
+    expect((await send('get', '/modules')).body.data[0].config).toEqual(answered);
+    expect((await send('get', `/modules/${MODULE_ID}`)).body.data.config).toEqual(answered);
+  });
+
   it('enable stores config as it is sent; enable and disable answer is_enabled', async () => {
     const config = { domain: 'corp.test', admin_email: 'admin@corp.test' };
     expect((await send('post', '/modules/google_workspace/enable', { config })).body.data).toEqual({ slug: 'google_workspace', name: 'Google', is_enabled: true });

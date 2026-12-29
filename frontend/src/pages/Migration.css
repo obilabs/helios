@@ -176,6 +176,10 @@
   color: #b91c1c;
   margin: 0 0 8px;
 }
+/* What a confirmation is about to create; long plans scroll inside the dialog. */
+.mig-confirm-list { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+.mig-confirm-list li { padding: 8px 0; border-bottom: 1px solid var(--color-gray-200); font-size: 13px; overflow-wrap: anywhere; }
+
 .mig-failures-list { list-style: none; margin: 0; padding: 0; }
 .mig-failures-list li {
   border: 1px solid #fecaca;

@@ -13,7 +13,7 @@ import { forgetAllowedImpersonationDomains } from '../lib/google-delegation-subj
 import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { orgOf, refuseBadId } from '../lib/signature-replies.js';
 import { serviceFailureText } from '../lib/service-reply.js';
-import type { GoogleModuleConfig } from '../lib/google-user.js';
+import { moduleConfigReply, type GoogleModuleConfig } from '../lib/google-user.js';
 import { MODULE_CONFIG_NAMES, MODULE_CREDENTIAL_NAMES } from '../lib/platform-names.js';
 import { refuseRetiredNames, retiredNamesCheck } from '../lib/retired-names.js';
 
@@ -140,7 +140,7 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
         is_available: module.is_available,
         is_enabled: module.is_enabled,
         // The module's settings (domain, admin address) are settings:read.
-        config: sessionHolds(req.user, 'settings:read') ? module.config : undefined,
+        config: sessionHolds(req.user, 'settings:read') ? moduleConfigReply(module.config) : undefined,
         enabled_at: module.enabled_at,
         stats
       };
@@ -215,7 +215,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
         is_available: module.is_available,
         is_enabled: module.is_enabled,
         // The module's settings (domain, admin address) are settings:read.
-        config: sessionHolds(req.user, 'settings:read') ? module.config : undefined,
+        config: sessionHolds(req.user, 'settings:read') ? moduleConfigReply(module.config) : undefined,
         enabled_at: module.enabled_at,
         stats
     });

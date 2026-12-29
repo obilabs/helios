@@ -58,6 +58,26 @@ const dataSummary = (byName: Record<string, number>): string => {
   return parts.join(' · ') || '—';
 };
 
+const CREATE = 'would-create-';
+
+/** What a dry run would create, as the confirmation lists it. */
+const toCreate = (preview: MigrationProvisionResult) =>
+  preview.results
+    .filter((r) => r.action.startsWith(CREATE))
+    .map((r) => ({ source: r.source, target: r.target ?? '', type: r.action.slice(CREATE.length) }));
+
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+const createMessage = (items: ReturnType<typeof toCreate>): string => {
+  const groups = items.filter((item) => item.type === 'group').length;
+  const accounts = items.length - groups;
+  return [
+    accounts > 0 && `This creates ${counted(accounts, 'real Google account', 'real Google accounts')}. Each one uses a licence.`,
+    groups > 0 && `This creates ${counted(groups, 'Google group', 'Google groups')}.`,
+    'Anyone not listed is left as they are.',
+  ].filter(Boolean).join(' ');
+};
+
 const CONSOLE_LINKS = [
   { label: 'Google Data Migration', url: 'https://admin.google.com/ac/dm' },
   { label: 'Google Users', url: 'https://admin.google.com/ac/users' },
@@ -72,7 +92,8 @@ export default function Migration() {
   const [provisioning, setProvisioning] = useState(false);
   const [provisionResult, setProvisionResult] = useState<MigrationProvisionResult | null>(null);
   const [status, setStatus] = useState<MigrationStatus | null>(null);
-  const [showProvisionConfirm, setShowProvisionConfirm] = useState(false);
+  // The dry run the open confirmation lists; null when it is closed.
+  const [toConfirm, setToConfirm] = useState<MigrationProvisionResult | null>(null);
   // The saved plan is from an earlier version of Helios: nothing acts on it until one is saved again.
   const [planOutdated, setPlanOutdated] = useState(false);
   const [savingPlan, setSavingPlan] = useState(false);
@@ -121,16 +142,24 @@ export default function Migration() {
     loadStatus();
   }, []);
 
-  const provision = (execute: boolean) => {
-    if (execute) {
-      setShowProvisionConfirm(true);
-      return;
+  // The confirmation lists what the server's own dry run answers: the plan it will then run.
+  const askProvision = async () => {
+    setProvisioning(true);
+    setProvisionResult(null);
+    setError(null);
+    try {
+      const preview = await provisionMigration(false);
+      if (toCreate(preview).length > 0) setToConfirm(preview);
+      else setProvisionResult(preview); // nothing to create, so nothing to confirm
+    } catch (e: unknown) {
+      setError(messageOf(e, 'Could not list what would be created'));
+    } finally {
+      setProvisioning(false);
     }
-    void runProvision(false);
   };
 
   const confirmProvision = () => {
-    setShowProvisionConfirm(false);
+    setToConfirm(null);
     void runProvision(true);
   };
 
@@ -167,6 +196,7 @@ export default function Migration() {
   };
 
   const targets = plan?.targets || [];
+  const confirming = toConfirm ? toCreate(toConfirm) : [];
   const mapped = targets.filter((t) => t.target_google_email);
   const badge = (t: MigrationTarget) => {
     if (t.status === 'ready' && t.target_exists) return <span className="mig-badge ready">ready</span>;
@@ -194,9 +224,10 @@ export default function Migration() {
         <div className="mig-error" role="alert">
           <AlertTriangle size={16} />
           <span>
-            The saved migration plan is from an earlier version of Helios and can no longer be read. Below is a new
-            default plan: anyone you had left out or sent somewhere else is back at the default. Check every
-            destination, then save it to provision accounts or download the CSV.
+            The saved migration plan is from an earlier version of Helios and can no longer be read. The choices made
+            in it are gone: anyone who was left out, or sent to another destination, is back at the default below.
+            This page cannot change a destination. Today those choices can only be made again through the API
+            (<code>PUT /api/v1/microsoft/migration/plan</code>). Save this plan only if every row below is right as it is.
           </span>
           <button className="btn-secondary" onClick={savePlan} disabled={savingPlan || loading}>
             {savingPlan ? 'Saving...' : 'Save this plan'}
@@ -216,10 +247,10 @@ export default function Migration() {
 
       {/* Actions */}
       <div className="mig-actions">
-        <button className="btn-secondary" onClick={() => provision(false)} disabled={provisioning || planOutdated || mapped.length === 0}>
+        <button className="btn-secondary" onClick={() => void runProvision(false)} disabled={provisioning || planOutdated || mapped.length === 0}>
           <PlayCircle size={16} /> Preview provisioning (dry-run)
         </button>
-        <button className="btn-primary" onClick={() => provision(true)} disabled={provisioning || planOutdated || mapped.length === 0}>
+        <button className="btn-primary" onClick={() => void askProvision()} disabled={provisioning || planOutdated || mapped.length === 0}>
           <PlayCircle size={16} /> Provision destinations
         </button>
         <button className="btn-secondary" onClick={downloadCsv} disabled={!validation || planOutdated || validation.ready_count === 0}>
@@ -397,14 +428,23 @@ export default function Migration() {
 
       {/* Provision Accounts Confirmation */}
       <ConfirmDialog
-        isOpen={showProvisionConfirm}
-        title="Provision Accounts"
-        message="This creates real Google accounts and consumes licenses for each mapped destination. Continue?"
+        isOpen={toConfirm !== null}
+        title="Provision destinations"
+        message={createMessage(confirming)}
         variant="warning"
         confirmText="Continue"
         onConfirm={confirmProvision}
-        onCancel={() => setShowProvisionConfirm(false)}
-      />
+        onCancel={() => setToConfirm(null)}
+      >
+        <ul className="mig-confirm-list" aria-label="Will be created">
+          {confirming.map((item) => (
+            <li key={item.target}>
+              <div className="mig-email">{item.target}</div>
+              <div className="mig-sub">{DESTINATION_TYPES[item.type]?.label ?? item.type}, from {item.source}</div>
+            </li>
+          ))}
+        </ul>
+      </ConfirmDialog>
     </div>
   );
 }

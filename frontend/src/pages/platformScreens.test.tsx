@@ -67,6 +67,54 @@ describe('Migration', () => {
     expect(await screen.findByText('Would create 4')).toBeInTheDocument();
   });
 
+  // What the server answers: a dry run lists, a run creates.
+  const preview = (results: object[]) => ({ execute: false, created: 0, would_create: results.length, results });
+  const PROVISION = `POST ${MS}/migration/provision`;
+  const TO_CREATE = preview([
+    { source: 'ann@corp.test', target: 'ann@corp.test', action: 'exists' },
+    { source: 'ben@corp.test', target: 'ben@new.test', action: 'would-create-mailbox' },
+    { source: 'desk@corp.test', target: 'desk@new.test', action: 'would-create-delegated' },
+    { source: 'team@corp.test', target: 'team@new.test', action: 'would-create-group' },
+    { source: 'gone@corp.test', action: 'skipped-unmapped' },
+  ]);
+  const provisionCalls = (api: ReturnType<typeof fakeApi>) => api.calls.filter((call) => call.key === PROVISION).map((call) => call.url.split('?')[1] ?? 'dry run');
+
+  it('provisioning first lists every account and group the server would create, and creates nothing on Cancel', async () => {
+    const { api, user } = open({}, { [PROVISION]: ok(TO_CREATE) });
+    await user.click(await screen.findByRole('button', { name: /Provision destinations/ }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'ben@new.testPersonal account, from ben@corp.test',
+      'desk@new.testShared inbox, full history, from desk@corp.test',
+      'team@new.testShared inbox, new mail only, from team@corp.test',
+    ]);
+    expect(dialog.getByText(/This creates 2 real Google accounts\. Each one uses a licence\. This creates 1 Google group\./)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(provisionCalls(api)).toEqual(['dry run']);
+  });
+
+  it('Continue runs the plan the confirmation listed', async () => {
+    let runs = 0;
+    const { api, user } = open({}, { [PROVISION]: () => ok(++runs === 1 ? TO_CREATE : { execute: true, created: 3, would_create: 0, results: [] }) });
+    await user.click(await screen.findByRole('button', { name: /Provision destinations/ }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Created 3')).toBeInTheDocument();
+    expect(provisionCalls(api)).toEqual(['dry run', 'execute=true']);
+  });
+
+  it('asks nothing when nothing would be created, or when the list cannot be had', async () => {
+    let runs = 0;
+    const { api, user } = open({}, { [PROVISION]: () => (++runs === 1 ? refuse(500, 'internal_error', 'Failed to provision migration destinations') : ok(preview([]))) });
+    const button = await screen.findByRole('button', { name: /Provision destinations/ });
+    await user.click(button);
+    expect(await screen.findByText('Failed to provision migration destinations')).toBeInTheDocument();
+    await user.click(button);
+    expect(await screen.findByText('Would create 0')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(provisionCalls(api)).toEqual(['dry run', 'dry run']);
+  });
+
   it('says how many days were searched when there is nothing', async () => {
     open({}, { [`GET ${MS}/migration/status`]: ok({ window_days: 12, by_user: [] }) });
     expect(await screen.findByText(/No migration activity in the last 12 days/)).toBeInTheDocument();
@@ -79,6 +127,8 @@ describe('Migration', () => {
     });
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/from an earlier version of Helios/);
+    expect(alert).toHaveTextContent('The choices made in it are gone: anyone who was left out, or sent to another destination, is back at the default');
+    expect(alert).toHaveTextContent('can only be made again through the API (PUT /api/v1/microsoft/migration/plan)');
     const buttons = () => [/Preview provisioning/, /Provision destinations/, /Download import CSV/].map((name) => screen.getByRole('button', { name }));
     for (const button of buttons()) expect(button).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Save this plan' }));
