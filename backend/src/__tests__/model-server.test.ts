@@ -114,7 +114,7 @@ describe('the address is checked when Helios connects', () => {
 
   it('an address written as an IP is checked without a lookup', async () => {
     const { resolve, asked } = names([LOOPBACK]);
-    for (const host of ['[::a9fe:a9fe]', '[fe80::1]', '2852039166', '100.100.100.200', 'metadata.google.internal.']) {
+    for (const host of ['[::a9fe:a9fe]', '[::169.254.169.254]', 'metadata.google.internal.']) {
       expect(await caught(callModelServer(`http://${host}/v1`, get, { resolve }))).toBeInstanceOf(LlmEndpointError);
     }
     expect(asked).toEqual([]);

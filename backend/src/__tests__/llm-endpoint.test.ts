@@ -88,7 +88,7 @@ describe('the forms an address can be written in', () => {
 
 describe('isAllowedAddress, for what a name resolves to', () => {
   it.each(['127.0.0.1', '127.0.0.53', '::1', '10.0.0.5', '172.31.0.9', '192.168.1.20', '100.64.0.7', '100.100.100.201', '169.253.255.255', '169.255.0.0',
-    'fd12:3456:789a::5', '::ffff:192.168.1.20', '64:ff9b::c0a8:114', '203.0.113.9', '2001:db8::1', 'fec0::1'])('%s is allowed', (address) => {
+    'fd12:3456:789a::5', 'fd12::1%eth0', '::ffff:192.168.1.20', '64:ff9b::c0a8:114', '203.0.113.9', '2001:db8::1', 'fec0::1'])('%s is allowed', (address) => {
     expect(isAllowedAddress(address)).toBe(true);
   });
   it.each(['169.254.169.254', '::ffff:169.254.169.254', '64:ff9b::a9fe:a9fe', 'fe80::1%eth0', 'fd00:ec2::254', '100.100.100.200', '168.63.129.16', 'not an address', ''])(
