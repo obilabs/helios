@@ -45,8 +45,9 @@ run('The target rule in an organization of 5,000 people (real database)', () => 
     const seed = (sql: string) => client.query(sql.replaceAll(':org', `'${org}'::uuid`));
     await seed(`INSERT INTO people (id, organization_id, person_type, first_name, last_name, email)
                 SELECT id, :org, 'staff', 'Person', n::text, email FROM seed`);
-    await seed(`INSERT INTO accounts (id, organization_id, person_id, email, name, status)
-                SELECT id, :org, id, email, 'Person ' || n, 'active' FROM seed`);
+    await seed(`INSERT INTO accounts (id, organization_id, person_id, email, name, status, sign_in_provider_id)
+                SELECT s.id, :org, s.id, s.email, 'Person ' || n, 'active', p.id
+                  FROM seed s JOIN sign_in_providers p ON p.organization_id = :org AND p.kind = 'password'`);
     await seed(`INSERT INTO account_roles (account_id, role_id)
                 SELECT s.id, r.id FROM seed s JOIN roles r ON r.organization_id = :org AND r.is_built_in
                    AND r.name = CASE WHEN s.n = 1 THEN 'owner' WHEN s.n = 2 THEN 'admin' ELSE 'member' END`);

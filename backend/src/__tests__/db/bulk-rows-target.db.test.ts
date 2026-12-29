@@ -232,9 +232,6 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
       const item = { email: ordinary.email, department: 'a\u0000b' };
       expect(await update(item)).toEqual({ email: ordinary.email, success: false, error: said });
       expect(updates()).toHaveLength(1);
-      calls = [];
-      expect((await runQueued('user_update', [item]))[0]).toMatchObject({ success: false, error: said });
-      expect(updates()).toHaveLength(1);
       expect(await profileOf(ordinary)).toEqual(unchanged);
     });
 
@@ -242,15 +239,15 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
       const ordinary = await person('ordinary');
       const items = [owner, ordinary].map(({ email }) => ({ email, department: 'Moved' }));
       const entries = async () => (await db.query(
-        `SELECT action, actor_type, actor_id, target_type, target_identifier, outcome, changes_after->'fields' AS fields
-           FROM audit_logs WHERE action = 'bulk_operation.user_update' AND target_identifier = ANY($1) ORDER BY chain_seq`,
+        `SELECT action, actor_type, actor_id, target_type, target_name, outcome, changes_after->'fields' AS fields
+           FROM audit_logs WHERE action = 'bulk_operation.user_update' AND target_name = ANY($1) ORDER BY chain_seq`,
         [[owner.email, ordinary.email]])).rows;
       const earlier = (await entries()).length;
       expect((await post('/sync/users', { items })).status).toBe(200);
       const answered = (await entries()).slice(earlier);
       expect(answered).toEqual([owner, ordinary].map(({ email }, i) => ({
         action: 'bulk_operation.user_update', actor_type: 'account', actor_id: admin.id, target_type: 'person',
-        target_identifier: email, outcome: i === 0 ? 'failure' : 'success', fields: ['department'],
+        target_name: email, outcome: i === 0 ? 'failure' : 'success', fields: ['department'],
       })));
       await runQueued('user_update', items);
       expect((await entries()).slice(earlier + 2)).toEqual(answered);

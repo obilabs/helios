@@ -12,8 +12,9 @@ const suspendUser = jest.fn<(...args: any[]) => Promise<any>>();
 // The target rule is tested on its own (helpers/target-rule.ts).
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
+const logged = jest.fn();
 jest.unstable_mockModule('../utils/logger.js', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: logged },
 }));
 jest.unstable_mockModule('../services/queue.service.js', () => ({ queueService: {} }));
 jest.unstable_mockModule('../websocket/bulk-operations.gateway.js', () => ({ bulkOperationEvents: {} }));
@@ -98,6 +99,22 @@ describe('bulk operations and Google Workspace', () => {
     await run('user_suspend', { email: 'a@corp.test' });
     expect(query).toHaveBeenCalledWith(expect.stringContaining('helios_suspend_account'), ['u1', 'deactivated', 'bulk_suspension', null]);
     expect(query).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), ['u1']);
+  });
+
+  it.each([
+    ['user_update', { email: 'a@corp.test', department: 'Ops' }, 'UPDATE people SET'],
+    ['user_suspend', { email: 'a@corp.test' }, 'helios_suspend_account'],
+  ])('%s: when Google took the change and Helios cannot save it, the row says so and the log keeps the error', async (type, item, write) => {
+    linked('g-123');
+    updateUser.mockResolvedValue({ success: true });
+    suspendUser.mockResolvedValue({ success: true });
+    const answer = query.getMockImplementation()!;
+    query.mockImplementation(async (sql: string, ...rest: any[]) => {
+      if (String(sql).includes(write)) throw Object.assign(new Error('disk full'), { severity: 'ERROR', code: '53100' });
+      return answer(sql, ...rest);
+    });
+    await expect(run(type, item)).rejects.toThrow(/^Google Workspace was changed, but Helios could not save the change\. The server log has the reason\.$/);
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('not saved in Helios'), { personId: 'u1', code: '53100', error: 'disk full' });
   });
 
   it('suspend: when Google refuses, the user is not marked suspended in Helios', async () => {
