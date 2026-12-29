@@ -529,6 +529,7 @@ run('The account an offboarding acts on (real database)', () => {
     });
 
     it.each(['a member', 'suspended'])('a scheduled onboarding asks for its permissions too: its scheduler is %s by then', async (now) => {
+      const { suspendAccount } = await import('../../lib/accounts.js');
       const { setBuiltInRole } = await import('../../lib/role-store.js');
       const { who } = await scheduledBy('admin', await person('leaver'));
       await processDue();
@@ -536,7 +537,7 @@ run('The account an offboarding acts on (real database)', () => {
       const email = `starter-${++made}@${domain}`;
       const res = await request(app).post('/r/onboard').set(as(who)).send({ email, first_name: 'New', last_name: 'Starter', scheduled_for: later() });
       expect(res.status).toBe(201);
-      if (now === 'suspended') await db.query(`UPDATE accounts SET status = 'suspended' WHERE id = $1`, [who.id]);
+      if (now === 'suspended') await suspendAccount(who.id, owner.id, 'left');
       else await setBuiltInRole(who.id, 'member', owner.id);
       await makeDue(res.body.data.id);
       await processDue();
