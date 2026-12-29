@@ -143,6 +143,27 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The AI model server's address is checked when Helios connects.** Addresses
+  on this machine and on your own network keep working, over http and https.
+  - The name in the address is looked up when the settings are saved and again
+    at every call, and Helios connects to the address it checked. Link-local
+    addresses and the addresses a hosting platform keeps for its own metadata
+    service are refused in every form, also when a name resolves to one. The
+    message says what to enter instead. This applies to an address saved
+    earlier too. The ports the Fetch standard blocks (mail and the like) are
+    refused when saving as well.
+  - Redirects are not followed. If your model server answers with one, enter
+    the address it points to (often the `https://` one).
+  - `GET /ai/models?endpoint=` needs `admin:full`, as the connection test does.
+    Without `endpoint` it still needs `settings:read` and asks the saved server.
+  - `POST /ai/test-tools` answers `supports_tools`, `test_result` and `details`;
+    `raw_response` is gone. The connection test, the tool test and the usage log
+    say what an error from the model server means and no longer repeat its text.
+  - A refused address is still 400 `validation_failed`; `message` now holds the
+    reason, and saving names the field `primary_endpoint_url` or
+    `fallback_endpoint_url` (it was `endpoint_url`).
+- **`password_setup_method` is `admin_set` or `email_link`.** Creating a person
+  with any other value is 400. Left out, it is `admin_set`, as before.
 - **An offboarding acts on the person's linked account.** Every Google
   Workspace and Microsoft 365 step uses the account that is linked to the
   person in Helios, found by its unique id. Where Google takes only an address
@@ -590,7 +611,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `primary_api_key`, `primary_model`, `is_enabled`, `mcp_enabled`, `ai_role`
     and the others), in the reply and in the request. `/ai/test-connection` and
     `/ai/test-tools` take `api_key`; they answer `model_info` (with
-    `response_time`), `supports_tools`, `test_result` and `raw_response`.
+    `response_time`), `supports_tools` and `test_result`.
   - `POST /ai/chat` takes `session_id`, `page_context` and `include_history`,
     and answers `session_id`, `endpoint_used` and a `usage` with
     `prompt_tokens`, `completion_tokens` and `total_tokens`. `/ai/models`

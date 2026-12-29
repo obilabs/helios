@@ -1,14 +1,9 @@
 import { requirePermission } from '../middleware/require-permission.js';
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { authenticateToken } from '../middleware/auth.js';
 import { sessionHolds } from '../utils/roles.js';
-import {
-  validateLlmEndpoint,
-  LlmEndpointError,
-  chatBaseUrl,
-  isUnreachable,
-  unreachableMessage,
-} from '../lib/llm-endpoint.js';
+import { validateLlmEndpoint, checkLlmEndpoint, LlmEndpointError, chatBaseUrl } from '../lib/llm-endpoint.js';
+import { ModelServerError } from '../lib/model-server.js';
 import { COMMANDS_PLACEHOLDER, fillPrompt } from '../knowledge/console-commands.js';
 import { llmGatewayService, ChatMessage, Tool, ToolCall, AIRole } from '../services/llm-gateway.service.js';
 import { logger } from '../utils/logger.js';
@@ -39,6 +34,17 @@ const noOrganization = (res: Response, message = 'Organization ID not found') =>
   fail(res, 400, 'no_organization', message);
 const invalid = (res: Response, fields: Array<{ field: string; message: string }>) =>
   fail(res, 400, 'validation_failed', 'Validation failed', { fields });
+/** An address that is not allowed: the message says what to enter instead. */
+const refuseAddress = (res: Response, field: string, error: LlmEndpointError) =>
+  fail(res, 400, 'validation_failed', error.message, { fields: [{ field, message: error.message }] });
+
+/** The address in `?endpoint=`, or undefined for the saved one. */
+const givenEndpoint = (req: Request) => (req.query['endpoint'] === '' ? undefined : req.query['endpoint']);
+
+/** Asking about an address other than the saved one takes what testing a connection takes. */
+const adminForGivenEndpoint = requirePermission('admin:full');
+const requireAdminForGivenEndpoint = (req: Request, res: Response, next: NextFunction): unknown =>
+  givenEndpoint(req) === undefined ? next() : adminForGivenEndpoint(req, res, next);
 
 /** A request that still uses an old field name is refused with the new one. */
 const refuseOldConfigNames = refuseRetiredNames({
@@ -243,24 +249,23 @@ router.put('/config', requirePermission('admin:full'), refuseOldConfigNames, asy
       return;
     }
 
-    let checkedPrimaryUrl: string | undefined;
-    let checkedFallbackUrl: string | undefined;
-    try {
-      checkedPrimaryUrl = primaryEndpointUrl ? chatBaseUrl(validateLlmEndpoint(primaryEndpointUrl)) : primaryEndpointUrl;
-      checkedFallbackUrl = fallbackEndpointUrl ? chatBaseUrl(validateLlmEndpoint(fallbackEndpointUrl)) : undefined;
-    } catch (error) {
-      if (error instanceof LlmEndpointError) {
-        invalid(res, [{ field: 'endpoint_url', message: error.message }]);
+    const checked: { primary_endpoint_url?: string; fallback_endpoint_url?: string } = {};
+    for (const [field, value] of [['primary_endpoint_url', primaryEndpointUrl], ['fallback_endpoint_url', fallbackEndpointUrl]] as const) {
+      if (!value) continue;
+      try {
+        checked[field] = chatBaseUrl(await checkLlmEndpoint(value));
+      } catch (error) {
+        if (!(error instanceof LlmEndpointError)) throw error;
+        refuseAddress(res, field, error);
         return;
       }
-      throw error;
     }
 
     await llmGatewayService.saveConfig(organizationId, {
-      primaryEndpointUrl: checkedPrimaryUrl as string,
+      primaryEndpointUrl: checked.primary_endpoint_url,
       primaryApiKey,
       primaryModel,
-      fallbackEndpointUrl: checkedFallbackUrl,
+      fallbackEndpointUrl: checked.fallback_endpoint_url,
       fallbackApiKey: fallbackApiKey || undefined,
       fallbackModel: fallbackModel || undefined,
       toolCallModel: toolCallModel || undefined,
@@ -373,21 +378,14 @@ router.post('/test-connection', requirePermission('admin:full'), refuseOldTestNa
       return;
     }
 
-    let checkedEndpoint: string;
-    try {
-      checkedEndpoint = chatBaseUrl(validateLlmEndpoint(endpoint));
-    } catch (error) {
-      if (error instanceof LlmEndpointError) {
-        invalid(res, [{ field: 'endpoint', message: error.message }]);
-        return;
-      }
-      throw error;
-    }
-
     // The test's result, passed or not, is the reply (200): what the model
-    // server said is for the administrator testing their own server.
-    ok(res, await llmGatewayService.testConnection(checkedEndpoint, apiKey, model));
-  } catch {
+    // server's answer means is said in Helios's words.
+    ok(res, await llmGatewayService.testConnection(chatBaseUrl(validateLlmEndpoint(endpoint)), apiKey, model));
+  } catch (error) {
+    if (error instanceof LlmEndpointError) {
+      refuseAddress(res, 'endpoint', error);
+      return;
+    }
     logger.error('Connection test failed', orgOf(req));
     serverError(res, 'Connection test failed');
   }
@@ -398,10 +396,16 @@ router.post('/test-connection', requirePermission('admin:full'), refuseOldTestNa
  * /ai/models:
  *   get:
  *     summary: List available models from Ollama
- *     description: Returns the models the configured (or given) Ollama endpoint offers, as `{ data, next_cursor }`. Admin only.
+ *     description: Returns the models the configured Ollama endpoint offers, as `{ data, next_cursor }`. Needs settings:read; with `endpoint`, admin:full.
  *     tags: [AI Assistant]
  *     security:
  *       - SessionCookie: []
+ *     parameters:
+ *       - in: query
+ *         name: endpoint
+ *         schema:
+ *           type: string
+ *         description: Another model server address to ask instead of the saved one (needs admin:full)
  *     responses:
  *       200:
  *         description: List of available models
@@ -430,7 +434,7 @@ router.post('/test-connection', requirePermission('admin:full'), refuseOldTestNa
  *                     endpoint:
  *                       type: string
  */
-router.get('/models', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
+router.get('/models', requirePermission('settings:read'), requireAdminForGivenEndpoint, async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -442,40 +446,25 @@ router.get('/models', requirePermission('settings:read'), async (req: Request, r
     const q = readListQuery(req, res);
     if (!q) return;
 
-    // Use endpoint from query param if provided, otherwise use saved config
-    let endpoint: string;
-    if (req.query.endpoint && typeof req.query.endpoint === 'string') {
-      try {
-        endpoint = validateLlmEndpoint(req.query.endpoint);
-      } catch (error) {
-        if (error instanceof LlmEndpointError) {
-          invalid(res, [{ field: 'endpoint', message: error.message }]);
-          return;
-        }
-        throw error;
-      }
-    } else {
-      const config = await llmGatewayService.getConfig(organizationId);
-      endpoint = config?.primaryEndpointUrl || 'http://localhost:11434/v1';
-    }
+    // The address given, otherwise the saved one.
+    const given = givenEndpoint(req);
+    const endpoint = given === undefined
+      ? (await llmGatewayService.getConfig(organizationId))?.primaryEndpointUrl || 'http://localhost:11434/v1'
+      : validateLlmEndpoint(given);
 
-    // Clean up the endpoint to get the base Ollama URL (remove /v1/chat/completions)
-    endpoint = endpoint.replace(/\/v1(\/chat\/completions)?\/?$/, '');
-
-    let models;
-    try {
-      models = await llmGatewayService.listModels(endpoint);
-    } catch (error: any) {
-      if (isUnreachable(error) || isUnreachable({ message: error?.message })) {
-        logger.warn('Model server did not answer', orgOf(req));
-        fail(res, 502, 'upstream_unreachable', unreachableMessage(endpoint));
-        return;
-      }
-      throw error;
-    }
+    const models = await llmGatewayService.listModels(endpoint);
     // What the model server offers, read live: paged in memory.
     pageOf(res, models, q);
-  } catch {
+  } catch (error) {
+    if (error instanceof LlmEndpointError) {
+      refuseAddress(res, 'endpoint', error);
+      return;
+    }
+    if (error instanceof ModelServerError) {
+      logger.warn('Model server did not answer', orgOf(req));
+      fail(res, 502, 'upstream_unreachable', error.message);
+      return;
+    }
     logger.error('Failed to list models', orgOf(req));
     fail(res, 502, 'upstream_error', 'The model server answered, but not with a model list.');
   }
@@ -524,9 +513,10 @@ router.get('/models', requirePermission('settings:read'), async (req: Request, r
  *                       type: boolean
  *                     test_result:
  *                       type: string
- *                       enum: [success, no_tool_call, parse_error, error]
+ *                       enum: [success, no_tool_call, parse_error, error, inconclusive]
  *                     details:
  *                       type: string
+ *                       description: Why, in Helios's words. The model server's reply is not included.
  */
 router.post('/test-tools', requirePermission('admin:full'), refuseOldTestNames, async (req: Request, res: Response): Promise<void> => {
   try {
@@ -540,19 +530,12 @@ router.post('/test-tools', requirePermission('admin:full'), refuseOldTestNames, 
       return;
     }
 
-    let checkedEndpoint: string;
-    try {
-      checkedEndpoint = chatBaseUrl(validateLlmEndpoint(endpoint));
-    } catch (error) {
-      if (error instanceof LlmEndpointError) {
-        invalid(res, [{ field: 'endpoint', message: error.message }]);
-        return;
-      }
-      throw error;
+    ok(res, await llmGatewayService.testToolSupport(chatBaseUrl(validateLlmEndpoint(endpoint)), apiKey, model));
+  } catch (error) {
+    if (error instanceof LlmEndpointError) {
+      refuseAddress(res, 'endpoint', error);
+      return;
     }
-
-    ok(res, await llmGatewayService.testToolSupport(checkedEndpoint, apiKey, model));
-  } catch {
     logger.error('Tool support test failed', orgOf(req));
     serverError(res, 'Tool support test failed');
   }
@@ -752,7 +735,7 @@ The user is currently on the ${pageContext} page.` : '');
       return;
     }
 
-    if (isUnreachable(error)) {
+    if (error instanceof ModelServerError || error instanceof LlmEndpointError) {
       fail(
         res,
         502,

@@ -5,7 +5,7 @@
  * is said, never shown as no usage. Models are a list, read in pages.
  */
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { AISettings } from './AISettings';
 import { fakeApi, ok, page, refuse, renderPage } from '../../test/renderPage';
 
@@ -167,5 +167,31 @@ describe('AI Assistant settings', () => {
     await screen.findByDisplayValue(ENDPOINT);
     await user.click(screen.getByTitle('Discover available models from Ollama/vLLM'));
     expect(await screen.findByText('Helios could not reach http://models.example.com.')).toBeInTheDocument();
+  });
+
+  it('an address that is refused: the reason is shown where it was tried, and nothing is said to be saved', async () => {
+    const reason = 'models.example.com resolves to an address that is not allowed. Enter the address of the model server itself.';
+    const redirected = 'http://models.example.com answered with a redirect, and Helios does not follow redirects.';
+    const refused = refuse(400, 'validation_failed', reason);
+    fakeApi({
+      [CONFIG]: ok(saved),
+      [USAGE]: ok(usage),
+      [MODELS]: refuse(502, 'upstream_unreachable', redirected),
+      'PUT /api/v1/ai/config': refused,
+      'POST /api/v1/ai/test-connection': refused,
+      'POST /api/v1/ai/test-tools': ok({ supports_tools: false, test_result: 'error', details: 'The tool test said why.' }),
+    });
+    const { user } = renderPage(<AISettings organizationId="org-1" />, { permissions: ADMIN });
+
+    await screen.findByDisplayValue(ENDPOINT);
+    await user.click(screen.getAllByRole('button', { name: /Test Connection/ })[0]);
+    expect(await screen.findAllByText(reason)).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: /Save Configuration/ }));
+    await waitFor(() => expect(screen.getAllByText(reason)).toHaveLength(2));
+    expect(screen.queryByText('AI configuration saved successfully')).not.toBeInTheDocument();
+    await user.click(screen.getByTitle('Discover available models from Ollama/vLLM'));
+    expect(await screen.findByText(redirected)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Test Tool/ }));
+    expect(await screen.findByText('The tool test said why.')).toBeInTheDocument();
   });
 });

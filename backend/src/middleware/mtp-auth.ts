@@ -129,7 +129,6 @@ export const authenticateMtpPairing = async (
 
     if (result.rows.length === 0) {
       logger.warn('MTP auth failed: pairing key not found', {
-        keyLength: rawKey.length,
         path: req.path,
       });
       res.status(401).json({

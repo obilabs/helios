@@ -106,6 +106,24 @@ beforeEach(() => {
   });
 });
 
+describe('POST /users: password_setup_method', () => {
+  it.each([['another word', 'later'], ['another case', 'ADMIN_SET'], ['a list', ['email_link']], ['a number', 1]])(
+    '%s is refused with 400, and nothing is created', async (_case, method) => {
+      const res = await request(app()).post('/api/v1/organization/users')
+        .send({ ...BASE, password_setup_method: method, password: CHOSEN, alternate_email: 'personal@example.net' });
+      expect([res.status, res.body.error]).toEqual([400, {
+        code: 'invalid_request', message: "password_setup_method must be 'admin_set' or 'email_link'",
+      }]);
+      for (const f of [createPerson, createAccount, createUser, sendPasswordSetupEmail]) expect(f).not.toHaveBeenCalled();
+    });
+
+  it('left out, it is admin_set', async () => {
+    const res = await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN });
+    expect(res.status).toBe(201);
+    expect(createPerson).toHaveBeenCalledWith(expect.objectContaining({ password_setup_method: 'admin_set' }));
+  });
+});
+
 describe('POST /users with Google', () => {
   it('"I will set the password": Google gets that password, to change at first sign-in', async () => {
     const res = await request(app()).post('/api/v1/organization/users')
