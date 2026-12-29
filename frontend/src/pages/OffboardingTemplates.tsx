@@ -126,7 +126,8 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
   // Duplicate template
   const handleDuplicate = async (template: OffboardingTemplate) => {
     try {
-      // Every setting, except what identifies the original and what Helios does not carry out.
+      // Every setting, except what identifies the original and the boxes Helios does not carry out.
+      // A choice it does not carry out is refused by the server, which says which one to change first.
       const { id: _id, organization_id: _org, created_by: _by, created_at: _at, updated_at: _changed, is_default: _default, ...settings } =
         template as OffboardingTemplate & Record<string, unknown>;
       const copy = await saveTemplate<OffboardingTemplate>('offboarding', {
