@@ -760,6 +760,8 @@ run('The account an offboarding acts on (real database)', () => {
   });
 
   describe('an offboarding set for later', () => {
+    // What an earlier test left to be tried again is not this one's.
+    beforeEach(() => db.query(`UPDATE scheduled_user_actions SET status = 'cancelled' WHERE status = 'pending' AND organization_id = $1`, [org]));
     const later = () => new Date(Date.now() + 86_400_000).toISOString();
     const stored = async () =>
       (await db.query('SELECT count(*)::int AS n FROM scheduled_user_actions WHERE organization_id = $1', [org])).rows[0].n;
