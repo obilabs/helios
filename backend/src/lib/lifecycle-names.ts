@@ -110,7 +110,6 @@ export const OFFBOARDING_TEMPLATE_NAMES: Names = {
 export const OFFBOARDING_CONFIG_NAMES: Names = {
   userId: 'person_id',
   userEmail: 'person_email',
-  platformHint: 'platform_hint',
   managerEmail: 'manager_email',
   lastDay: 'last_day',
   ...OFFBOARDING_SETTING_NAMES,

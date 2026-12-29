@@ -728,6 +728,8 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
  *         description: Offboarding scheduled
  *       207:
  *         description: Partial success
+ *       400:
+ *         description: Missing or invalid fields, or a `config` sent with `scheduled_for`
  */
 router.post('/offboard', requirePermission('people:offboard'), refuseRetiredNames(OFFBOARD_NAMES), async (req: Request, res: Response) => {
   try {
@@ -760,6 +762,10 @@ router.post('/offboard', requirePermission('people:offboard'), refuseRetiredName
     if (config && typeof config === 'object' && !Array.isArray(config)) {
       const personEmail = (config.person_email || config.email)?.trim();
       if (!personEmail) return badRequest(res, 'config.person_email is required.');
+      // Only a template offboarding is stored to run later.
+      if (scheduledFor) {
+        return badRequest(res, 'config runs at once and cannot be scheduled. Schedule with person_id and template_id.');
+      }
 
       enrichAuditLog(req, { targetIdentifier: personEmail });
       const result = await userOffboardingService.executeOffboardingFromConfig(

@@ -529,13 +529,6 @@ export interface OffboardingConfig {
   // User info
   person_id: string;
   person_email: string;
-  /**
-   * Which platforms the Helios row is linked to, resolved by the entrypoints
-   * from person_directory (google_workspace_id / microsoft_365_id). Lets the
-   * orchestrator SKIP Google steps for a Microsoft-only user instead of failing
-   * them. Absent = unknown = run every step (fail open).
-   */
-  platform_hint?: { google: boolean; microsoft: boolean };
   /** The person the departing person reports to. */
   reports_to_id?: string;
   manager_email?: string;
@@ -768,6 +761,7 @@ export type OnboardingStep = typeof ONBOARDING_STEPS[number];
 // Offboarding steps (in order)
 export const OFFBOARDING_STEPS = [
   'validate_config',
+  'resolve_account',
   'snapshot_account',
   'transfer_drive_files',
   'setup_email_forwarding',
@@ -786,6 +780,7 @@ export const OFFBOARDING_STEPS = [
   'wipe_mobile_devices',
   'release_address',
   'suspend_account',
+  'suspend_helios_account',
   'schedule_deletion',
   'send_notifications',
   'finalize',

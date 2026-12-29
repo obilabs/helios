@@ -17,6 +17,10 @@ import { userSnapshotService } from './user-snapshot.service.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { activityTracker } from './activity-tracker.service.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
+import {
+  googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, renamedGoogleAccount,
+  type GoogleAccount, type GoogleAccountId, type GooglePrimaryAddress, type MicrosoftAccountId,
+} from '../lib/vendor-account.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { fillTemplateVariables } from '../lib/template-variables.js';
 import { DEFAULT_RELEASE_GROUP_NAME, releaseGroupName, releaseGroupNameForStorage, releasedGroupDescription } from '../lib/released-address-group-name.js';
@@ -63,6 +67,26 @@ interface OffboardingResult {
   stepsFailed: string[];
   stepsSkipped: string[];
 }
+
+/**
+ * The Google Workspace side of one run: the account every Google step acts on,
+ * or why there is none. `stop`: nothing at all may be done; `failed`: the
+ * Google steps are not done and the run is not a clean one.
+ */
+interface GoogleSide {
+  account: GoogleAccount | null;
+  /** Why there is no account. */
+  reason?: string;
+  failed?: boolean;
+  stop?: 'resolve_account' | 'admin_protection_guard';
+}
+
+const NO_GOOGLE_ACCOUNT =
+  'No Google Workspace account is linked to this person in Helios, so nothing was done in Google. Run a sync and try again if they have one.';
+const NO_MICROSOFT_ACCOUNT =
+  'No Microsoft 365 account is linked to this person in Helios, so nothing was done in Microsoft. Run a sync and try again if they have one.';
+/** The reason on the suspend and delete steps of a person whose only account is a Microsoft 365 one. */
+const MICROSOFT_ONLY = 'User has no Google Workspace account (Microsoft 365 only); handled by m365_offboard';
 
 interface ServiceAccountCredentials {
   type: string;
@@ -408,32 +432,7 @@ class UserOffboardingService {
     let stepOrder = 0;
 
     try {
-      // Self-lockout guard: never offboard the Google Workspace admin Helios
-      // impersonates — it would sever Helios's own auth and can lock the operator
-      // out of Workspace. Runs before any offboarding step touches the account.
-      const protectedAdminEmail = await this.getAdminEmail(organizationId);
-      try {
-        await assertNotProtectedAdmin(
-          null,
-          config.person_email || config.person_id,
-          protectedAdminEmail,
-          'offboard'
-        );
-      } catch (guardErr: any) {
-        result.success = false;
-        result.errors.push(guardErr.message);
-        await lifecycleLogService.logFailure(
-          organizationId,
-          'offboard',
-          'admin_protection_guard',
-          guardErr.message,
-          { ...logOptions, stepOrder: 0, durationMs: 0 }
-        );
-        return result;
-      }
-
       // Step 1: Validate configuration
-      stepOrder++;
       const validateStart = Date.now();
       const validationErrors = this.validateConfig(config);
       if (validationErrors.length > 0) {
@@ -444,10 +443,38 @@ class UserOffboardingService {
           'offboard',
           'validate_config',
           validationErrors.join('; '),
-          { ...logOptions, stepOrder, durationMs: Date.now() - validateStart }
+          { ...logOptions, stepOrder: 1, durationMs: Date.now() - validateStart }
         );
         return result;
       }
+
+      // No-orphans policy (enforced here as well as in the wizard): the
+      // departing user's direct reports must have been reassigned before any
+      // step runs, otherwise the org chart is left pointing at a suspended account.
+      const localUser = await orgPolicyService.resolveLocalUser(organizationId, config.person_id);
+      const orphans = localUser?.id ? await orgPolicyService.checkNoOrphans(organizationId, localUser.id) : null;
+
+      // The one account every Google step below acts on, resolved once from the
+      // person's link and read from Google by its id. A run that will not start
+      // (orphans) asks Google nothing.
+      let googleSide: GoogleSide = { account: null, reason: NO_GOOGLE_ACCOUNT };
+      if (!orphans || orphans.ok) {
+        googleSide = await this.resolveGoogleSide(organizationId, config.person_id);
+        if (googleSide.stop) {
+          result.success = false;
+          result.errors.push(googleSide.reason);
+          await lifecycleLogService.logFailure(
+            organizationId,
+            'offboard',
+            googleSide.stop,
+            googleSide.reason,
+            { ...logOptions, stepOrder: 0, durationMs: 0 }
+          );
+          return result;
+        }
+      }
+
+      stepOrder++;
       await lifecycleLogService.logSuccess(
         organizationId,
         'offboard',
@@ -456,59 +483,70 @@ class UserOffboardingService {
       );
       result.stepsCompleted.push('validate_config');
 
-      // No-orphans policy (enforced here as well as in the wizard): the
-      // departing user's direct reports must have been reassigned before any
-      // step runs, otherwise the org chart is left pointing at a suspended account.
-      const localUser = await orgPolicyService.resolveLocalUser(organizationId, config.person_id, config.person_email);
-      {
-        const localId = localUser?.id;
-        if (localId) {
-          const orphans = await orgPolicyService.checkNoOrphans(organizationId, localId);
-          if (!orphans.ok) {
-            const msg = orgPolicyService.describeOrphans('offboard', orphans.reports);
-            result.errors.push(msg);
-            result.success = false;
-            await lifecycleLogService.logFailure(organizationId, 'offboard', 'validate_config', msg, {
-              ...logOptions, stepOrder, durationMs: 0,
-            });
-            result.stepsCompleted = result.stepsCompleted.filter((s) => s !== 'validate_config');
-            result.stepsFailed.push('validate_config');
-            return result;
-          }
-        }
+      if (orphans && !orphans.ok) {
+        const msg = orgPolicyService.describeOrphans('offboard', orphans.reports);
+        result.errors.push(msg);
+        result.success = false;
+        await lifecycleLogService.logFailure(organizationId, 'offboard', 'validate_config', msg, {
+          ...logOptions, stepOrder, durationMs: 0,
+        });
+        result.stepsCompleted = result.stepsCompleted.filter((s) => s !== 'validate_config');
+        result.stepsFailed.push('validate_config');
+        return result;
+      }
+
+      let google = googleSide.account;
+      const microsoftId = await microsoftAccountIdOf(organizationId, config.person_id);
+      const microsoftOnly = !google && !!microsoftId;
+
+      // A Google step the settings ask for, with no account to do it on: said
+      // once in the reply (`noteGoogleReason`) and on the step's own log row.
+      const googleReason = googleSide.reason ?? '';
+      let googleReasonNoted = false;
+      const noteGoogleReason = () => {
+        if (!googleReasonNoted) result.errors.push(googleReason);
+        googleReasonNoted = true;
+      };
+      const googleStepNotDone = async (step: string, reason = googleReason) => {
+        stepOrder++;
+        await lifecycleLogService.logSkipped(organizationId, 'offboard', step, reason, { ...logOptions, stepOrder });
+        result.stepsSkipped.push(step);
+        if (reason === googleReason) noteGoogleReason();
+      };
+      if (googleSide.failed) {
+        await lifecycleLogService.logFailure(organizationId, 'offboard', 'resolve_account', googleReason, {
+          ...logOptions, stepOrder, durationMs: 0,
+        });
+        result.stepsFailed.push('resolve_account');
+        noteGoogleReason();
       }
 
       // Step 1b: Snapshot the Google account BEFORE anything changes, so a
       // Restore after Google's 20-day undelete window can re-create it.
       // A failed snapshot is recorded but does not block the offboarding.
-      if (config.platform_hint?.google !== false) {
+      if (google) {
         stepOrder++;
         const snapStart = Date.now();
         try {
-          const googleId = localUser?.google_workspace_id;
-          if (googleId) {
-            const snap = await userSnapshotService.capture(organizationId, {
-              userId: localUser?.id || null,
-              googleWorkspaceId: googleId,
-              primaryEmail: config.person_email,
-              reason: 'offboard',
-              takenBy: options.triggeredByUserId || null,
+          const snap = await userSnapshotService.capture(organizationId, {
+            userId: localUser?.id || null,
+            googleWorkspaceId: google.id,
+            primaryEmail: google.primaryEmail,
+            reason: 'offboard',
+            takenBy: options.triggeredByUserId || null,
+          });
+          if (snap.success) {
+            await lifecycleLogService.logSuccess(organizationId, 'offboard', 'snapshot_account', {
+              ...logOptions, stepOrder, durationMs: Date.now() - snapStart,
+              details: { snapshot_id: snap.snapshot?.id, partial: snap.snapshot?.snapshot?.partial || [] },
             });
-            if (snap.success) {
-              await lifecycleLogService.logSuccess(organizationId, 'offboard', 'snapshot_account', {
-                ...logOptions, stepOrder, durationMs: Date.now() - snapStart,
-                details: { snapshot_id: snap.snapshot?.id, partial: snap.snapshot?.snapshot?.partial || [] },
-              });
-              result.stepsCompleted.push('snapshot_account');
-            } else {
-              result.errors.push(`Snapshot not taken: ${snap.error}`);
-              await lifecycleLogService.logFailure(organizationId, 'offboard', 'snapshot_account', snap.error || 'unknown', {
-                ...logOptions, stepOrder, durationMs: Date.now() - snapStart,
-              });
-              result.stepsFailed.push('snapshot_account');
-            }
+            result.stepsCompleted.push('snapshot_account');
           } else {
-            result.stepsSkipped.push('snapshot_account');
+            result.errors.push(`Snapshot not taken: ${snap.error}`);
+            await lifecycleLogService.logFailure(organizationId, 'offboard', 'snapshot_account', snap.error || 'unknown', {
+              ...logOptions, stepOrder, durationMs: Date.now() - snapStart,
+            });
+            result.stepsFailed.push('snapshot_account');
           }
         } catch (error: any) {
           result.errors.push(`Snapshot not taken: ${error.message}`);
@@ -518,6 +556,10 @@ class UserOffboardingService {
           result.stepsFailed.push('snapshot_account');
         }
       } else {
+        // Taken for every run, not asked for by a setting: the row says why
+        // there is none, the reply says it only for a step that was asked for.
+        stepOrder++;
+        await lifecycleLogService.logSkipped(organizationId, 'offboard', 'snapshot_account', googleReason, { ...logOptions, stepOrder });
         result.stepsSkipped.push('snapshot_account');
       }
 
@@ -541,11 +583,13 @@ class UserOffboardingService {
         });
         result.stepsSkipped.push('transfer_drive_files');
         result.errors.push(`Drive: ${reason}`);
+      } else if (config.drive_action !== 'keep' && !google) {
+        await googleStepNotDone('transfer_drive_files');
       } else if (config.drive_action !== 'keep') {
         stepOrder++;
         const driveStart = Date.now();
         try {
-          const driveDetails = await this.handleDriveTransfer(organizationId, config);
+          const driveDetails = await this.handleDriveTransfer(organizationId, config, google);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -574,11 +618,13 @@ class UserOffboardingService {
       }
 
       // Step 3: Setup email forwarding
-      if (config.email_action === 'forward_manager' || config.email_action === 'forward_user') {
+      if ((config.email_action === 'forward_manager' || config.email_action === 'forward_user') && !google) {
+        await googleStepNotDone('setup_email_forwarding');
+      } else if (config.email_action === 'forward_manager' || config.email_action === 'forward_user') {
         stepOrder++;
         const emailStart = Date.now();
         try {
-          const forwardingDetails = await this.setupEmailForwarding(organizationId, config);
+          const forwardingDetails = await this.setupEmailForwarding(organizationId, config, google.primaryEmail);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -613,7 +659,10 @@ class UserOffboardingService {
       // the departing user's historical mail (forwarding only covers NEW mail).
       // Independent of forwarding: its own try/catch so a delegation failure
       // never rolls back the forwarding that already succeeded, and vice-versa.
-      if ((config.email_action === 'forward_manager' || config.email_action === 'forward_user') && (config.email_delegate_enabled ?? true)) {
+      const delegateWanted = (config.email_action === 'forward_manager' || config.email_action === 'forward_user') && (config.email_delegate_enabled ?? true);
+      if (delegateWanted && !google) {
+        await googleStepNotDone('setup_mailbox_delegation');
+      } else if (delegateWanted) {
         stepOrder++;
         const delegateStart = Date.now();
         try {
@@ -623,7 +672,7 @@ class UserOffboardingService {
           }
           const delegationDetails = await this.setupMailboxDelegation(
             organizationId,
-            config,
+            google.primaryEmail,
             delegateEmail
           );
           await lifecycleLogService.logSuccess(
@@ -656,11 +705,13 @@ class UserOffboardingService {
       // Step 3b: Clear the Gmail signature. The template flag existed and was
       // mapped to 'remove_signature' but no step ever ran (2026-09-08: the
       // departed mailbox kept its signature).
-      if (config.remove_signature) {
+      if (config.remove_signature && !google) {
+        await googleStepNotDone('remove_signature');
+      } else if (config.remove_signature) {
         stepOrder++;
         const sigStart = Date.now();
         try {
-          const sig = await googleWorkspaceService.setUserSignature(organizationId, config.person_email, '');
+          const sig = await googleWorkspaceService.setUserSignature(organizationId, google.primaryEmail, '');
           if (!sig.success) throw new Error(sig.error || 'setUserSignature failed');
           await lifecycleLogService.logSuccess(
             organizationId,
@@ -685,11 +736,14 @@ class UserOffboardingService {
       }
 
       // Step 4: Set auto-reply
-      if ((config.email_action === 'auto_reply' || config.email_auto_reply_enabled) && config.email_auto_reply_message) {
+      const autoReplyWanted = (config.email_action === 'auto_reply' || config.email_auto_reply_enabled) && !!config.email_auto_reply_message;
+      if (autoReplyWanted && !google) {
+        await googleStepNotDone('set_auto_reply');
+      } else if (autoReplyWanted) {
         stepOrder++;
         const autoReplyStart = Date.now();
         try {
-          await this.setAutoReply(organizationId, config);
+          await this.setAutoReply(organizationId, config, google.primaryEmail);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -717,13 +771,15 @@ class UserOffboardingService {
       // one genuinely-missing offboarding primitive. Activated by the explicit
       // `cancel_future_events` flag OR the pre-existing (previously inert)
       // `calendar_decline_future_meetings` template flag.
-      if (config.cancel_future_events || config.calendar_decline_future_meetings) {
+      if ((config.cancel_future_events || config.calendar_decline_future_meetings) && !google) {
+        await googleStepNotDone('cancel_future_events');
+      } else if (config.cancel_future_events || config.calendar_decline_future_meetings) {
         stepOrder++;
         const calStart = Date.now();
         try {
           const cancelResult = await googleWorkspaceService.cancelFutureEvents(
             organizationId,
-            config.person_email,
+            google.primaryEmail,
             {
               // With a transfer target, organized meetings belong to the new
               // owner: only the user's own invitations are declined.
@@ -740,7 +796,7 @@ class UserOffboardingService {
               organizationId,
               'offboard',
               'cancel_future_events',
-              `${config.person_email} has no Google Calendar yet, so there were no events to cancel.`,
+              `${google.primaryEmail} has no Google Calendar yet, so there were no events to cancel.`,
               { ...logOptions, stepOrder }
             );
             result.stepsSkipped.push('cancel_future_events');
@@ -777,11 +833,13 @@ class UserOffboardingService {
       }
 
       // Step 5: Remove from groups
-      if (config.remove_from_all_groups) {
+      if (config.remove_from_all_groups && !google) {
+        await googleStepNotDone('remove_from_groups');
+      } else if (config.remove_from_all_groups) {
         stepOrder++;
         const groupsStart = Date.now();
         try {
-          await this.removeFromAllGroups(organizationId, config.person_email);
+          await this.removeFromAllGroups(organizationId, google.id);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -826,13 +884,16 @@ class UserOffboardingService {
       // Step 5b: Add the departing user to a designated "offboarded" group (in
       // ADDITION to remove_from_all_groups). Common pattern for applying a
       // restricted group policy / retaining the mailbox under group control.
-      if (config.offboarded_group_email) {
+      if (config.offboarded_group_email && !google) {
+        await googleStepNotDone('add_to_offboarded_group');
+      } else if (config.offboarded_group_email) {
         stepOrder++;
         const addGroupStart = Date.now();
         try {
           const addResult = await googleWorkspaceService.addUserToGroup(
             organizationId,
-            config.person_email,
+            // Google asks for the address when a member is added.
+            google.primaryEmail,
             config.offboarded_group_email
           );
           if (!addResult.success) {
@@ -866,11 +927,13 @@ class UserOffboardingService {
       }
 
       // Step 6: Revoke OAuth tokens
-      if (config.revoke_oauth_tokens) {
+      if (config.revoke_oauth_tokens && !google) {
+        await googleStepNotDone('revoke_oauth_tokens');
+      } else if (config.revoke_oauth_tokens) {
         stepOrder++;
         const revokeStart = Date.now();
         try {
-          await this.revokeOAuthTokens(organizationId, config.person_email);
+          await this.revokeOAuthTokens(organizationId, google.id);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -894,11 +957,13 @@ class UserOffboardingService {
       }
 
       // Step 7: Sign out all devices
-      if (config.sign_out_all_devices) {
+      if (config.sign_out_all_devices && !google) {
+        await googleStepNotDone('sign_out_devices');
+      } else if (config.sign_out_all_devices) {
         stepOrder++;
         const signOutStart = Date.now();
         try {
-          await this.signOutAllDevices(organizationId, config.person_email);
+          await this.signOutAllDevices(organizationId, google.id);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -922,12 +987,14 @@ class UserOffboardingService {
       }
 
       // Step 8: Reset password
-      if (config.reset_password) {
+      if (config.reset_password && !google) {
+        await googleStepNotDone('reset_password');
+      } else if (config.reset_password) {
         stepOrder++;
         const resetStart = Date.now();
         try {
           // Delegation needs a mailbox that is not waiting for a password change.
-          await this.resetPassword(organizationId, config.person_email, !config.email_delegate_enabled);
+          await this.resetPassword(organizationId, google.id, !config.email_delegate_enabled);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -953,13 +1020,15 @@ class UserOffboardingService {
       // Step 8b: Move the departing user into an offboarding org unit (e.g.
       // "/Offboarded") so OU-scoped policies apply. Runs BEFORE suspension so the
       // OU move still succeeds on an active account.
-      if (config.org_unit_path) {
+      if (config.org_unit_path && !google) {
+        await googleStepNotDone('move_to_org_unit');
+      } else if (config.org_unit_path) {
         stepOrder++;
         const ouStart = Date.now();
         try {
           const ouResult = await googleWorkspaceService.setOrgUnit(
             organizationId,
-            config.person_email,
+            google.id,
             config.org_unit_path
           );
           if (!ouResult.success) {
@@ -992,25 +1061,22 @@ class UserOffboardingService {
         result.stepsSkipped.push('move_to_org_unit');
       }
 
-      // Google steps below apply only to users who exist in Google Workspace. A
-      // user known to be Microsoft-only (M365 id, no Google id — resolved by the
-      // entrypoints into config.platform_hint) is SKIPPED with an audit entry
-      // instead of failing on a "Not Authorized" Google call (recorded live
-      // 2026-09-07). No hint = unknown = fail OPEN so a real Google error stays
-      // visible in the log.
-      const microsoftOnly = !!config.platform_hint && config.platform_hint.microsoft && !config.platform_hint.google;
-
       // Step 8b: Release the address (rename, drop alias, group on the old
       // address). Runs after every mailbox setting and before the suspend, so
       // the old address keeps delivering even once the account is gone.
-      if (config.email_release_address && !microsoftOnly) {
+      if (config.email_release_address && !google) {
+        await googleStepNotDone('release_address');
+      } else if (config.email_release_address) {
         stepOrder++;
         const relStart = Date.now();
         try {
-          const rel = await this.releaseAddress(organizationId, config, localUser, { ...logOptions, stepOrder });
+          const rel = await this.releaseAddress(organizationId, config, google, { ...logOptions, stepOrder });
           // Whatever happened after the rename, the account now has the new
           // address; every later step must use it.
-          if (rel.new_email) config.person_email = rel.new_email;
+          if (rel.new_email) {
+            config.person_email = rel.new_email;
+            google = renamedGoogleAccount(google, rel.new_email);
+          }
           // A group setting Google did not take, or a group this run did not
           // make, does not fail the step (mail still arrives), but the admin
           // is told which and why.
@@ -1060,21 +1126,29 @@ class UserOffboardingService {
       }
 
       // Step 9: Suspend account (if immediate)
-      if (config.account_action === 'suspend_immediately' && microsoftOnly) {
+      if (config.account_action === 'suspend_immediately' && !google) {
+        await googleStepNotDone('suspend_account', microsoftOnly && !googleSide.failed ? MICROSOFT_ONLY : googleReason);
+        // The Helios account does not depend on the Google one.
         stepOrder++;
-        await lifecycleLogService.logSkipped(
-          organizationId,
-          'offboard',
-          'suspend_account',
-          'User has no Google Workspace account (Microsoft 365 only); handled by m365_offboard',
-          { ...logOptions, stepOrder }
-        );
-        result.stepsSkipped.push('suspend_account');
+        const heliosStart = Date.now();
+        try {
+          await this.suspendHeliosAccount(config.person_id, options.triggeredByUserId || null);
+          await lifecycleLogService.logSuccess(organizationId, 'offboard', 'suspend_helios_account', {
+            ...logOptions, stepOrder, durationMs: Date.now() - heliosStart,
+          });
+          result.stepsCompleted.push('suspend_helios_account');
+        } catch (error: any) {
+          result.errors.push(`Failed to suspend the Helios account: ${error.message}`);
+          await lifecycleLogService.logFailure(organizationId, 'offboard', 'suspend_helios_account', error, {
+            ...logOptions, stepOrder, durationMs: Date.now() - heliosStart,
+          });
+          result.stepsFailed.push('suspend_helios_account');
+        }
       } else if (config.account_action === 'suspend_immediately') {
         stepOrder++;
         const suspendStart = Date.now();
         try {
-          await this.suspendUser(organizationId, config.person_email);
+          await this.suspendUser(organizationId, google.id);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -1111,37 +1185,40 @@ class UserOffboardingService {
         stepOrder++;
         const msStart = Date.now();
         try {
-          const msRow = await db.query(
-            'SELECT microsoft_365_id FROM person_directory WHERE (id = $1 OR email = $2) AND organization_id = $3 LIMIT 1',
-            [config.person_id, config.person_email, organizationId]
-          );
-          const msId = msRow.rows[0]?.microsoft_365_id;
-          const initialized = msId ? await microsoftGraphService.initialize(organizationId) : false;
-          if (!msId || !initialized) {
+          const initialized = microsoftId ? await microsoftGraphService.initialize(organizationId) : false;
+          if (!microsoftId && !google) {
+            // Neither platform has an account for them: the log says so for both.
+            await lifecycleLogService.logSkipped(organizationId, 'offboard', 'm365_offboard', NO_MICROSOFT_ACCOUNT, { ...logOptions, stepOrder });
+            result.stepsSkipped.push('m365_offboard');
+          } else if (!microsoftId || !initialized) {
             result.stepsSkipped.push('m365_offboard');
           } else {
             const willDelete = config.delete_account && !!config.delete_immediately;
+            const removesLicense = !willDelete && (config.license_action === 'remove_immediately' ||
+                (config.license_action === 'remove_on_suspension' && config.account_action === 'suspend_immediately'));
+            if (willDelete || removesLicense || config.account_action === 'suspend_immediately') {
+              await this.checkMicrosoftAccount(microsoftId);
+            }
             // Each sub-op is independent: a redundant license-removal failure
             // (e.g. a group-inherited SKU Graph refuses to strip) must NOT block
             // the requested account delete, which is the operation of record.
             const subErrors: string[] = [];
             if (config.account_action === 'suspend_immediately') {
-              try { await microsoftGraphService.disableUser(msId); }
+              try { await microsoftGraphService.disableUser(microsoftId); }
               catch (e: any) { subErrors.push(`disable: ${e.message}`); }
             }
             // Skip license removal entirely when deleting — Graph strips direct
             // assignments on user deletion, so removing first is pointless and can
             // fail on group-inherited licenses.
-            if (!willDelete && (config.license_action === 'remove_immediately' ||
-                (config.license_action === 'remove_on_suspension' && config.account_action === 'suspend_immediately'))) {
+            if (removesLicense) {
               try {
-                const lics = await microsoftGraphService.getUserLicenses(msId);
+                const lics = await microsoftGraphService.getUserLicenses(microsoftId);
                 const skuIds = lics.map((l: any) => l.skuId).filter(Boolean);
-                if (skuIds.length) await microsoftGraphService.removeLicense(msId, skuIds);
+                if (skuIds.length) await microsoftGraphService.removeLicense(microsoftId, skuIds);
               } catch (e: any) { subErrors.push(`removeLicense: ${e.message}`); }
             }
             if (willDelete) {
-              try { await microsoftGraphService.deleteUser(msId); }
+              try { await microsoftGraphService.deleteUser(microsoftId); }
               catch (e: any) { subErrors.push(`delete: ${e.message}`); }
             }
             if (subErrors.length) {
@@ -1168,13 +1245,15 @@ class UserOffboardingService {
       // removal (a Vault hold is retained even after the account is deleted).
       // GATED to Vault-eligible editions (Business Plus+); on lower tiers it is
       // SKIPPED with a reason rather than failing the offboard.
-      if (config.preserve_with_vault) {
+      if (config.preserve_with_vault && !google) {
+        await googleStepNotDone('preserve_vault');
+      } else if (config.preserve_with_vault) {
         stepOrder++;
         const preserveStart = Date.now();
         try {
           const vaultRes = await googleWorkspaceService.preserveUserWithVault(
             organizationId,
-            config.person_email,
+            google.primaryEmail,
             { matterName: config.vault_matter_name }
           );
           if (vaultRes.success) {
@@ -1231,16 +1310,8 @@ class UserOffboardingService {
       //   - otherwise → DEFERRED: record the intent + scheduled date
       //     (now + delete_after_days) in the audit log; a scheduler performs the
       //     actual deletion later. Nothing is deleted inline.
-      if (config.delete_account && config.delete_immediately && microsoftOnly) {
-        stepOrder++;
-        await lifecycleLogService.logSkipped(
-          organizationId,
-          'offboard',
-          'delete_account',
-          'User has no Google Workspace account (Microsoft 365 only); handled by m365_offboard',
-          { ...logOptions, stepOrder }
-        );
-        result.stepsSkipped.push('delete_account');
+      if (config.delete_account && config.delete_immediately && !google) {
+        await googleStepNotDone('delete_account', microsoftOnly && !googleSide.failed ? MICROSOFT_ONLY : googleReason);
       } else if (config.delete_account) {
         stepOrder++;
         const deleteStart = Date.now();
@@ -1249,7 +1320,7 @@ class UserOffboardingService {
           if (config.delete_immediately) {
             const deleteResult = await googleWorkspaceService.deleteUser(
               organizationId,
-              config.person_email
+              google.id
             );
             if (!deleteResult.success) {
               throw new Error(deleteResult.error || 'Failed to delete account');
@@ -1410,7 +1481,7 @@ class UserOffboardingService {
 
     // Get user details
     const userResult = await db.query(
-      `SELECT email, reports_to_id, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1 AND organization_id = $2`,
+      `SELECT email, reports_to_id FROM person_directory WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId]
     );
 
@@ -1438,7 +1509,6 @@ class UserOffboardingService {
 
     // Build config from template + user details
     const config: OffboardingConfig = {
-      platform_hint: { google: !!user.google_workspace_id, microsoft: !!user.microsoft_365_id },
       reports_to_id: user.reports_to_id,
       manager_email: managerEmail,
       last_day: options.lastDay,
@@ -1540,9 +1610,9 @@ class UserOffboardingService {
    *
    * Only `person_email` is required on the input:
    *   - `person_id` is resolved from the email against person_directory when the
-   *     caller omits it (the console works with Google emails). A missing Helios
-   *     row is non-fatal — the Google-side steps only need the email, and the
-   *     Helios status update simply matches nothing.
+   *     caller omits it (the console works with Google emails). The account the
+   *     run acts on is the one linked to that person; with no Helios row there
+   *     is none, and the Google and Microsoft steps are recorded as not done.
    *   - every other field is defaulted by `normalizeConfig`, then org-policy
    *     defaults are applied (per-offboard override wins).
    */
@@ -1570,18 +1640,13 @@ class UserOffboardingService {
     // The Helios person behind the email. A caller that knows the person (the
     // route does) names them, since the address may be one of their aliases.
     let userId = input.person_id;
-    let platformHint = input.platform_hint;
-    if (!userId || !platformHint) {
+    if (!userId) {
       try {
         const r = await db.query(
-          `SELECT id, google_workspace_id, microsoft_365_id FROM person_directory WHERE ${userId ? 'id' : 'email'} = $1 AND organization_id = $2`,
-          [userId || input.person_email, organizationId]
+          'SELECT id FROM person_directory WHERE email = $1 AND organization_id = $2',
+          [input.person_email, organizationId]
         );
-        const row = r.rows[0];
-        if (row) {
-          userId = userId || row.id;
-          platformHint = platformHint || { google: !!row.google_workspace_id, microsoft: !!row.microsoft_365_id };
-        }
+        userId = r.rows[0]?.id;
       } catch {
         // Fall through to the email placeholder below.
       }
@@ -1590,7 +1655,6 @@ class UserOffboardingService {
     const config = this.normalizeConfig({
       ...input,
       person_id: userId || input.person_email,
-      platform_hint: platformHint,
     });
 
     return this.runWithPolicy(organizationId, config, options);
@@ -1661,7 +1725,6 @@ class UserOffboardingService {
     return {
       person_id: input.person_id,
       person_email: input.person_email,
-      platform_hint: input.platform_hint,
       reports_to_id: input.reports_to_id,
       manager_email: input.manager_email,
       last_day: input.last_day,
@@ -1764,7 +1827,8 @@ class UserOffboardingService {
    *
    * Correctness notes:
    *  - The Data Transfer API keys owners by the user's IMMUTABLE numeric ID, not
-   *    their email, so both emails are first resolved via directory `users.get`.
+   *    their email. The old owner is the run's linked account; the new owner's
+   *    address is first resolved via directory `users.get`.
    *  - Application IDs come from the shared single source of truth
    *    (config/google-application-ids.ts): Drive = 55656082996,
    *    Calendar = 435070579839. These were historically swapped in
@@ -1772,7 +1836,8 @@ class UserOffboardingService {
    */
   private async handleDriveTransfer(
     organizationId: string,
-    config: OffboardingConfig
+    config: OffboardingConfig,
+    account: GoogleAccount
   ): Promise<Record<string, unknown>> {
     if (config.drive_action !== 'transfer_manager' && config.drive_action !== 'transfer_user') {
       // 'archive' / 'delete' reach here (the step only runs for drive_action !==
@@ -1802,15 +1867,12 @@ class UserOffboardingService {
     const { directory, datatransfer } = this.createDataTransferClients(credentials, adminEmail);
 
     // Data Transfer needs the immutable numeric user IDs, not emails.
-    const [fromUser, toUser] = await Promise.all([
-      directory.users.get({ userKey: config.person_email }),
-      directory.users.get({ userKey: newOwnerEmail }),
-    ]);
+    const toUser = await directory.users.get({ userKey: newOwnerEmail });
 
-    const oldOwnerUserId = fromUser.data.id;
+    const oldOwnerUserId = account.id;
     const newOwnerUserId = toUser.data.id;
-    if (!oldOwnerUserId || !newOwnerUserId) {
-      throw new Error('Could not resolve Google user IDs for Drive transfer');
+    if (!newOwnerUserId) {
+      throw new Error('Could not resolve the new owner\'s Google user ID for Drive transfer');
     }
 
     const applicationDataTransfers: Array<{
@@ -1842,7 +1904,7 @@ class UserOffboardingService {
 
     const applicationIds = applicationDataTransfers.map((a) => a.applicationId);
     logger.info('Data transfer initiated', {
-      from: config.person_email,
+      from: account.primaryEmail,
       to: newOwnerEmail,
       transferId: transferResponse.data.id,
       applicationIds,
@@ -1915,7 +1977,7 @@ class UserOffboardingService {
    * Configure Gmail auto-forwarding for the departing user's mailbox.
    *
    * Gmail settings are PER-MAILBOX, so domain-wide delegation must impersonate
-   * the departing user (`subject = config.person_email`) — impersonating the admin
+   * the departing user (`subject` = the account's primary address) — impersonating the admin
    * (as the old stub did) cannot change another user's forwarding. Two calls:
    *   1. forwardingAddresses.create — register the target (auto-verified for a
    *      domain user via DWD).
@@ -1924,7 +1986,8 @@ class UserOffboardingService {
    */
   private async setupEmailForwarding(
     organizationId: string,
-    config: OffboardingConfig
+    config: OffboardingConfig,
+    mailbox: GooglePrimaryAddress
   ): Promise<Record<string, unknown>> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');
@@ -1934,7 +1997,7 @@ class UserOffboardingService {
       throw new Error('No forwarding address available');
     }
 
-    const gmail = await this.createGmailClient(organizationId, credentials, config.person_email);
+    const gmail = await this.createGmailClient(organizationId, credentials, mailbox);
 
     // 1. Register the forwarding address on the departing user's mailbox.
     //    Google answers 409 "already exists" when it is already registered;
@@ -1942,17 +2005,17 @@ class UserOffboardingService {
     //    step failed because of it), so treat it as done.
     try {
       await gmail.users.settings.forwardingAddresses.create({
-        userId: config.person_email,
+        userId: mailbox,
         requestBody: { forwardingEmail: forwardTo },
       });
     } catch (error: any) {
       if (!isAlreadyExists(error)) throw error;
-      logger.info('Forwarding address already registered', { from: config.person_email, to: forwardTo });
+      logger.info('Forwarding address already registered', { from: mailbox, to: forwardTo });
     }
 
     // 2. Enable auto-forwarding to it (leave a copy in the inbox).
     await gmail.users.settings.updateAutoForwarding({
-      userId: config.person_email,
+      userId: mailbox,
       requestBody: {
         enabled: true,
         emailAddress: forwardTo,
@@ -1961,13 +2024,13 @@ class UserOffboardingService {
     });
 
     logger.info('Email forwarding configured', {
-      from: config.person_email,
+      from: mailbox,
       to: forwardTo,
       durationDays: config.email_forward_duration_days,
     });
 
     return {
-      from: config.person_email,
+      from: mailbox,
       forward_to: forwardTo,
       duration_days: config.email_forward_duration_days,
     };
@@ -1982,31 +2045,31 @@ class UserOffboardingService {
    */
   private async setupMailboxDelegation(
     organizationId: string,
-    config: OffboardingConfig,
+    mailbox: GooglePrimaryAddress,
     delegateEmail: string
   ): Promise<Record<string, unknown>> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');
 
-    const gmail = await this.createGmailClient(organizationId, credentials, config.person_email);
+    const gmail = await this.createGmailClient(organizationId, credentials, mailbox);
 
     try {
       await gmail.users.settings.delegates.create({
-        userId: config.person_email,
+        userId: mailbox,
         requestBody: { delegateEmail },
       });
     } catch (error: any) {
       // "Delegate already exists (with any verification status)" — desired state.
       if (!isAlreadyExists(error)) throw error;
-      logger.info('Mailbox delegate already present', { mailbox: config.person_email, delegate: delegateEmail });
+      logger.info('Mailbox delegate already present', { mailbox, delegate: delegateEmail });
     }
 
     logger.info('Mailbox delegation configured', {
-      mailbox: config.person_email,
+      mailbox,
       delegate: delegateEmail,
     });
 
-    return { mailbox: config.person_email, delegate: delegateEmail };
+    return { mailbox, delegate: delegateEmail };
   }
 
   /**
@@ -2046,7 +2109,7 @@ class UserOffboardingService {
   async releaseAddress(
     organizationId: string,
     config: OffboardingConfig,
-    localUser: { id: string; email: string; google_workspace_id: string | null } | null,
+    account: GoogleAccount,
     /** Who and what the step's log record belongs to (the executor's log options). */
     logContext: {
       actionId?: string; userId?: string; userEmail?: string; stepOrder?: number;
@@ -2076,9 +2139,8 @@ class UserOffboardingService {
     address_free?: boolean;
     error?: string;
   }> {
-    const currentEmail = config.person_email.toLowerCase();
-    const googleId = localUser?.google_workspace_id;
-    if (!googleId) return { success: false, error: 'User has no Google Workspace account' };
+    const currentEmail = account.primaryEmail.toLowerCase();
+    const googleId = account.id;
     const prefix = trimTrailing((config.email_release_prefix || 'deprovisioned').trim(), '.') || 'deprovisioned';
     const [currentLocal, domain] = currentEmail.split('@');
     if (!currentLocal || !domain) return { success: false, google_workspace_id: googleId, error: `Not a mailbox address: ${currentEmail}` };
@@ -2134,8 +2196,8 @@ class UserOffboardingService {
         // On 2026-12-01 a failure further down returned before this was recorded,
         // the suspend looked up the old address, got "not found", and left the
         // leaver's account active.
-        await updatePerson(localUser!.id, { email: newEmail });
-        await upsertPlatformAccount({ organization_id: organizationId, source: 'google_workspace', external_id: googleId, person_id: localUser!.id, email: newEmail });
+        await updatePerson(config.person_id, { email: newEmail });
+        await upsertPlatformAccount({ organization_id: organizationId, source: 'google_workspace', external_id: googleId, person_id: config.person_id, email: newEmail });
         await db.query('UPDATE gw_synced_users SET email = $3, updated_at = NOW() WHERE organization_id = $1 AND google_id = $2', [organizationId, googleId, newEmail]);
       }
       const done = await this.finishRelease(organizationId, config, base, local, wantGroup, resuming);
@@ -2153,7 +2215,7 @@ class UserOffboardingService {
   private async finishRelease(
     organizationId: string,
     config: OffboardingConfig,
-    base: { google_workspace_id: string; old_email: string; new_email: string; renamed: boolean },
+    base: { google_workspace_id: GoogleAccountId; old_email: string; new_email: string; renamed: boolean },
     local: string,
     wantGroup: boolean,
     resuming: boolean,
@@ -2266,7 +2328,7 @@ class UserOffboardingService {
    * passed over either (that would release the address a second time):
    * `old_names`, and the step fails with nothing changed.
    */
-  private async releaseRecord(organizationId: string, googleId: string, currentEmail: string): Promise<
+  private async releaseRecord(organizationId: string, googleId: GoogleAccountId, currentEmail: string): Promise<
     | { kind: 'none' }
     | { kind: 'old_names' }
     | { kind: 'elsewhere'; newEmail: string; oldEmail: string }
@@ -2321,7 +2383,7 @@ class UserOffboardingService {
    */
   private async freeOldAddress(
     organizationId: string,
-    googleId: string,
+    googleId: GoogleAccountId,
     oldEmail: string,
     newEmail: string,
     groupNext: boolean,
@@ -2522,7 +2584,8 @@ class UserOffboardingService {
 
   private async setAutoReply(
     organizationId: string,
-    config: OffboardingConfig
+    config: OffboardingConfig,
+    mailbox: GooglePrimaryAddress
   ): Promise<void> {
     // Fill the template's variables. Until 2026-12-01 the text went to Gmail as
     // written, so outside senders got "{{first_name}} {{last_name}} is no
@@ -2530,7 +2593,7 @@ class UserOffboardingService {
     const variables = await this.autoReplyVariables(organizationId, config);
     const res = await googleWorkspaceService.setVacationResponder(
       organizationId,
-      config.person_email,
+      mailbox,
       {
         subject: fillTemplateVariables(config.email_auto_reply_subject || 'Out of office', variables),
         body: fillTemplateVariables(config.email_auto_reply_message || '', variables),
@@ -2542,14 +2605,14 @@ class UserOffboardingService {
     }
 
     logger.info('Auto-reply (vacation responder) set', {
-      userEmail: config.person_email,
+      userEmail: mailbox,
       subject: config.email_auto_reply_subject,
     });
   }
 
   private async removeFromAllGroups(
     organizationId: string,
-    userEmail: string
+    googleId: GoogleAccountId
   ): Promise<void> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');
@@ -2563,7 +2626,7 @@ class UserOffboardingService {
     // that fails fails the step: removing from part of the list and calling it
     // done would leave the user in the rest.
     const groups = await readAllPages(async (pageToken) => {
-      const res = await adminClient.groups.list({ userKey: userEmail, maxResults: 200, pageToken });
+      const res = await adminClient.groups.list({ userKey: googleId, maxResults: 200, pageToken });
       return { items: res.data.groups, next: res.data.nextPageToken };
     }, 'groups');
 
@@ -2572,16 +2635,16 @@ class UserOffboardingService {
       try {
         await adminClient.members.delete({
           groupKey: group.id!,
-          memberKey: userEmail,
+          memberKey: googleId,
         });
         logger.info('Removed user from group', {
-          userEmail,
+          googleId,
           groupId: group.id,
           groupEmail: group.email,
         });
       } catch (error: any) {
         logger.error('Failed to remove user from group', {
-          userEmail,
+          googleId,
           groupId: group.id,
           error: error.message,
         });
@@ -2599,7 +2662,7 @@ class UserOffboardingService {
 
   private async revokeOAuthTokens(
     organizationId: string,
-    userEmail: string
+    googleId: GoogleAccountId
   ): Promise<void> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');
@@ -2611,7 +2674,7 @@ class UserOffboardingService {
 
     // Get all tokens
     const tokensResponse = await adminClient.tokens.list({
-      userKey: userEmail,
+      userKey: googleId,
     });
 
     const tokens = tokensResponse.data.items || [];
@@ -2619,16 +2682,16 @@ class UserOffboardingService {
     for (const token of tokens) {
       try {
         await adminClient.tokens.delete({
-          userKey: userEmail,
+          userKey: googleId,
           clientId: token.clientId!,
         });
         logger.info('Revoked OAuth token', {
-          userEmail,
+          googleId,
           clientId: token.clientId,
         });
       } catch (error: any) {
         logger.error('Failed to revoke token', {
-          userEmail,
+          googleId,
           clientId: token.clientId,
           error: error.message,
         });
@@ -2638,7 +2701,7 @@ class UserOffboardingService {
 
   private async signOutAllDevices(
     organizationId: string,
-    userEmail: string
+    googleId: GoogleAccountId
   ): Promise<void> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');
@@ -2649,10 +2712,10 @@ class UserOffboardingService {
     const adminClient = this.createAdminClient(credentials, adminEmail, ['admin/directory/v1/users/{userKey}/signOut']);
 
     await adminClient.users.signOut({
-      userKey: userEmail,
+      userKey: googleId,
     });
 
-    logger.info('Signed out user from all devices', { userEmail });
+    logger.info('Signed out user from all devices', { googleId });
   }
 
   /**
@@ -2664,7 +2727,7 @@ class UserOffboardingService {
    */
   private async resetPassword(
     organizationId: string,
-    userEmail: string,
+    googleId: GoogleAccountId,
     forceChange: boolean = true
   ): Promise<void> {
     const credentials = await this.getCredentials(organizationId);
@@ -2679,19 +2742,19 @@ class UserOffboardingService {
     const newPassword = this.generateRandomPassword();
 
     await adminClient.users.update({
-      userKey: userEmail,
+      userKey: googleId,
       requestBody: {
         password: newPassword,
         changePasswordAtNextLogin: forceChange,
       },
     });
 
-    logger.info('Reset password for user', { userEmail, forceChange });
+    logger.info('Reset password for user', { googleId, forceChange });
   }
 
   private async suspendUser(
     organizationId: string,
-    userEmail: string
+    googleId: GoogleAccountId
   ): Promise<void> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');
@@ -2702,13 +2765,13 @@ class UserOffboardingService {
     const adminClient = this.createAdminClient(credentials, adminEmail, ['admin/directory/v1/users']);
 
     await adminClient.users.update({
-      userKey: userEmail,
+      userKey: googleId,
       requestBody: {
         suspended: true,
       },
     });
 
-    logger.info('Suspended user', { userEmail });
+    logger.info('Suspended user', { googleId });
   }
 
   private async updateHeliosUserStatus(
@@ -2730,6 +2793,48 @@ class UserOffboardingService {
     }
     await endSessions(userId);
     if (status === 'deleted') await cancelUnusedSetupLinks(userId);
+  }
+
+  /** The Helios account alone, for a person with no Google account to suspend with it. */
+  private async suspendHeliosAccount(personId: string, by: string | null): Promise<void> {
+    await suspendAccount(personId, by, 'offboarding');
+    await endSessions(personId);
+  }
+
+  /** Throws when Microsoft has no account with this id: nothing is sent for it. */
+  private async checkMicrosoftAccount(microsoftId: MicrosoftAccountId): Promise<void> {
+    if (await microsoftGraphService.getUser(microsoftId)) return;
+    throw new Error('The Microsoft 365 account Helios has on record for this person no longer exists in Microsoft, so nothing was done in Microsoft. Run a sync.');
+  }
+
+  /**
+   * The person's linked Google Workspace account, read from Google by its id
+   * and cleared by the self-lockout guard: Helios never offboards the
+   * Workspace admin it connects with. Without an answer from Google that this
+   * is another account, the run stops before its first step.
+   */
+  private async resolveGoogleSide(organizationId: string, personId: string): Promise<GoogleSide> {
+    const id = await googleAccountIdOf(organizationId, personId);
+    if (!id) return { account: null, reason: NO_GOOGLE_ACCOUNT };
+
+    const credentials = await this.getCredentials(organizationId);
+    const adminEmail = await this.getAdminEmail(organizationId);
+    if (!credentials || !adminEmail) {
+      return { account: null, failed: true, reason: 'Google Workspace is not configured, so nothing was done in Google.' };
+    }
+    const directory = this.createAdminClient(credentials, adminEmail, ['admin/directory/v1/users']);
+    const answer = await readGoogleAccount(directory, id);
+    if (answer.ok === false) {
+      return answer.code === 'account_gone'
+        ? { account: null, failed: true, reason: answer.message }
+        : { account: null, stop: 'resolve_account', reason: answer.message };
+    }
+    try {
+      await assertNotProtectedAdmin(directory, answer.account.id, adminEmail, 'offboard');
+    } catch (guardErr: any) {
+      return { account: null, stop: 'admin_protection_guard', reason: guardErr.message };
+    }
+    return { account: answer.account };
   }
 
   /**

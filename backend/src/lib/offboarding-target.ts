@@ -11,7 +11,10 @@
  * `email_forward_address`, `delegate_email`, `drive_transfer_to_person_id`,
  * ...) are other fields with another meaning and are not read here.
  */
+import { hasPermission, type HeliosPermission } from '@obilabs/core';
+import { db } from '../database/connection.js';
 import { checkTarget, type TargetDecision } from './account-guard.js';
+import { mayHaveSession } from './session-gate.js';
 import type { ActionType } from '../types/user-lifecycle.js';
 
 /** The settings fields that name the person being offboarded. */
@@ -87,4 +90,35 @@ export async function checkActionTarget(actor: string, action: ActionOnPerson): 
   }
   const removesAccess = action.action_type === 'suspend' || action.action_type === 'delete';
   return checkTarget(actor, action.person_id, { removesAccess });
+}
+
+/**
+ * What the person who scheduled an action must hold when it runs: the
+ * permissions of the route that does the same at once.
+ */
+export const ACTION_PERMISSIONS: Readonly<Record<ActionType, readonly HeliosPermission[]>> = {
+  onboard: ['lifecycle:write', 'people:write', 'passwords:write'],
+  offboard: ['people:offboard'],
+  suspend: ['accounts:write'],
+  unsuspend: ['accounts:write'],
+  delete: ['people:delete'],
+  restore: ['people:delete'],
+  manual: ['admin:full'],
+};
+
+/**
+ * The first permission this action needs that `actor` does not hold, or null.
+ * An account that may not sign in holds nothing. Read from the database now,
+ * not from a session's kept answer: a scheduled action can run long after its
+ * person signed in.
+ */
+export async function missingActionPermission(actor: string, actionType: ActionType): Promise<HeliosPermission | null> {
+  const r = await db.query(
+    `SELECT a.status AS account_status, p.deleted_at AS person_deleted_at, helios_account_permissions(a.id) AS permissions
+       FROM accounts a JOIN people p ON p.id = a.person_id
+      WHERE a.id = $1`,
+    [actor],
+  );
+  const held: readonly string[] = mayHaveSession(r.rows[0]) ? r.rows[0].permissions ?? [] : [];
+  return ACTION_PERMISSIONS[actionType].find((name) => !hasPermission(held, name)) ?? null;
 }
