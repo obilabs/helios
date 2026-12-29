@@ -36,7 +36,7 @@ const gws = {
   restoreUser: jest.fn<any>(async () => ({ success: true })),
   deleteUser: jest.fn<any>(async () => ({ success: true })),
   // The account at an id, as Google holds it.
-  readAccount: jest.fn<any>(async (_org: string, id: string) => ({ ok: true, account: { id, primaryEmail: 'pat@example.com' }, addresses: ['pat@example.com'], displayName: null })),
+  readAccount: jest.fn<any>(async (_org: string, id: string) => ({ ok: true, account: { id, primaryEmail: 'pat@example.com' }, addresses: ['pat@example.com'], displayName: 'Pat' })),
   getUserGroups: jest.fn<any>(async () => ({ success: true, data: [] as unknown[] })),
 };
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws, GoogleWorkspaceService: class {} }));
