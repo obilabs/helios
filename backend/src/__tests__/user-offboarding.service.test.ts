@@ -1072,6 +1072,21 @@ describe('UserOffboardingService', () => {
       });
     });
 
+    describe('Vault on an edition that has none', () => {
+      it('is skipped, and the log and the result say that nothing was preserved', async () => {
+        primeGoogleDb();
+        mockPreserveUserWithVault.mockResolvedValue({ success: false, skipped: true, reason: 'This edition has no Vault.' });
+
+        const result = await userOffboardingService.executeOffboarding(testOrgId, { ...baseConfig, preserve_with_vault: true });
+
+        const reason = 'Nothing was preserved. This edition has no Vault.';
+        expect(result.stepsSkipped).toContain('preserve_vault');
+        expect(result.stepsCompleted).not.toContain('preserve_vault');
+        expect(result.errors).toContain(`Vault: ${reason}`);
+        expect(mockLogSkipped).toHaveBeenCalledWith(testOrgId, 'offboard', 'preserve_vault', reason, expect.any(Object));
+      });
+    });
+
     describe('setAutoReply (vacation responder wiring)', () => {
       it('sets the vacation responder via googleWorkspaceService, impersonating the departing user', async () => {
         primeGoogleDb();
