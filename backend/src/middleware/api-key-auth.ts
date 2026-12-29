@@ -132,10 +132,8 @@ export const authenticateApiKey = async (
     );
 
     if (result.rows.length === 0) {
-      // Never log any part of a presented key.
-      logger.warn('API key authentication failed: key not found', {
-        keyLength: apiKeyHeader.length
-      });
+      // Never log any part of a presented key, nor its length.
+      logger.warn('API key authentication failed: key not found');
       refuseKey(req, res, 401, 'api_key_invalid', 'The provided API key is invalid.', {
         success: false,
         error: 'Invalid API key',

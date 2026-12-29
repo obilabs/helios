@@ -1,6 +1,7 @@
 import { db } from '../database/connection.js';
 import { encryptionService } from './encryption.service.js';
 import { logger } from '../utils/logger.js';
+import { ModelServerError, callModelServer, statusMessage } from '../lib/model-server.js';
 
 /**
  * Message format for chat completions (OpenAI-compatible)
@@ -134,6 +135,21 @@ interface RateLimiterState {
   windowStart: number;
   dayStart: number;
 }
+
+/** The address chat requests go to, below the configured one. */
+const chatUrl = (endpoint: string) => `${endpoint.replace(/\/$/, '')}/chat/completions`;
+
+/** The reply's JSON, or undefined when it is something else. */
+function jsonOf(text: string): any {
+  try {
+    return JSON.parse(text) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const NOT_A_MODEL_SERVER =
+  'Something answered at this address, but not the way a model server does. Check the address and its path, usually ending in /v1.';
 
 /**
  * LLM Gateway Service
@@ -303,7 +319,8 @@ class LLMGatewayService {
   }
 
   /**
-   * Test connection to an LLM endpoint
+   * Test connection to an LLM endpoint. A failed test is a result; an address
+   * that is not allowed throws LlmEndpointError.
    */
   async testConnection(
     endpoint: string,
@@ -313,59 +330,43 @@ class LLMGatewayService {
     const startTime = Date.now();
 
     try {
-      const url = `${endpoint.replace(/\/$/, '')}/chat/completions`;
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json'
-      };
-
-      if (apiKey) {
-        headers['Authorization'] = `Bearer ${apiKey}`;
-      }
-
-      const response = await fetch(url, {
+      const reply = await callModelServer(chatUrl(endpoint), {
         method: 'POST',
-        headers,
-        body: JSON.stringify({
+        bearer: apiKey,
+        json: {
           model,
           messages: [
             { role: 'user', content: 'Hello' }
           ],
           max_tokens: 5
-        })
+        }
       });
 
       const responseTime = Date.now() - startTime;
+      const data = jsonOf(reply.text);
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        let errorMessage = `HTTP ${response.status}`;
-        try {
-          const errorJson = JSON.parse(errorText);
-          errorMessage = errorJson.error?.message || errorMessage;
-        } catch {
-          errorMessage = errorText || errorMessage;
-        }
+      if (!reply.ok || !data) {
         return {
           success: false,
           message: 'Connection failed',
-          error: errorMessage
+          error: reply.ok ? NOT_A_MODEL_SERVER : statusMessage(reply.status)
         };
       }
 
-      const data = await response.json() as { model?: string };
       return {
         success: true,
         message: 'Connection successful',
         model_info: {
-          model: data.model || model,
+          model: typeof data.model === 'string' && data.model ? data.model.slice(0, 200) : model,
           response_time: responseTime
         }
       };
-    } catch (error: any) {
+    } catch (error) {
+      if (!(error instanceof ModelServerError)) throw error;
       return {
         success: false,
         message: 'Connection failed',
-        error: error.message || 'Unknown error'
+        error: error.message
       };
     }
   }
@@ -614,15 +615,6 @@ class LLMGatewayService {
     options: CompletionOptions,
     config: AIConfig
   ): Promise<Omit<CompletionResponse, 'endpointUsed'>> {
-    const url = `${endpoint.replace(/\/$/, '')}/chat/completions`;
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json'
-    };
-
-    if (apiKey) {
-      headers['Authorization'] = `Bearer ${apiKey}`;
-    }
-
     const body: Record<string, any> = {
       model,
       messages: options.messages,
@@ -634,22 +626,10 @@ class LLMGatewayService {
       body.tools = options.tools;
     }
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body)
-    });
+    const reply = await callModelServer(chatUrl(endpoint), { method: 'POST', bearer: apiKey, json: body });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      let errorMessage = `HTTP ${response.status}`;
-      try {
-        const errorJson = JSON.parse(errorText);
-        errorMessage = errorJson.error?.message || errorMessage;
-      } catch {
-        errorMessage = errorText || errorMessage;
-      }
-      throw new Error(errorMessage);
+    if (!reply.ok) {
+      throw new Error(statusMessage(reply.status));
     }
 
     interface OpenAIResponse {
@@ -670,25 +650,13 @@ class LLMGatewayService {
       };
     }
 
-    // Parse response with robust error handling
-    let data: OpenAIResponse;
-    try {
-      data = await response.json() as OpenAIResponse;
-    } catch (parseError: any) {
-      // Try to get raw text for debugging
-      let rawText = '';
-      try {
-        rawText = await response.clone().text();
-      } catch {
-        rawText = 'Unable to read response';
-      }
-
+    const data: OpenAIResponse | undefined = jsonOf(reply.text);
+    if (!data) {
       // Fixed text: never the model server's own words.
       logger.warn('Failed to parse LLM response as JSON');
 
       // Check if it looks like the model tried to output tool calls as text
-      if (rawText.includes('function') || rawText.includes('tool_call') ||
-          rawText.includes('search_knowledge') || rawText.includes('query_gw')) {
+      if (['function', 'tool_call', 'search_knowledge', 'query_gw'].some((word) => reply.text.includes(word))) {
         throw new Error(
           `Model "${model}" appears to not support function calling properly. ` +
           `It output tool information as text instead of structured calls. ` +
@@ -696,7 +664,7 @@ class LLMGatewayService {
         );
       }
 
-      throw new Error(`Failed to parse response from ${model}: ${parseError.message}`);
+      throw new Error(NOT_A_MODEL_SERVER);
     }
 
     const choice = data.choices?.[0];
@@ -944,19 +912,13 @@ class LLMGatewayService {
    * List available models from Ollama
    */
   async listModels(endpoint: string): Promise<OllamaModel[]> {
-    const baseUrl = this.getOllamaBaseUrl(endpoint);
-
     try {
-      const response = await fetch(`${baseUrl}/api/tags`, {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' }
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+      const reply = await callModelServer(`${this.getOllamaBaseUrl(endpoint)}/api/tags`, { method: 'GET' });
+      if (!reply.ok) {
+        throw new Error(statusMessage(reply.status));
       }
 
-      const data = await response.json() as {
+      const data = jsonOf(reply.text) as {
         models: Array<{
           name: string;
           size: number;
@@ -968,7 +930,10 @@ class LLMGatewayService {
             quantization_level?: string;
           };
         }>;
-      };
+      } | undefined;
+      if (!Array.isArray(data?.models)) {
+        throw new Error('Not a model list');
+      }
 
       return data.models.map((m) => ({
         name: m.name,
@@ -981,14 +946,15 @@ class LLMGatewayService {
         quantization: m.details?.quantization_level,
         estimated_tool_support: this.estimateToolSupport(m.name)
       }));
-    } catch (error: any) {
+    } catch (error) {
       logger.error('Failed to list Ollama models');
-      throw new Error(`Failed to list models from ${baseUrl}: ${error.message}`);
+      throw error;
     }
   }
 
   /**
-   * Test if a model supports tool/function calling
+   * Test if a model supports tool/function calling. The answer is a summary:
+   * whether it does, and why in Helios's words, never the server's reply.
    */
   async testToolSupport(
     endpoint: string,
@@ -1025,19 +991,10 @@ class LLMGatewayService {
     ];
 
     try {
-      const url = `${endpoint.replace(/\/$/, '')}/chat/completions`;
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json'
-      };
-
-      if (apiKey) {
-        headers['Authorization'] = `Bearer ${apiKey}`;
-      }
-
-      const response = await fetch(url, {
+      const reply = await callModelServer(chatUrl(endpoint), {
         method: 'POST',
-        headers,
-        body: JSON.stringify({
+        bearer: apiKey,
+        json: {
           model,
           messages,
           tools: [testTool],
@@ -1046,22 +1003,19 @@ class LLMGatewayService {
           // tool. At 100 tokens such a model was cut off mid-thought and
           // reported as not supporting tools.
           max_tokens: 1024
-        })
+        }
       });
 
-      if (!response.ok) {
-        const errorText = await response.text();
+      if (!reply.ok) {
         return {
           supports_tools: false,
           test_result: 'error',
-          details: `HTTP ${response.status}: ${errorText.substring(0, 200)}`
+          details: statusMessage(reply.status)
         };
       }
 
-      let data: any;
-      try {
-        data = await response.json();
-      } catch (parseError: any) {
+      const data = jsonOf(reply.text);
+      if (!data) {
         return {
           supports_tools: false,
           test_result: 'parse_error',
@@ -1072,25 +1026,22 @@ class LLMGatewayService {
       // Check if response has tool_calls
       const choice = data.choices?.[0];
       if (choice?.message?.tool_calls?.length > 0) {
-        const toolCall = choice.message.tool_calls[0];
         return {
           supports_tools: true,
           test_result: 'success',
-          details: `Model successfully called tool: ${toolCall.function.name}`,
-          raw_response: data
+          details: 'The model called the test tool.'
         };
       }
 
       // Check if model output tool name as text (common failure mode)
-      const content = choice?.message?.content || '';
+      const content = typeof choice?.message?.content === 'string' ? choice.message.content : '';
       if (content.toLowerCase().includes('get_current_time') ||
           content.toLowerCase().includes('tool') ||
           content.toLowerCase().includes('function')) {
         return {
           supports_tools: false,
           test_result: 'no_tool_call',
-          details: 'Model mentioned the tool but did not make a structured call. Model may not support function calling.',
-          raw_response: data
+          details: 'Model mentioned the tool but did not make a structured call. Model may not support function calling.'
         };
       }
 
@@ -1099,25 +1050,17 @@ class LLMGatewayService {
         return {
           supports_tools: false,
           test_result: 'inconclusive',
-          details: 'The model ran out of room before it answered, so the test could not tell whether it supports tools. Reasoning models can need more than this test allows; try it in a conversation.',
-          raw_response: data
+          details: 'The model ran out of room before it answered, so the test could not tell whether it supports tools. Reasoning models can need more than this test allows; try it in a conversation.'
         };
       }
 
       return {
         supports_tools: false,
         test_result: 'no_tool_call',
-        details: 'Model responded without using tools. May not support function calling.',
-        raw_response: data
+        details: 'Model responded without using tools. May not support function calling.'
       };
-    } catch (error: any) {
-      if (error.message.includes('Unexpected token') || error.message.includes('JSON')) {
-        return {
-          supports_tools: false,
-          test_result: 'parse_error',
-          details: 'Failed to parse model response. Model likely does not support tool calling format.'
-        };
-      }
+    } catch (error) {
+      if (!(error instanceof ModelServerError)) throw error;
       return {
         supports_tools: false,
         test_result: 'error',
@@ -1149,7 +1092,6 @@ export interface ToolTestResult {
   supports_tools: boolean;
   test_result: 'success' | 'no_tool_call' | 'parse_error' | 'error' | 'inconclusive';
   details: string;
-  raw_response?: any;
 }
 
 // Export singleton instance
