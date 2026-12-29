@@ -13,8 +13,11 @@
  * before it acts, and the guard FAILS SAFE — if it can't prove the target is not
  * the protected admin, it refuses.
  *
- * Kept dependency-free (no DB, no logger) so it is trivially unit-testable.
+ * Accounts are compared, not addresses: both sides are read as Google's unique
+ * id, so any address of the admin account, its id, and a stored admin email
+ * that is itself an alias are all recognised.
  */
+import { asGoogleAccountId, type GoogleAccountReader } from '../lib/vendor-account.js'
 
 export class ProtectedAdminError extends Error {
   /** Stable code so routes can map this to a 409/friendly message rather than a 500. */
@@ -26,64 +29,56 @@ export class ProtectedAdminError extends Error {
 }
 
 /** Minimal shape of the Directory client this guard needs (a `users.get`). */
-export interface DirectoryUserLookup {
-  users: {
-    get: (params: {
-      userKey: string
-      projection?: string
-    }) => Promise<{ data: { primaryEmail?: string | null; isAdmin?: boolean | null } }>
-  }
-}
+export type DirectoryUserLookup = GoogleAccountReader
 
 /**
- * Throw if `target` resolves to the configured impersonation admin.
+ * Throw if `target` is the configured impersonation admin's account, or if
+ * that cannot be told.
  *
- * @param admin       an authorised Directory v1 client (for resolving an id → email)
- * @param target      the user being acted on — a Google user id OR a primary email
+ * @param directory   an authorised Directory v1 client
+ * @param target      the user being acted on — a Google user id or any address of the account
  * @param adminEmail  the configured impersonation admin (`gw_credentials.admin_email`)
  * @param action      verb for the message, e.g. "suspend" | "delete" | "offboard"
  */
 export async function assertNotProtectedAdmin(
-  admin: DirectoryUserLookup | null | undefined,
+  directory: DirectoryUserLookup | null | undefined,
   target: string,
   adminEmail: string | null | undefined,
   action = 'modify',
 ): Promise<void> {
-  const configured = (adminEmail || '').trim().toLowerCase()
+  const configured = (adminEmail || '').trim()
   // Nothing configured to protect (e.g. credentials not set up yet). Don't block.
   if (!configured) return
 
-  let targetEmail = (target || '').trim().toLowerCase()
+  const named = (target || '').trim()
+  const isTheAdmin = () => new ProtectedAdminError(
+    `Refusing to ${action} ${configured.toLowerCase()}: it is the Google Workspace admin Helios uses to stay ` +
+      `connected. Doing this through Helios would lock Helios out of your Workspace (and likely lock ` +
+      `you out too). If you truly intend to ${action} this account, do it directly in the Google Admin console.`,
+  )
+  const unverified = (why: string) => new ProtectedAdminError(
+    `Refusing to ${action} "${named}": Helios could not verify whether it is the ` +
+      `Google Workspace admin it connects with (${why}). ` +
+      `Retry, or make this change directly in the Google Admin console.`,
+  )
 
-  // If we were handed an opaque id rather than an email, resolve it. Callers that
-  // already hold the email (e.g. offboarding config) pass `null` for `admin`.
-  if (targetEmail && !targetEmail.includes('@')) {
-    if (!admin) {
-      // Fail safe: an id we can't resolve could be the protected admin.
-      throw new ProtectedAdminError(
-        `Refusing to ${action} "${target}": Helios has no directory client to verify whether ` +
-          `this user id is the admin it connects with. Retry, or act in the Google Admin console.`,
-      )
-    }
+  // The same address needs no lookup.
+  if (named.toLowerCase() === configured.toLowerCase()) throw isTheAdmin()
+  if (!directory) throw unverified('no directory client')
+
+  /** The unique id of the account at this key. Anything but an id is a refusal. */
+  const idOf = async (key: string): Promise<string> => {
+    let id: string | null | undefined
     try {
-      const res = await admin.users.get({ userKey: target, projection: 'basic' })
-      targetEmail = (res.data.primaryEmail || '').trim().toLowerCase()
+      id = (await directory.users.get({ userKey: key, projection: 'basic' })).data?.id
     } catch (err: any) {
-      // Fail safe: we cannot prove this is NOT the protected admin, and the
-      // action is irreversible, so refuse rather than risk a self-lockout.
-      throw new ProtectedAdminError(
-        `Refusing to ${action} "${target}": Helios could not verify whether it is the ` +
-          `Google Workspace admin it connects with (lookup failed: ${err?.message || 'unknown error'}). ` +
-          `Retry, or make this change directly in the Google Admin console.`,
-      )
+      throw unverified(`lookup failed: ${err?.message || 'unknown error'}`)
     }
+    if (!id) throw unverified('lookup failed: Google gave no account id')
+    return id
   }
 
-  if (targetEmail && targetEmail === configured) {
-    throw new ProtectedAdminError(
-      `Refusing to ${action} ${targetEmail}: it is the Google Workspace admin Helios uses to stay ` +
-        `connected. Doing this through Helios would lock Helios out of your Workspace (and likely lock ` +
-        `you out too). If you truly intend to ${action} this account, do it directly in the Google Admin console.`,
-    )
-  }
+  const targetId = asGoogleAccountId(named) ?? (await idOf(named))
+  const adminId = await idOf(configured)
+  if (targetId === adminId) throw isTheAdmin()
 }

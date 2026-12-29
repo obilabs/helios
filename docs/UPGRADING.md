@@ -143,6 +143,39 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **An offboarding acts on the person's linked account.** Every Google
+  Workspace and Microsoft 365 step uses the account that is linked to the
+  person in Helios, found by its unique id. Where Google takes only an address
+  (mail, calendar, Vault, adding a group member), the run uses the primary
+  address Google gives for that account at that moment.
+  - With no linked account, nothing is done at that provider. Each step the
+    settings ask for is recorded as skipped with the reason in the log, and
+    `errors` in the reply names those steps. The run is then not a success: it
+    answers 207 with `succeeded: false`, and a scheduled one ends as failed and
+    is not repeated. The person's Helios account is still suspended, as its own
+    step, `suspend_helios_account`. If someone has an account that is not linked
+    yet, run a sync first.
+  - Deleting at once deletes the person in Helios together with their Google
+    Workspace account. Without that account the person is kept in Helios, and
+    the reply says so (`delete_helios_account`).
+  - A linked Microsoft 365 account while Helios has no working Microsoft 365
+    connection is recorded as skipped with the reason, and is not a success
+    either.
+  - If the linked account no longer exists at Google, the step
+    `resolve_account` fails and the Google steps are skipped with the reason. If
+    it no longer exists at Microsoft, `m365_offboard` fails with the reason. The
+    other provider's steps still run.
+  - If Google does not answer when the run starts, the run stops before its
+    first step and can be tried again.
+  - The Google admin Helios connects with is recognised by its account id, for
+    suspending, deleting and offboarding. If Google cannot confirm which account
+    is meant, the action is refused.
+  - `POST /api/v1/lifecycle/offboard` with `config` runs at once: with
+    `scheduled_for` as well it answers 400 and stores nothing. Schedule with
+    `person_id` and `template_id`.
+  - A scheduled action checks, when it runs, that the person who scheduled it
+    still holds the permission for it. If not, it fails once with the reason,
+    does nothing and is not tried again.
 - **The organization routes and the setup link use snake_case field names**:
   first-run setup, sync settings, people, licences, mail and delegation.
   Permissions do not change. A request that still uses an old name is refused

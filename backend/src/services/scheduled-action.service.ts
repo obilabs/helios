@@ -10,7 +10,7 @@ import { logger } from '../utils/logger.js';
 import { deletePerson, restorePerson } from '../lib/person-store.js';
 import { suspendAccount, reinstateAccount } from '../lib/accounts.js';
 import { endSessions } from '../lib/session-gate.js';
-import { checkActionTarget } from '../lib/offboarding-target.js';
+import { checkActionTarget, missingActionPermission } from '../lib/offboarding-target.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { OFFBOARDING_CONFIG_NAMES, ONBOARDING_CONFIG_NAMES, retiredStoredName } from '../lib/lifecycle-names.js';
 import { LifecycleStepStateError } from '../lib/lifecycle-step-error.js';
@@ -38,16 +38,22 @@ interface ExecOutcome {
   success: boolean;
   error?: string;
   refused?: boolean;
+  /** Not a success, and not worth doing again: it is not retried. */
+  final?: boolean;
   notDone?: string[];
 }
 
 /**
  * An onboarding or offboarding run's result as an outcome: a failed run's
  * messages are its error, as before; a successful run's are what it left
- * undone.
+ * undone. A run that only lacked an account or a connection is not repeated:
+ * what it could do is done, and the rest needs someone to act first.
  */
-function runOutcome(result: { success: boolean; errors: string[] }): ExecOutcome {
-  if (!result.success) return { success: false, error: result.errors.length > 0 ? result.errors.join('; ') : undefined };
+function runOutcome(result: { success: boolean; errors: string[]; stepsFailed: string[]; notDone?: boolean }): ExecOutcome {
+  if (!result.success) {
+    const final = !!result.notDone && result.stepsFailed.every((step) => step === 'resolve_account');
+    return { success: false, final, error: result.errors.length > 0 ? result.errors.join('; ') : undefined };
+  }
   return { success: true, notDone: result.errors };
 }
 
@@ -569,7 +575,7 @@ class ScheduledActionService {
       await this.recordRefusal(action, execResult.error ?? 'Refused');
       return;
     }
-    if (action.retry_count < action.max_retries) {
+    if (!execResult.final && action.retry_count < action.max_retries) {
       await this.scheduleRetry(action);
     } else {
       await this.updateStatus(action.id, 'failed', execResult.error);
@@ -601,13 +607,16 @@ class ScheduledActionService {
   ): Promise<ExecOutcome> {
     // The target rule again, as the person who scheduled it: who the target
     // is (an owner, the last administrator) may have changed since, and the
-    // stored settings may name someone else than the action does.
-    if (action.person_id && action.action_type !== 'onboard') {
-      if (!action.created_by) {
-        return { success: false, refused: true, error: 'Nobody scheduled this action, so there is no one to act as.' };
-      }
-      const d = await checkActionTarget(action.created_by, action);
-      if (!d.ok) return { success: false, refused: true, error: d.error };
+    // stored settings may name someone else than the action does. Then the
+    // permission, which they may have lost since.
+    if (!action.created_by) {
+      return { success: false, refused: true, error: 'Nobody scheduled this action, so there is no one to act as.' };
+    }
+    const d = await checkActionTarget(action.created_by, action);
+    if (!d.ok) return { success: false, refused: true, error: d.error };
+    const missing = await missingActionPermission(action.created_by, action.action_type);
+    if (missing) {
+      return { success: false, refused: true, error: `The person who scheduled this no longer holds ${missing}. Nothing was done.` };
     }
 
     // Settings stored by an earlier build have names this one does not read.

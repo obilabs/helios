@@ -117,6 +117,8 @@ beforeEach(() => {
   rows = {
     onboarding_templates: ONBOARDING_ROW, offboarding_templates: OFFBOARDING_ROW, scheduled_user_actions: ACTION_ROW,
     user_lifecycle_logs: LOG_ROW, lifecycle_activity_feed: FEED_ROW, lifecycle_action_summary: SUMMARY_ROW,
+    // Whoever scheduled an action still holds everything.
+    accounts: { account_status: 'active', person_deleted_at: null, permissions: ['admin:full'] },
   };
   for (const spy of [onTemplate, onConfig, offTemplate, offConfig]) spy.mockReset().mockResolvedValue(ran);
 });
@@ -281,7 +283,7 @@ const ONBOARD_CONFIG = [
   ...ONBOARDING_FIELDS.filter((f) => !['default_job_title', 'default_manager_id', 'is_active', 'is_default'].includes(f)),
 ];
 const OFFBOARD_CONFIG = [
-  'person_id', 'person_email', 'platform_hint', 'manager_email', 'last_day', 'email_forward_address', 'delegate_email', 'cancel_future_events', 'offboarded_group_email',
+  'person_id', 'person_email', 'manager_email', 'last_day', 'email_forward_address', 'delegate_email', 'cancel_future_events', 'offboarded_group_email',
   'org_unit_path', 'preserve_with_vault', 'vault_matter_name', 'delete_immediately',
   ...Object.keys(OFFBOARDING_VALUES).filter((f) => !['drive_delete_after_days', 'calendar_transfer_to_manager', 'wipe_requires_confirmation', 'is_active', 'is_default'].includes(f)),
 ];
@@ -402,7 +404,7 @@ describe('settings an earlier build stored under the old names', () => {
 
   it('a release record with the old names stops that step with nothing changed', async () => {
     rows.user_lifecycle_logs = { status: 'success', details: { googleId: 'g1', oldEmail: 'pat@example.test', newEmail: 'left.pat@example.test' } };
-    const res = await (userOffboardingService as any).releaseAddress(ORG, { person_email: 'left.pat@example.test' }, { id: 'p1', email: 'x', google_workspace_id: 'g1' });
+    const res = await (userOffboardingService as any).releaseAddress(ORG, { person_email: 'left.pat@example.test' }, { id: 'g1', primaryEmail: 'left.pat@example.test' });
     expect(res).toMatchObject({ success: false, google_workspace_id: 'g1', error: expect.stringContaining('does not read that record. Helios changed nothing.') });
     expect(sent).toHaveLength(1);
     expect(sent[0].sql).toContain("details->>'google_workspace_id' = $2 AND COALESCE(details->>'new_email', '') <> ''");

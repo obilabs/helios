@@ -142,17 +142,48 @@ const { googleScopesForPath } = await import('../config/google-scopes.js');
 describe('UserOffboardingService', () => {
   const testOrgId = 'test-org-id';
   const testUserId = 'test-user-id';
+  /** The person offboarded, and the Google account linked to them (null: none). */
+  const PERSON = '0f0f0f0f-1111-4222-8333-444444444444';
+  let linkedGoogleId: string | null;
+  /** The Google accounts there are, by id. */
+  const GOOGLE_ACCOUNTS: Record<string, string> = {
+    '1001': 'departing@obilabs.dev',
+    '2002': 'manager@obilabs.dev',
+    '3003': 'successor@obilabs.dev',
+    '9001': 'admin@obilabs.dev',
+  };
+  const SA_KEY_JSON = JSON.stringify({
+    type: 'service_account',
+    client_email: 'sa@project.iam.gserviceaccount.com',
+    private_key: 'test-key',
+  });
+  /** What the database holds, by the text of the query: the Google binding and the link. */
+  const standingRows = async (text: string, params?: any[]): Promise<any> => {
+    if (typeof text !== 'string') return { rows: [] };
+    if (text.includes('FROM platform_accounts')) {
+      return { rows: linkedGoogleId && params?.[1] === PERSON && params?.[2] === 'google_workspace' ? [{ external_id: linkedGoogleId }] : [] };
+    }
+    if (text.includes('service_account_key')) return { rows: [{ service_account_key: SA_KEY_JSON }] };
+    // The stored binding: admin email and domain (both NOT NULL).
+    if (text.includes('admin_email')) return { rows: [{ admin_email: 'admin@obilabs.dev', domain: 'obilabs.dev' }] };
+    return { rows: [] };
+  };
 
   beforeEach(() => {
     jest.clearAllMocks();
     mockQuery.mockReset();
+    linkedGoogleId = '1001';
+    mockUsersGet.mockImplementation(async ({ userKey }: any) => {
+      const account = Object.entries(GOOGLE_ACCOUNTS).find(([id, email]) => userKey === id || userKey === email);
+      if (!account) throw Object.assign(new Error('Resource Not Found: userKey'), { code: 404 });
+      return { data: { id: account[0], primaryEmail: account[1] } };
+    });
     mockTransfersGet.mockReset();
     mockTransfersGet.mockResolvedValue({ data: { overallTransferStatusCode: 'completed', applicationDataTransfers: [{ applicationId: '55656082996', applicationTransferStatus: 'completed' }] } });
     process.env.HELIOS_TRANSFER_POLL_INTERVAL_MS = '0';
     process.env.HELIOS_TRANSFER_POLL_WINDOW_MS = '50';
     // Real pg never resolves undefined — an unmocked read is an EMPTY result.
-    // (The M365 offboard step reads ms_synced_users before deciding to skip.)
-    mockQuery.mockResolvedValue({ rows: [] });
+    mockQuery.mockImplementation(standingRows);
     mockLogSuccess.mockResolvedValue({});
     mockLogFailure.mockResolvedValue({});
     mockLogSkipped.mockResolvedValue({});
@@ -422,7 +453,7 @@ describe('UserOffboardingService', () => {
 
   describe('Offboarding Execution', () => {
     const baseConfig: OffboardingConfig = {
-      person_id: 'user-to-offboard',
+      person_id: PERSON,
       person_email: 'departing@obilabs.dev',
       reports_to_id: 'manager-id',
       manager_email: 'manager@obilabs.dev',
@@ -488,15 +519,12 @@ describe('UserOffboardingService', () => {
       it('refuses to offboard the Google Workspace admin Helios impersonates, before any step runs', async () => {
         const config: OffboardingConfig = {
           ...baseConfig,
-          person_email: 'admin@obilabs.dev', // same as the impersonation admin below
+          person_email: 'admin@obilabs.dev',
           account_action: 'suspend_immediately',
           remove_from_all_groups: true,
         };
 
-        // The guard reads the admin email: target === admin, so it must refuse.
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
+        linkedGoogleId = '9001'; // the account Helios connects with
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
@@ -513,27 +541,6 @@ describe('UserOffboardingService', () => {
           ...baseConfig,
           remove_from_all_groups: true,
         };
-
-        // Self-lockout guard reads the admin email first (departing != admin -> allowed)
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
-        // Mock GW credentials
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            service_account_key: JSON.stringify({
-              type: 'service_account',
-              client_email: 'test@project.iam.gserviceaccount.com',
-              private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-            }),
-          }],
-        });
-
-        // Mock admin email
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
 
         // Mock groups list
         mockGroupsList.mockResolvedValueOnce({
@@ -552,7 +559,7 @@ describe('UserOffboardingService', () => {
 
         expect(result.stepsCompleted).toContain('remove_from_groups');
         expect(mockGroupsList).toHaveBeenCalledWith(expect.objectContaining({
-          userKey: config.person_email,
+          userKey: '1001',
         }));
         expect(mockMembersDelete).toHaveBeenCalledTimes(2);
       });
@@ -560,17 +567,6 @@ describe('UserOffboardingService', () => {
       // The step reads every page of the user's groups before removing any, and
       // is not reported done unless every removal worked.
       const groupsStepSetup = () => {
-        mockQuery.mockResolvedValueOnce({ rows: [{ admin_email: 'admin@obilabs.dev' }] });
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            service_account_key: JSON.stringify({
-              type: 'service_account',
-              client_email: 'test@project.iam.gserviceaccount.com',
-              private_key: 'test-key',
-            }),
-          }],
-        });
-        mockQuery.mockResolvedValueOnce({ rows: [{ admin_email: 'admin@obilabs.dev' }] });
         return { ...baseConfig, remove_from_all_groups: true } as OffboardingConfig;
       };
 
@@ -584,7 +580,7 @@ describe('UserOffboardingService', () => {
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
         expect(mockGroupsList).toHaveBeenCalledTimes(2);
-        expect(mockGroupsList.mock.calls[1][0]).toMatchObject({ userKey: config.person_email, pageToken: 'p2' });
+        expect(mockGroupsList.mock.calls[1][0]).toMatchObject({ userKey: '1001', pageToken: 'p2' });
         expect(mockMembersDelete.mock.calls.map((c: any[]) => c[0].groupKey)).toEqual(['group-1', 'group-2', 'group-3']);
         expect(result.stepsCompleted).toContain('remove_from_groups');
       });
@@ -642,27 +638,6 @@ describe('UserOffboardingService', () => {
           revoke_oauth_tokens: true,
         };
 
-        // Self-lockout guard reads the admin email first (departing != admin -> allowed)
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
-        // Mock GW credentials
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            service_account_key: JSON.stringify({
-              type: 'service_account',
-              client_email: 'test@project.iam.gserviceaccount.com',
-              private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-            }),
-          }],
-        });
-
-        // Mock admin email
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
         // Mock tokens list
         mockTokensList.mockResolvedValueOnce({
           data: {
@@ -690,27 +665,6 @@ describe('UserOffboardingService', () => {
           sign_out_all_devices: true,
         };
 
-        // Self-lockout guard reads the admin email first (departing != admin -> allowed)
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
-        // Mock GW credentials
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            service_account_key: JSON.stringify({
-              type: 'service_account',
-              client_email: 'test@project.iam.gserviceaccount.com',
-              private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-            }),
-          }],
-        });
-
-        // Mock admin email
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
         // Mock signOut
         mockUsersSignOut.mockResolvedValue({});
 
@@ -718,7 +672,7 @@ describe('UserOffboardingService', () => {
 
         expect(result.stepsCompleted).toContain('sign_out_devices');
         expect(mockUsersSignOut).toHaveBeenCalledWith({
-          userKey: config.person_email,
+          userKey: '1001',
         });
       });
     });
@@ -730,27 +684,6 @@ describe('UserOffboardingService', () => {
           reset_password: true,
         };
 
-        // Self-lockout guard reads the admin email first (departing != admin -> allowed)
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
-        // Mock GW credentials
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            service_account_key: JSON.stringify({
-              type: 'service_account',
-              client_email: 'test@project.iam.gserviceaccount.com',
-              private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-            }),
-          }],
-        });
-
-        // Mock admin email
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
         // Mock users update
         mockUsersUpdate.mockResolvedValue({});
 
@@ -758,7 +691,7 @@ describe('UserOffboardingService', () => {
 
         expect(result.stepsCompleted).toContain('reset_password');
         expect(mockUsersUpdate).toHaveBeenCalledWith({
-          userKey: config.person_email,
+          userKey: '1001',
           requestBody: expect.objectContaining({
             password: expect.any(String),
             changePasswordAtNextLogin: true,
@@ -773,27 +706,6 @@ describe('UserOffboardingService', () => {
           email_delegate_enabled: true,
         };
 
-        // Self-lockout guard reads the admin email first (departing != admin -> allowed)
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
-        // Mock GW credentials
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            service_account_key: JSON.stringify({
-              type: 'service_account',
-              client_email: 'test@project.iam.gserviceaccount.com',
-              private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-            }),
-          }],
-        });
-
-        // Mock admin email
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
         // Mock users update
         mockUsersUpdate.mockResolvedValue({});
 
@@ -801,7 +713,7 @@ describe('UserOffboardingService', () => {
 
         expect(result.stepsCompleted).toContain('reset_password');
         expect(mockUsersUpdate).toHaveBeenCalledWith({
-          userKey: config.person_email,
+          userKey: '1001',
           requestBody: expect.objectContaining({
             password: expect.any(String),
             changePasswordAtNextLogin: false,
@@ -817,38 +729,14 @@ describe('UserOffboardingService', () => {
           account_action: 'suspend_immediately',
         };
 
-        // Self-lockout guard reads the admin email first (departing != admin -> allowed)
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
-        // Mock GW credentials
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            service_account_key: JSON.stringify({
-              type: 'service_account',
-              client_email: 'test@project.iam.gserviceaccount.com',
-              private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-            }),
-          }],
-        });
-
-        // Mock admin email
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
         // Mock users update for suspension
         mockUsersUpdate.mockResolvedValue({});
-
-        // Mock Helios user status update
-        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
         expect(result.stepsCompleted).toContain('suspend_account');
         expect(mockUsersUpdate).toHaveBeenCalledWith({
-          userKey: config.person_email,
+          userKey: '1001',
           requestBody: {
             suspended: true,
           },
@@ -882,42 +770,18 @@ describe('UserOffboardingService', () => {
     // application IDs, historically swapped) and graceful per-step failure.
     // ---------------------------------------------------------------------
 
-    // Route DB reads by SQL text so query ordering across steps stays robust.
-    const SA_KEY_JSON = JSON.stringify({
-      type: 'service_account',
-      client_email: 'sa@project.iam.gserviceaccount.com',
-      private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-    });
+    /** The standing rows, plus the successor a config names by person id. */
     function primeGoogleDb(): void {
-      mockQuery.mockImplementation(async (text: string) => {
-        if (typeof text === 'string' && text.includes('service_account_key')) {
-          return { rows: [{ service_account_key: SA_KEY_JSON }] };
-        }
-        if (typeof text === 'string' && text.includes('admin_email')) {
-          // The stored binding: admin email and domain (both NOT NULL).
-          return { rows: [{ admin_email: 'admin@obilabs.dev', domain: 'obilabs.dev' }] };
-        }
-        if (typeof text === 'string' && text.includes('FROM person_directory')) {
-          return { rows: [{ email: 'successor@obilabs.dev' }] };
-        }
-        return { rows: [] };
-      });
-    }
-    function primeUserIds(): void {
-      const ids: Record<string, string> = {
-        'departing@obilabs.dev': '1001',
-        'manager@obilabs.dev': '2002',
-        'successor@obilabs.dev': '3003',
-      };
-      mockUsersGet.mockImplementation(async ({ userKey }: any) => ({
-        data: { id: ids[userKey] ?? '9999' },
-      }));
+      mockQuery.mockImplementation(async (text: string, params?: any[]) => (
+        typeof text === 'string' && text.includes('FROM person_directory')
+          ? { rows: [{ email: 'successor@obilabs.dev' }] }
+          : standingRows(text, params)
+      ));
     }
 
     describe('handleDriveTransfer (Data Transfer API)', () => {
       it('transfers Drive AND Calendar to the manager with the correct application IDs', async () => {
         primeGoogleDb();
-        primeUserIds();
         mockTransfersInsert.mockResolvedValue({ data: { id: 'transfer-123' } });
 
         const config: OffboardingConfig = {
@@ -933,7 +797,7 @@ describe('UserOffboardingService', () => {
         expect(mockTransfersInsert).toHaveBeenCalledTimes(1);
 
         const requestBody = mockTransfersInsert.mock.calls[0][0].requestBody;
-        // Owners keyed by immutable numeric ID (resolved via directory users.get).
+        // Owners keyed by immutable numeric ID: the linked account's, and the new owner's from users.get.
         expect(requestBody.oldOwnerUserId).toBe('1001');
         expect(requestBody.newOwnerUserId).toBe('2002');
 
@@ -953,7 +817,6 @@ describe('UserOffboardingService', () => {
 
       it('transfers Drive only (no Calendar) to an explicit user when calendar transfer is off', async () => {
         primeGoogleDb();
-        primeUserIds();
         mockTransfersInsert.mockResolvedValue({ data: { id: 'transfer-xyz' } });
 
         const config: OffboardingConfig = {
@@ -974,7 +837,6 @@ describe('UserOffboardingService', () => {
 
       it('marks the drive step failed WITHOUT aborting the offboard when the transfer API errors', async () => {
         primeGoogleDb();
-        primeUserIds();
         mockTransfersInsert.mockRejectedValueOnce(new Error('transfer quota exceeded'));
 
         const config: OffboardingConfig = {
@@ -1001,7 +863,6 @@ describe('UserOffboardingService', () => {
 
       it('does not call the Data Transfer API for a non-transfer drive action (archive)', async () => {
         primeGoogleDb();
-        primeUserIds();
 
         const config: OffboardingConfig = {
           ...baseConfig,
@@ -1023,7 +884,6 @@ describe('UserOffboardingService', () => {
 
       it('reports timed Drive deletion as not done rather than as completed', async () => {
         primeGoogleDb();
-        primeUserIds();
 
         const config: OffboardingConfig = { ...baseConfig, drive_action: 'delete' };
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1036,7 +896,6 @@ describe('UserOffboardingService', () => {
 
       it('never claims shared-drive removal it did not perform', async () => {
         primeGoogleDb();
-        primeUserIds();
 
         const config: OffboardingConfig = { ...baseConfig, drive_action: 'keep', remove_from_shared_drives: true };
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
@@ -1188,8 +1047,7 @@ describe('UserOffboardingService', () => {
     describe('what each step records in the log', () => {
       it('writes snake_case details, field by field', async () => {
         primeGoogleDb();
-        primeUserIds();
-        mockResolveLocalUser.mockResolvedValueOnce({ id: 'user-to-offboard', email: 'departing@obilabs.dev', google_workspace_id: '1001' });
+        mockResolveLocalUser.mockResolvedValueOnce({ id: PERSON, email: 'departing@obilabs.dev', google_workspace_id: '1001' });
         mockTransfersInsert.mockResolvedValue({ data: { id: 'transfer-1' } });
         mockForwardingAddressesCreate.mockResolvedValue({ data: { verificationStatus: 'accepted' } });
         mockUpdateAutoForwarding.mockResolvedValue({});
@@ -1388,7 +1246,7 @@ describe('UserOffboardingService', () => {
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
         expect(result.stepsCompleted).toContain('move_to_org_unit');
-        expect(mockSetOrgUnit).toHaveBeenCalledWith(testOrgId, 'departing@obilabs.dev', '/Offboarded');
+        expect(mockSetOrgUnit).toHaveBeenCalledWith(testOrgId, '1001', '/Offboarded');
       });
 
       it('skips when no org unit is configured', async () => {
@@ -1441,7 +1299,7 @@ describe('UserOffboardingService', () => {
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
         expect(result.stepsCompleted).toContain('delete_account');
-        expect(mockDeleteUser).toHaveBeenCalledWith(testOrgId, 'departing@obilabs.dev');
+        expect(mockDeleteUser).toHaveBeenCalledWith(testOrgId, '1001');
         // The person is signed out of Helios as well: their sessions are removed.
         expect(mockQuery).toHaveBeenCalledWith('SELECT helios_delete_person($1, $2, $3) AS done', [config.person_id, null, 'offboarding']);
         expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), [config.person_id]);
@@ -1664,7 +1522,7 @@ describe('UserOffboardingService', () => {
         const result = await userOffboardingService.executeOffboarding(testOrgId, baseConfig, { policy });
 
         expect(result.stepsCompleted).toContain('move_to_org_unit');
-        expect(mockSetOrgUnit).toHaveBeenCalledWith(testOrgId, 'departing@obilabs.dev', '/Offboarded');
+        expect(mockSetOrgUnit).toHaveBeenCalledWith(testOrgId, '1001', '/Offboarded');
 
         expect(result.stepsCompleted).toContain('add_to_offboarded_group');
         expect(mockAddUserToGroup).toHaveBeenCalledWith(
@@ -1703,7 +1561,7 @@ describe('UserOffboardingService', () => {
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config, { policy });
 
-        expect(mockSetOrgUnit).toHaveBeenCalledWith(testOrgId, 'departing@obilabs.dev', '/ExplicitOU');
+        expect(mockSetOrgUnit).toHaveBeenCalledWith(testOrgId, '1001', '/ExplicitOU');
         expect(result.stepsSkipped).toContain('cancel_future_events');
         expect(mockCancelFutureEvents).not.toHaveBeenCalled();
       });
@@ -1745,20 +1603,14 @@ describe('UserOffboardingService', () => {
       it('resolves the Helios userId from the email, applies policy, and runs the guarded orchestrator', async () => {
         // Route DB reads by SQL text so the entrypoint's extra lookups (userId,
         // policy) coexist with the orchestrator's credential/admin reads.
-        mockQuery.mockImplementation(async (text: string) => {
+        mockQuery.mockImplementation(async (text: string, params?: any[]) => {
           if (typeof text === 'string' && text.includes('FROM person_directory WHERE email')) {
-            return { rows: [{ id: 'resolved-user-id', google_workspace_id: 'gw-123', microsoft_365_id: null }] };
+            return { rows: [{ id: PERSON }] };
           }
           if (typeof text === 'string' && text.includes('FROM organization_settings')) {
             return { rows: [{ value: JSON.stringify({ target_org_unit_path: '/Offboarded' }) }] };
           }
-          if (typeof text === 'string' && text.includes('service_account_key')) {
-            return { rows: [{ service_account_key: SA_KEY_JSON }] };
-          }
-          if (typeof text === 'string' && text.includes('admin_email')) {
-            return { rows: [{ admin_email: 'admin@obilabs.dev' }] };
-          }
-          return { rows: [] };
+          return standingRows(text, params);
         });
 
         const result = await userOffboardingService.executeOffboardingFromConfig(
@@ -1770,25 +1622,23 @@ describe('UserOffboardingService', () => {
         // Suspend (the default) is honored...
         expect(result.stepsCompleted).toContain('suspend_account');
         expect(mockUsersUpdate).toHaveBeenCalledWith({
-          userKey: 'departing@obilabs.dev',
+          userKey: '1001',
           requestBody: { suspended: true },
         });
 
         // ...and the org policy OU move is applied even though the raw config
         // never set orgUnitPath (two-tier defaulting through the entrypoint).
         expect(result.stepsCompleted).toContain('move_to_org_unit');
-        expect(mockSetOrgUnit).toHaveBeenCalledWith(testOrgId, 'departing@obilabs.dev', '/Offboarded');
+        expect(mockSetOrgUnit).toHaveBeenCalledWith(testOrgId, '1001', '/Offboarded');
       });
 
       it('SKIPS the Google suspend/delete steps for a Microsoft-only user (no google id) and still runs m365_offboard', async () => {
         // Recorded live 2026-09-07: an M365-only user's offboard failed its Google
         // steps with "Not Authorized" instead of skipping them.
-        mockQuery.mockImplementation(async (text: string) => {
-          if (typeof text === 'string' && text.includes('FROM person_directory WHERE email')) {
-            return { rows: [{ id: 'ms-only-user', google_workspace_id: null, microsoft_365_id: 'ms-guid' }] };
-          }
-          if (typeof text === 'string' && text.includes('SELECT microsoft_365_id FROM person_directory')) {
-            return { rows: [{ microsoft_365_id: 'ms-guid' }] };
+        mockQuery.mockImplementation(async (text: string, params?: any[]) => {
+          if (typeof text === 'string' && text.includes('FROM person_directory WHERE email')) return { rows: [{ id: PERSON }] };
+          if (typeof text === 'string' && text.includes('FROM platform_accounts')) {
+            return { rows: params?.[2] === 'microsoft_365' ? [{ external_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }] : [] };
           }
           return { rows: [] };
         });
@@ -1828,7 +1678,7 @@ describe('UserOffboardingService', () => {
   describe('Error Handling', () => {
     it('should handle Google API errors gracefully', async () => {
       const config: OffboardingConfig = {
-        person_id: 'user-id',
+        person_id: PERSON,
         person_email: 'user@obilabs.dev',
         drive_action: 'keep',
         email_action: 'keep',
@@ -1853,22 +1703,6 @@ describe('UserOffboardingService', () => {
         notify_hr: false,
         notification_email_addresses: [],
       };
-
-      // Mock GW credentials
-      mockQuery.mockResolvedValueOnce({
-        rows: [{
-          service_account_key: JSON.stringify({
-            type: 'service_account',
-            client_email: 'test@project.iam.gserviceaccount.com',
-            private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-          }),
-        }],
-      });
-
-      // Mock admin email
-      mockQuery.mockResolvedValueOnce({
-        rows: [{ admin_email: 'admin@obilabs.dev' }],
-      });
 
       // Mock API error
       mockGroupsList.mockRejectedValueOnce(new Error('API rate limit exceeded'));
@@ -1883,7 +1717,7 @@ describe('UserOffboardingService', () => {
 
     it('should handle missing Google Workspace credentials', async () => {
       const config: OffboardingConfig = {
-        person_id: 'user-id',
+        person_id: PERSON,
         person_email: 'user@obilabs.dev',
         drive_action: 'keep',
         email_action: 'keep',
@@ -1909,20 +1743,25 @@ describe('UserOffboardingService', () => {
         notification_email_addresses: [],
       };
 
-      // Mock GW credentials not found
-      mockQuery.mockResolvedValueOnce({ rows: [] });
+      // A linked account, but no credentials to reach it with.
+      mockQuery.mockImplementation(async (text: string, params?: any[]) => (
+        text.includes('service_account_key') ? { rows: [] } : standingRows(text, params)
+      ));
 
       const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
-      expect(result.stepsFailed).toContain('remove_from_groups');
-      expect(result.errors.some(e => e.includes('Google Workspace not configured'))).toBe(true);
+      expect(result.success).toBe(false);
+      expect(result.stepsFailed).toEqual(['resolve_account']);
+      expect(result.stepsSkipped).toContain('remove_from_groups');
+      expect(result.errors).toEqual(['Google Workspace is not configured, so nothing was done in Google. Not done: remove_from_groups.']);
+      expect(mockGroupsList).not.toHaveBeenCalled();
     });
   });
 
   describe('Step Ordering', () => {
     it('should always include finalize step on completion', async () => {
       const config: OffboardingConfig = {
-        person_id: 'user-id',
+        person_id: PERSON,
         person_email: 'user@obilabs.dev',
         drive_action: 'keep',
         email_action: 'keep',
@@ -1958,7 +1797,7 @@ describe('UserOffboardingService', () => {
   describe('Notifications', () => {
     it('should send notifications when configured', async () => {
       const config: OffboardingConfig = {
-        person_id: 'user-id',
+        person_id: PERSON,
         person_email: 'user@obilabs.dev',
         drive_action: 'keep',
         email_action: 'keep',
@@ -1990,14 +1829,9 @@ describe('UserOffboardingService', () => {
     });
   });
   describe('Drive transfer completion polling (2026-09-07)', () => {
-    const SA_KEY_JSON = JSON.stringify({
-      type: 'service_account',
-      client_email: 'sa@project.iam.gserviceaccount.com',
-      private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-    });
     const baseTransferConfig = (): OffboardingConfig =>
       ({
-        person_id: 'user-to-offboard',
+        person_id: PERSON,
         person_email: 'departing@obilabs.dev',
         reports_to_id: 'manager-id',
         manager_email: 'manager@obilabs.dev',
@@ -2023,18 +1857,10 @@ describe('UserOffboardingService', () => {
         notify_hr: false,
         notification_email_addresses: [],
       }) as unknown as OffboardingConfig;
-    const routeDb = () =>
-      mockQuery.mockImplementation(async (text: string) => {
-        if (typeof text === 'string' && text.includes('service_account_key')) return { rows: [{ service_account_key: SA_KEY_JSON }] };
-        if (typeof text === 'string' && text.includes('admin_email')) return { rows: [{ admin_email: 'admin@obilabs.dev' }] };
-        return { rows: [] };
-      });
     const driveDetails = () =>
       (mockLogSuccess.mock.calls.find((c: any[]) => c[2] === 'transfer_drive_files') as any[])[3].details;
 
     it('polls transfers.get and records a CONFIRMED completion', async () => {
-      routeDb();
-      mockUsersGet.mockResolvedValue({ data: { id: '1001' } });
       mockTransfersInsert.mockResolvedValue({ data: { id: 'transfer-1' } });
       mockTransfersGet
         .mockResolvedValueOnce({ data: { overallTransferStatusCode: 'inProgress', applicationDataTransfers: [] } })
@@ -2047,8 +1873,6 @@ describe('UserOffboardingService', () => {
     });
 
     it('marks the step FAILED when Google reports the transfer failed (never an assumed success)', async () => {
-      routeDb();
-      mockUsersGet.mockResolvedValue({ data: { id: '1001' } });
       mockTransfersInsert.mockResolvedValue({ data: { id: 'transfer-2' } });
       mockTransfersGet.mockResolvedValue({ data: { overallTransferStatusCode: 'failed', applicationDataTransfers: [{ applicationId: '55656082996', applicationTransferStatus: 'failed' }] } });
       const result = await userOffboardingService.executeOffboarding(testOrgId, baseTransferConfig());
@@ -2057,8 +1881,6 @@ describe('UserOffboardingService', () => {
     });
 
     it('records UNCONFIRMED (not completed) when the window elapses while still in progress', async () => {
-      routeDb();
-      mockUsersGet.mockResolvedValue({ data: { id: '1001' } });
       mockTransfersInsert.mockResolvedValue({ data: { id: 'transfer-3' } });
       mockTransfersGet.mockResolvedValue({ data: { overallTransferStatusCode: 'inProgress', applicationDataTransfers: [] } });
       const result = await userOffboardingService.executeOffboarding(testOrgId, baseTransferConfig());

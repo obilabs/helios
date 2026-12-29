@@ -16,17 +16,27 @@ import {
 } from '../services/admin-protection.js'
 
 const ADMIN = 'it-admin@acme.com'
+const ADMIN_ID = '12345'
 
-/** A fake Directory client whose users.get resolves an id → user, or throws. */
+/** The admin account and Bob's, by id and by every address. */
+const ACCOUNTS: Record<string, { id?: string; primaryEmail?: string }> = {
+  [ADMIN_ID]: { id: ADMIN_ID, primaryEmail: ADMIN },
+  [ADMIN]: { id: ADMIN_ID, primaryEmail: ADMIN },
+  'it-desk@acme.com': { id: ADMIN_ID, primaryEmail: ADMIN },
+  '999': { id: '999', primaryEmail: 'bob@acme.com' },
+  'bob@acme.com': { id: '999', primaryEmail: 'bob@acme.com' },
+}
+
+/** A fake Directory client whose users.get resolves a key to an account, or throws. */
 function fakeAdmin(
-  usersById: Record<string, { primaryEmail?: string; isAdmin?: boolean }> = {},
+  accounts: Record<string, { id?: string; primaryEmail?: string }> = ACCOUNTS,
   opts: { throwOnGet?: boolean } = {},
 ): DirectoryUserLookup {
   return {
     users: {
       get: jest.fn(async (params: { userKey: string }) => {
         if (opts.throwOnGet) throw new Error('backend error (lookup failed)')
-        const u = usersById[params.userKey]
+        const u = accounts[params.userKey.toLowerCase()]
         if (!u) throw new Error('Resource Not Found: userKey')
         return { data: u }
       }) as any,
@@ -43,14 +53,28 @@ describe('assertNotProtectedAdmin — Google Workspace self-lockout guard', () =
     expect(admin.users.get).not.toHaveBeenCalled() // already an email → no API call
   })
 
-  it('refuses when a Google user id resolves to the admin email', async () => {
-    const admin = fakeAdmin({ '12345': { primaryEmail: ADMIN, isAdmin: true } })
-    await expect(
-      assertNotProtectedAdmin(admin, '12345', ADMIN, 'delete'),
-    ).rejects.toBeInstanceOf(ProtectedAdminError)
-    expect(admin.users.get).toHaveBeenCalledWith(
-      expect.objectContaining({ userKey: '12345' }),
-    )
+  it.each([
+    ['its Google id', ADMIN_ID, ADMIN],
+    ['an alias of it', 'it-desk@acme.com', ADMIN],
+    ['an alias in capitals', 'IT-Desk@ACME.com', ADMIN],
+    ['its primary address, when the stored admin email is an alias', ADMIN, 'it-desk@acme.com'],
+    ['its Google id, when the stored admin email is an alias', ADMIN_ID, 'IT-Desk@acme.com'],
+  ])('refuses the admin account named by %s', async (_how, target, adminEmail) => {
+    await expect(assertNotProtectedAdmin(fakeAdmin(), target, adminEmail, 'delete'))
+      .rejects.toThrow(/Google Workspace admin Helios uses/)
+  })
+
+  it.each([
+    ['the admin', 'bob@acme.com', ['bob@acme.com', '999']],
+    ['the target', 'bob@acme.com', [ADMIN]],
+  ])('refuses when %s cannot be looked up', async (_which, target, known) => {
+    const some = Object.fromEntries(known.map((k) => [k, ACCOUNTS[k]!]))
+    await expect(assertNotProtectedAdmin(fakeAdmin(some), target, ADMIN, 'offboard')).rejects.toThrow(/could not verify/)
+  })
+
+  it('refuses when Google answers without an account id', async () => {
+    const admin = fakeAdmin({ ...ACCOUNTS, [ADMIN]: { primaryEmail: ADMIN } })
+    await expect(assertNotProtectedAdmin(admin, '999', ADMIN, 'offboard')).rejects.toThrow(/could not verify/)
   })
 
   it('allows a destructive action on a normal user (by email)', async () => {
@@ -59,8 +83,8 @@ describe('assertNotProtectedAdmin — Google Workspace self-lockout guard', () =
     ).resolves.toBeUndefined()
   })
 
-  it('allows a destructive action on a normal user (id resolves to a different email)', async () => {
-    const admin = fakeAdmin({ '999': { primaryEmail: 'bob@acme.com' } })
+  it('allows a destructive action on a normal user (by id)', async () => {
+    const admin = fakeAdmin()
     await expect(
       assertNotProtectedAdmin(admin, '999', ADMIN, 'offboard'),
     ).resolves.toBeUndefined()
@@ -88,10 +112,10 @@ describe('assertNotProtectedAdmin — Google Workspace self-lockout guard', () =
     ).rejects.toBeInstanceOf(ProtectedAdminError)
   })
 
-  it('with no directory client, allows a normal user passed by email', async () => {
+  it('with no directory client, refuses anyone: the accounts cannot be compared', async () => {
     await expect(
       assertNotProtectedAdmin(null, 'bob@acme.com', ADMIN, 'offboard'),
-    ).resolves.toBeUndefined()
+    ).rejects.toThrow(/could not verify/)
   })
 
   it('with no directory client and a bare id, fails safe (cannot resolve)', async () => {
