@@ -86,7 +86,7 @@ run('Sync settings that need saving again (real database)', () => {
   const cookie = () => ({ Cookie: `session=${owner}` });
   const get = (path: string) => request(app).get(path).set(cookie());
   const put = (body: object) => request(app).put(`${BASE}/sync-settings`).set(cookie()).send(body);
-  const post = (path: string) => request(app).post(path).set(cookie()).send({ organizationId: org });
+  const post = (path: string) => request(app).post(path).set(cookie()).send({ organization_id: org });
   const store = async (value: string | null) => {
     await db.query(`DELETE FROM organization_settings WHERE organization_id = $1 AND key = 'sync_settings'`, [org]);
     if (value !== null) await db.query(`INSERT INTO organization_settings (organization_id, key, value) VALUES ($1, 'sync_settings', $2)`, [org, value]);

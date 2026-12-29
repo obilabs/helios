@@ -1115,11 +1115,11 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
       if (format === 'csv') {
         const headers = ['Email', 'Name', 'Description', 'Member Count'];
-        const rows = groups.map((g: any) => [
+        const rows = groups.map((g) => [
           g.email || '',
           g.name || '',
           g.description || '',
-          String(g.memberCount || 0)
+          String(g.member_count || 0)
         ]);
 
         const csv = [headers.join(','), ...rows.map((r: string[]) => r.map(v => `"${v}"`).join(','))].join('\n');
@@ -1149,11 +1149,11 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     addOutput('info', 'Starting Google Workspace sync...');
     try {
       // The sync answers its result as `data`; `success` inside it says whether it finished.
-      const result = await api<{ success: boolean; error?: string; usersCreated?: number; usersUpdated?: number; usersRemoved?: number }>(
+      const result = await api<{ success: boolean; error?: string; platform_accounts_created?: number; platform_accounts_updated?: number; platform_accounts_removed?: number }>(
         '/api/v1/modules/google-workspace/sync', { method: 'POST' });
       if (result.success) {
         addOutput('success', 'Sync completed successfully');
-        addOutput('info', `  Users synced: ${result.usersCreated ?? 0} created, ${result.usersUpdated ?? 0} updated, ${result.usersRemoved ?? 0} removed`);
+        addOutput('info', `  Users synced: ${result.platform_accounts_created ?? 0} created, ${result.platform_accounts_updated ?? 0} updated, ${result.platform_accounts_removed ?? 0} removed`);
       } else {
         addOutput('error', `Sync failed: ${errorText(result.error, 'the sync did not finish')}`);
       }
@@ -1533,10 +1533,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', '  No buildings configured');
       } else {
         for (const building of buildings) {
-          const id = (building.buildingId || '').substring(0, 33).padEnd(35);
-          const name = (building.buildingName || 'Unnamed').substring(0, 28).padEnd(30);
-          const floors = String(building.floorNames?.length || 0).padStart(6);
-          const address = (building.address?.addressLines?.[0] || 'No address').substring(0, 30);
+          const id = (building.building_id || '').substring(0, 33).padEnd(35);
+          const name = (building.building_name || 'Unnamed').substring(0, 28).padEnd(30);
+          const floors = String(building.floor_names?.length || 0).padStart(6);
+          const address = (building.address?.address_lines?.[0] || 'No address').substring(0, 30);
           addOutput('info', `${id}${name}${floors}   ${address}`);
         }
       }
@@ -1571,11 +1571,11 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', '  No calendar resources found');
       } else {
         for (const resource of resources) {
-          const name = (resource.resourceName || resource.generatedResourceName || 'Unnamed').substring(0, 38).padEnd(40);
-          const type = (resource.resourceType || 'Room').padEnd(12);
+          const name = (resource.resource_name || resource.generated_resource_name || 'Unnamed').substring(0, 38).padEnd(40);
+          const type = (resource.resource_type || 'Room').padEnd(12);
           const capacity = String(resource.capacity || '-').padStart(8);
-          const building = (resource.buildingId || 'N/A').substring(0, 23).padEnd(25);
-          const email = (resource.resourceEmail || '').substring(0, 30);
+          const building = (resource.building_id || 'N/A').substring(0, 23).padEnd(25);
+          const email = (resource.resource_email || '').substring(0, 30);
           addOutput('info', `${name}${type}${capacity}   ${building}${email}`);
         }
       }
@@ -1879,12 +1879,12 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           const pattern = filterValue.replace(/\*/g, '.*');
           const regex = new RegExp(`^${pattern}`, 'i');
 
-          filteredUsers = data.filter((u: any) => {
-            const email = (u.email || u.primaryEmail || '').toLowerCase();
-            const orgUnit = (u.orgUnitPath || u.org_unit_path || '/').toLowerCase();
-            const status = (u.isSuspended || u.is_suspended || u.suspended) ? 'suspended' : 'active';
-            const firstName = (u.givenName || u.given_name || u.name?.givenName || u.firstName || u.first_name || '').toLowerCase();
-            const lastName = (u.familyName || u.family_name || u.name?.familyName || u.lastName || u.last_name || '').toLowerCase();
+          filteredUsers = data.filter((u) => {
+            const email = (u.email || '').toLowerCase();
+            const orgUnit = (u.org_unit_path || '/').toLowerCase();
+            const status = u.is_suspended ? 'suspended' : 'active';
+            const firstName = (u.given_name || '').toLowerCase();
+            const lastName = (u.family_name || '').toLowerCase();
 
             switch (filterField) {
               case 'email': return regex.test(email);
@@ -1903,12 +1903,12 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('info', `Found ${filteredUsers.length} user(s) matching: ${filter}`);
         }
 
-        const users = filteredUsers.map((u: any) => {
-          const email = (u.email || u.primaryEmail || '').padEnd(30);
-          const firstName = (u.givenName || u.given_name || u.name?.givenName || u.firstName || u.first_name || '').substring(0, 15).padEnd(15);
-          const lastName = (u.familyName || u.family_name || u.name?.familyName || u.lastName || u.last_name || '').substring(0, 15).padEnd(15);
-          const orgUnit = (u.orgUnitPath || u.org_unit_path || '/').substring(0, 25).padEnd(25);
-          const status = (u.isSuspended || u.is_suspended || u.suspended) ? 'suspended' : 'active';
+        const users = filteredUsers.map((u) => {
+          const email = (u.email || '').padEnd(30);
+          const firstName = (u.given_name || '').substring(0, 15).padEnd(15);
+          const lastName = (u.family_name || '').substring(0, 15).padEnd(15);
+          const orgUnit = (u.org_unit_path || '/').substring(0, 25).padEnd(25);
+          const status = u.is_suspended ? 'suspended' : 'active';
           return `${email} ${firstName} ${lastName} ${orgUnit} ${status}`;
         }).join('\n');
         addOutput('success', `\nEMAIL${' '.repeat(25)}FIRST NAME${' '.repeat(5)}LAST NAME${' '.repeat(6)}ORG UNIT${' '.repeat(17)}STATUS\n${'='.repeat(110)}\n${users}`);
@@ -2087,10 +2087,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           const pattern = filterValue.replace(/\*/g, '.*');
           const regex = new RegExp(`^${pattern}`, 'i');
 
-          const matchingUsers = data.filter((u: any) => {
-            const email = (u.email || u.primaryEmail || '').toLowerCase();
-            const orgUnit = (u.orgUnitPath || u.org_unit_path || '/').toLowerCase();
-            const status = (u.isSuspended || u.is_suspended || u.suspended) ? 'suspended' : 'active';
+          const matchingUsers = data.filter((u) => {
+            const email = (u.email || '').toLowerCase();
+            const orgUnit = (u.org_unit_path || '/').toLowerCase();
+            const status = u.is_suspended ? 'suspended' : 'active';
 
             switch (filterField) {
               case 'email': return regex.test(email);
@@ -2108,9 +2108,9 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           // Show preview
           addOutput('info', `\nBatch Delete Preview - ${matchingUsers.length} user(s) matching: ${filter}`);
           addOutput('info', '='.repeat(60));
-          matchingUsers.forEach((u: any) => {
-            const email = u.email || u.primaryEmail;
-            const name = `${u.givenName || u.firstName || ''} ${u.familyName || u.lastName || ''}`.trim();
+          matchingUsers.forEach((u) => {
+            const email = u.email;
+            const name = `${u.given_name || ''} ${u.family_name || ''}`.trim();
             addOutput('info', `  ${email} (${name || 'No name'})`);
           });
           addOutput('info', '='.repeat(60));
@@ -2134,7 +2134,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           let errorCount = 0;
 
           for (const u of matchingUsers) {
-            const email = u.email || u.primaryEmail;
+            const email = u.email;
             try {
               await apiRequest('DELETE', `/api/v1/google/admin/directory/v1/users/${email}`);
               addOutput('success', `  ✓ Deleted: ${email}`);
@@ -2225,10 +2225,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           const pattern = filterValue.replace(/\*/g, '.*');
           const regex = new RegExp(`^${pattern}`, 'i');
 
-          const matchingUsers = userData.filter((u: any) => {
-            const email = (u.email || u.primaryEmail || '').toLowerCase();
-            const ouPath = (u.orgUnitPath || u.org_unit_path || '/').toLowerCase();
-            const status = (u.isSuspended || u.is_suspended) ? 'suspended' : 'active';
+          const matchingUsers = userData.filter((u) => {
+            const email = (u.email || '').toLowerCase();
+            const ouPath = (u.org_unit_path || '/').toLowerCase();
+            const status = u.is_suspended ? 'suspended' : 'active';
 
             switch (filterField) {
               case 'email': return regex.test(email);
@@ -2245,8 +2245,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
           addOutput('info', `\nBatch Password Reset - ${matchingUsers.length} user(s) matching: ${filter}`);
           addOutput('info', '='.repeat(60));
-          matchingUsers.slice(0, 10).forEach((u: any) => {
-            addOutput('info', `  ${u.email || u.primaryEmail}`);
+          matchingUsers.slice(0, 10).forEach((u) => {
+            addOutput('info', `  ${u.email}`);
           });
           if (matchingUsers.length > 10) {
             addOutput('info', `  ... and ${matchingUsers.length - 10} more`);
@@ -2263,7 +2263,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           let errorCount = 0;
 
           for (const u of matchingUsers) {
-            const email = u.email || u.primaryEmail;
+            const email = u.email;
             const password = generatePassword();
             try {
               await apiRequest('PATCH', `/api/v1/google/admin/directory/v1/users/${email}`, {
@@ -2786,7 +2786,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           const pattern = filterValue.replace(/\*/g, '.*');
           const regex = new RegExp(`^${pattern}`, 'i');
 
-          filteredGroups = data.filter((g: any) => {
+          filteredGroups = data.filter((g) => {
             const email = (g.email || '').toLowerCase();
             const name = (g.name || '').toLowerCase();
 
@@ -2803,10 +2803,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
 
-        const groups = filteredGroups.map((g: any) => {
+        const groups = filteredGroups.map((g) => {
           const email = (g.email || '').padEnd(40);
           const name = (g.name || '').padEnd(30);
-          const members = (g.directMembersCount || 0).toString().padStart(7);
+          const members = (g.member_count || 0).toString().padStart(7);
           return `${email} ${name} ${members}`;
         }).join('\n');
         addOutput('success', `\nEMAIL${' '.repeat(35)}NAME${' '.repeat(26)}MEMBERS\n${'='.repeat(85)}\n${groups}`);
@@ -2871,7 +2871,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           description: params.description || ''
         };
 
-        await apiRequest('POST', '/api/v1/google-workspace/groups', { organizationId: orgId, ...body });
+        await apiRequest('POST', '/api/v1/google-workspace/groups', { organization_id: orgId, ...body });
         addOutput('success', `Group created: ${email}`);
         break;
       }
@@ -2892,7 +2892,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         if (params.name) body.name = params.name;
         if (params.description) body.description = params.description;
 
-        await apiRequest('PATCH', `/api/v1/google-workspace/groups/${groupEmail}`, { organizationId: orgId, ...body });
+        await apiRequest('PATCH', `/api/v1/google-workspace/groups/${groupEmail}`, { organization_id: orgId, ...body });
         addOutput('success', `Group updated: ${groupEmail}`);
         break;
       }
@@ -2925,7 +2925,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           const pattern = filterValue.replace(/\*/g, '.*');
           const regex = new RegExp(`^${pattern}`, 'i');
 
-          const matchingGroups = data.filter((g: any) => {
+          const matchingGroups = data.filter((g) => {
             const email = (g.email || '').toLowerCase();
             const name = (g.name || '').toLowerCase();
 
@@ -2944,7 +2944,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           // Show preview
           addOutput('info', `\nBatch Delete Preview - ${matchingGroups.length} group(s) matching: ${filter}`);
           addOutput('info', '='.repeat(60));
-          matchingGroups.forEach((g: any) => {
+          matchingGroups.forEach((g) => {
             const email = g.email || '';
             const name = g.name || '';
             addOutput('info', `  ${email} (${name || 'No name'})`);
@@ -3053,12 +3053,12 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           const pattern = filterValue.replace(/\*/g, '.*');
           const regex = new RegExp(`^${pattern}`, 'i');
 
-          const matchingUsers = userData.filter((u: any) => {
-            const email = (u.email || u.primaryEmail || '').toLowerCase();
-            const ouPath = (u.orgUnitPath || u.org_unit_path || '/').toLowerCase();
-            const status = (u.isSuspended || u.is_suspended) ? 'suspended' : 'active';
-            const firstName = (u.givenName || u.given_name || u.firstName || '').toLowerCase();
-            const lastName = (u.familyName || u.family_name || u.lastName || '').toLowerCase();
+          const matchingUsers = userData.filter((u) => {
+            const email = (u.email || '').toLowerCase();
+            const ouPath = (u.org_unit_path || '/').toLowerCase();
+            const status = u.is_suspended ? 'suspended' : 'active';
+            const firstName = (u.given_name || '').toLowerCase();
+            const lastName = (u.family_name || '').toLowerCase();
 
             switch (filterField) {
               case 'email': return regex.test(email);
@@ -3077,8 +3077,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
           addOutput('info', `\nBatch Add to ${groupEmail} - ${matchingUsers.length} user(s) matching: ${filter}`);
           addOutput('info', '='.repeat(60));
-          matchingUsers.slice(0, 10).forEach((u: any) => {
-            addOutput('info', `  ${u.email || u.primaryEmail}`);
+          matchingUsers.slice(0, 10).forEach((u) => {
+            addOutput('info', `  ${u.email}`);
           });
           if (matchingUsers.length > 10) {
             addOutput('info', `  ... and ${matchingUsers.length - 10} more`);
@@ -3096,10 +3096,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           let skipCount = 0;
 
           for (const u of matchingUsers) {
-            const email = u.email || u.primaryEmail;
+            const email = u.email;
             try {
               await apiRequest('POST', `/api/v1/google-workspace/groups/${groupEmail}/members`, {
-                organizationId: orgId,
+                organization_id: orgId,
                 email,
                 role
               });
@@ -3128,7 +3128,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         const userEmail = args[1];
 
         await apiRequest('POST', `/api/v1/google-workspace/groups/${groupEmail}/members`, {
-          organizationId: orgId,
+          organization_id: orgId,
           email: userEmail,
           role
         });
@@ -3209,7 +3209,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           for (const m of matchingMembers) {
             const email = m.email;
             try {
-              await apiRequest('DELETE', `/api/v1/google-workspace/groups/${groupEmail}/members/${email}?organizationId=${orgId}`);
+              await apiRequest('DELETE', `/api/v1/google-workspace/groups/${groupEmail}/members/${email}?organization_id=${orgId}`);
               addOutput('success', `  ✓ Removed: ${email}`);
               successCount++;
             } catch (err: any) {
@@ -3229,7 +3229,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         }
         const userEmail = args[1];
 
-        await apiRequest('DELETE', `/api/v1/google-workspace/groups/${groupEmail}/members/${userEmail}?organizationId=${orgId}`);
+        await apiRequest('DELETE', `/api/v1/google-workspace/groups/${groupEmail}/members/${userEmail}?organization_id=${orgId}`);
         addOutput('success', `Removed ${userEmail} from ${groupEmail}`);
         break;
       }
@@ -3321,10 +3321,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     switch (action) {
       case 'list': {
         const data = await listGoogleOrgUnits(orgId ?? '');
-        const ous = data.map((ou: any) => {
+        const ous = data.map((ou) => {
           const path = (ou.path || '').padEnd(40);
           const name = (ou.name || '').padEnd(30);
-          const users = (ou.userCount || 0).toString().padStart(6);
+          const users = (ou.platform_account_count || 0).toString().padStart(6);
           return `${path} ${name} ${users}`;
         }).join('\n');
         addOutput('success', `\nPATH${' '.repeat(36)}NAME${' '.repeat(26)}USERS\n${'='.repeat(82)}\n${ous}`);
@@ -3513,10 +3513,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       const pattern = filterValue.replace(/\*/g, '.*');
       const regex = new RegExp(`^${pattern}`, 'i');
 
-      return userData.filter((u: any) => {
-        const email = (u.email || u.primaryEmail || '').toLowerCase();
-        const ouPath = (u.orgUnitPath || u.org_unit_path || '/').toLowerCase();
-        const status = (u.isSuspended || u.is_suspended) ? 'suspended' : 'active';
+      return userData.filter((u) => {
+        const email = (u.email || '').toLowerCase();
+        const ouPath = (u.org_unit_path || '/').toLowerCase();
+        const status = u.is_suspended ? 'suspended' : 'active';
 
         switch (filterField) {
           case 'email': return regex.test(email);
@@ -3574,8 +3574,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('info', `\nBatch Add Delegate - ${matchingUsers.length} user(s) matching: ${filter}`);
           addOutput('info', `Delegate: ${delegateEmail}`);
           addOutput('info', '='.repeat(60));
-          matchingUsers.slice(0, 10).forEach((u: any) => {
-            addOutput('info', `  ${u.email || u.primaryEmail}`);
+          matchingUsers.slice(0, 10).forEach((u) => {
+            addOutput('info', `  ${u.email}`);
           });
           if (matchingUsers.length > 10) {
             addOutput('info', `  ... and ${matchingUsers.length - 10} more`);
@@ -3593,7 +3593,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           let skipCount = 0;
 
           for (const u of matchingUsers) {
-            const email = u.email || u.primaryEmail;
+            const email = u.email;
             try {
               await runGoogle(google.gmailAddDelegate(email, delegateEmail));
               addOutput('success', `  ✓ ${email}`);
@@ -3656,8 +3656,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('info', `\nBatch Remove Delegate - ${matchingUsers.length} user(s) matching: ${filter}`);
           addOutput('info', `Delegate to remove: ${delegateEmail}`);
           addOutput('info', '='.repeat(60));
-          matchingUsers.slice(0, 10).forEach((u: any) => {
-            addOutput('info', `  ${u.email || u.primaryEmail}`);
+          matchingUsers.slice(0, 10).forEach((u) => {
+            addOutput('info', `  ${u.email}`);
           });
           if (matchingUsers.length > 10) {
             addOutput('info', `  ... and ${matchingUsers.length - 10} more`);
@@ -3680,7 +3680,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           let errorCount = 0;
 
           for (const u of matchingUsers) {
-            const email = u.email || u.primaryEmail;
+            const email = u.email;
             try {
               await runGoogle(google.gmailRemoveDelegate(email, delegateEmail));
               addOutput('success', `  ✓ ${email}`);
@@ -3720,28 +3720,28 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
     switch (action) {
       case 'users': {
-        const _data = await apiRequest('POST', '/api/v1/google-workspace/sync-now', { organizationId: orgId });
+        const _data = await apiRequest('POST', '/api/v1/google-workspace/sync-now', { organization_id: orgId });
         addOutput('success', `User sync completed: ${JSON.stringify(_data)}`);
         break;
       }
 
       case 'groups': {
-        const data = await apiRequest('POST', '/api/v1/google-workspace/sync-groups', { organizationId: orgId });
+        const data = await apiRequest('POST', '/api/v1/google-workspace/sync-groups', { organization_id: orgId });
         addOutput('success', `Groups sync completed: ${JSON.stringify(data)}`);
         break;
       }
 
       case 'orgunits': {
-        const data = await apiRequest('POST', '/api/v1/google-workspace/sync-org-units', { organizationId: orgId });
+        const data = await apiRequest('POST', '/api/v1/google-workspace/sync-org-units', { organization_id: orgId });
         addOutput('success', `OU sync completed: ${JSON.stringify(data)}`);
         break;
       }
 
       case 'all': {
         addOutput('info', 'Starting full sync...');
-        const users = await apiRequest('POST', '/api/v1/google-workspace/sync-now', { organizationId: orgId });
-        const groups = await apiRequest('POST', '/api/v1/google-workspace/sync-groups', { organizationId: orgId });
-        const ous = await apiRequest('POST', '/api/v1/google-workspace/sync-org-units', { organizationId: orgId });
+        const users = await apiRequest('POST', '/api/v1/google-workspace/sync-now', { organization_id: orgId });
+        const groups = await apiRequest('POST', '/api/v1/google-workspace/sync-groups', { organization_id: orgId });
+        const ous = await apiRequest('POST', '/api/v1/google-workspace/sync-org-units', { organization_id: orgId });
         addOutput('success', `Full sync completed:\nUsers: ${JSON.stringify(users)}\nGroups: ${JSON.stringify(groups)}\nOUs: ${JSON.stringify(ous)}`);
         break;
       }
@@ -3761,34 +3761,34 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', 'Fetching domain information...');
 
         try {
-          const status = await googleModuleStatus<any>(orgId ?? '');
+          const status = await googleModuleStatus(orgId ?? '');
 
-          if (!status?.isEnabled) {
+          if (!status?.is_enabled) {
             addOutput('error', 'Google Workspace module is not enabled');
             addOutput('info', 'Enable the module in Settings > Modules > Google Workspace');
             return;
           }
 
           const config = status.configuration;
-          if (!config?.adminEmail) {
+          if (!config?.admin_email) {
             addOutput('error', 'No domain configuration found');
             return;
           }
 
           // Extract domain from admin email
-          const domain = config.adminEmail.split('@')[1];
+          const domain = config.admin_email.split('@')[1];
 
           addOutput('success', 'Google Workspace Domain Configuration');
           addOutput('info', '─'.repeat(50));
           addOutput('info', `Primary Domain:    ${domain}`);
-          addOutput('info', `Admin Email:       ${config.adminEmail}`);
-          addOutput('info', `Project ID:        ${config.projectId || 'Not available'}`);
-          addOutput('info', `Service Account:   ${config.clientEmail || 'Not available'}`);
+          addOutput('info', `Admin Email:       ${config.admin_email}`);
+          addOutput('info', `Project ID:        ${config.project_id || 'Not available'}`);
+          addOutput('info', `Service Account:   ${config.client_email || 'Not available'}`);
           addOutput('info', '─'.repeat(50));
-          addOutput('info', `Last Sync:         ${status.lastSync ? new Date(status.lastSync).toLocaleString() : 'Never'}`);
-          addOutput('info', `Synced Users:      ${status.userCount || 0}`);
+          addOutput('info', `Last Sync:         ${status.last_sync ? new Date(status.last_sync).toLocaleString() : 'Never'}`);
+          addOutput('info', `Synced Users:      ${status.platform_account_count || 0}`);
 
-          if (status.userCount === 0) {
+          if (status.platform_account_count === 0) {
             addOutput('info', '');
             addOutput('info', 'Tip: Run "gw sync all" to sync users from Google Workspace');
           }
@@ -4197,10 +4197,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       const pattern = filterValue.replace(/\*/g, '.*');
       const regex = new RegExp(`^${pattern}`, 'i');
 
-      return userData.filter((u: any) => {
-        const email = (u.email || u.primaryEmail || '').toLowerCase();
-        const ouPath = (u.orgUnitPath || u.org_unit_path || '/').toLowerCase();
-        const status = (u.isSuspended || u.is_suspended) ? 'suspended' : 'active';
+      return userData.filter((u) => {
+        const email = (u.email || '').toLowerCase();
+        const ouPath = (u.org_unit_path || '/').toLowerCase();
+        const status = u.is_suspended ? 'suspended' : 'active';
 
         switch (filterField) {
           case 'email': return regex.test(email);
@@ -4279,8 +4279,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('info', `\nBatch Set Forwarding - ${matchingUsers.length} user(s) matching: ${filter}`);
           addOutput('info', `Forward to: ${forwardTo}`);
           addOutput('info', '='.repeat(60));
-          matchingUsers.slice(0, 10).forEach((u: any) => {
-            addOutput('info', `  ${u.email || u.primaryEmail}`);
+          matchingUsers.slice(0, 10).forEach((u) => {
+            addOutput('info', `  ${u.email}`);
           });
           if (matchingUsers.length > 10) {
             addOutput('info', `  ... and ${matchingUsers.length - 10} more`);
@@ -4297,7 +4297,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           let errorCount = 0;
 
           for (const u of matchingUsers) {
-            const email = u.email || u.primaryEmail;
+            const email = u.email;
             try {
               // Add forwarding address
               try {
@@ -4389,8 +4389,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
           addOutput('info', `\nBatch Disable Forwarding - ${matchingUsers.length} user(s) matching: ${filter}`);
           addOutput('info', '='.repeat(60));
-          matchingUsers.slice(0, 10).forEach((u: any) => {
-            addOutput('info', `  ${u.email || u.primaryEmail}`);
+          matchingUsers.slice(0, 10).forEach((u) => {
+            addOutput('info', `  ${u.email}`);
           });
           if (matchingUsers.length > 10) {
             addOutput('info', `  ... and ${matchingUsers.length - 10} more`);
@@ -4407,7 +4407,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           let errorCount = 0;
 
           for (const u of matchingUsers) {
-            const email = u.email || u.primaryEmail;
+            const email = u.email;
             try {
               await runGoogle(google.gmailUpdateAutoForwarding(email, { enabled: false }));
               addOutput('success', `  ✓ ${email}`);
@@ -4466,9 +4466,9 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       const pattern = filterValue.replace(/\*/g, '.*');
       const regex = new RegExp(`^${pattern}`, 'i');
 
-      return userData.filter((u: any) => {
-        const email = (u.email || u.primaryEmail || '').toLowerCase();
-        const ouPath = (u.orgUnitPath || u.org_unit_path || '/').toLowerCase();
+      return userData.filter((u) => {
+        const email = (u.email || '').toLowerCase();
+        const ouPath = (u.org_unit_path || '/').toLowerCase();
 
         switch (filterField) {
           case 'email': return regex.test(email);
@@ -4555,8 +4555,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
           addOutput('info', `\nBatch Set Vacation - ${matchingUsers.length} user(s) matching: ${filter}`);
           addOutput('info', '='.repeat(60));
-          matchingUsers.slice(0, 10).forEach((u: any) => {
-            addOutput('info', `  ${u.email || u.primaryEmail}`);
+          matchingUsers.slice(0, 10).forEach((u) => {
+            addOutput('info', `  ${u.email}`);
           });
           if (matchingUsers.length > 10) {
             addOutput('info', `  ... and ${matchingUsers.length - 10} more`);
@@ -4574,7 +4574,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           const body = buildBody();
 
           for (const u of matchingUsers) {
-            const email = u.email || u.primaryEmail;
+            const email = u.email;
             try {
               await runGoogle(google.gmailUpdateVacation(email, body));
               addOutput('success', `  ✓ ${email}`);
@@ -4640,7 +4640,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           let errorCount = 0;
 
           for (const u of matchingUsers) {
-            const email = u.email || u.primaryEmail;
+            const email = u.email;
             try {
               await runGoogle(google.gmailUpdateVacation(email, { enableAutoReply: false }));
               addOutput('success', `  ✓ ${email}`);
@@ -4699,9 +4699,9 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       const pattern = filterValue.replace(/\*/g, '.*');
       const regex = new RegExp(`^${pattern}`, 'i');
 
-      return userData.filter((u: any) => {
-        const email = (u.email || u.primaryEmail || '').toLowerCase();
-        const ouPath = (u.orgUnitPath || u.org_unit_path || '/').toLowerCase();
+      return userData.filter((u) => {
+        const email = (u.email || '').toLowerCase();
+        const ouPath = (u.org_unit_path || '/').toLowerCase();
 
         switch (filterField) {
           case 'email': return regex.test(email);
@@ -4766,8 +4766,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
           addOutput('info', `\nBatch Set Signature - ${matchingUsers.length} user(s) matching: ${filter}`);
           addOutput('info', '='.repeat(60));
-          matchingUsers.slice(0, 10).forEach((u: any) => {
-            addOutput('info', `  ${u.email || u.primaryEmail}`);
+          matchingUsers.slice(0, 10).forEach((u) => {
+            addOutput('info', `  ${u.email}`);
           });
           if (matchingUsers.length > 10) {
             addOutput('info', `  ... and ${matchingUsers.length - 10} more`);
@@ -4784,7 +4784,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           let errorCount = 0;
 
           for (const u of matchingUsers) {
-            const email = u.email || u.primaryEmail;
+            const email = u.email;
             try {
               await runGoogle(google.gmailPatchSendAs(email, email, { signature }));
               addOutput('success', `  ✓ ${email}`);
@@ -4846,7 +4846,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           let errorCount = 0;
 
           for (const u of matchingUsers) {
-            const email = u.email || u.primaryEmail;
+            const email = u.email;
             try {
               await runGoogle(google.gmailPatchSendAs(email, email, { signature: '' }));
               addOutput('success', `  ✓ ${email}`);

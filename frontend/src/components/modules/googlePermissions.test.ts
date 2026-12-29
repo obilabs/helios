@@ -10,17 +10,17 @@ const ADMIN = { id: 'admin.googleapis.com', name: 'Admin SDK API' };
 const VAULT = { id: 'vault.googleapis.com', name: 'Google Vault API' };
 const DRIVE = { id: 'drive.googleapis.com', name: 'Google Drive API' };
 const FEATURES: PermissionFeature[] = [
-  { id: 'core', name: 'Connect and sync', does: 'Users and groups.', withoutIt: null, required: true, api: ADMIN,
+  { id: 'core', name: 'Connect and sync', does: 'Users and groups.', without_it: null, required: true, api: ADMIN,
     scopes: [{ scope: `${A}admin.directory.user`, reason: 'r' }, { scope: `${A}admin.directory.group`, reason: 'r' }] },
-  { id: 'vault', name: 'Vault holds', does: 'Holds.', withoutIt: 'No holds.', required: false, api: VAULT, scopes: [{ scope: `${A}ediscovery`, reason: 'r' }] },
-  { id: 'drive', name: 'Drive sharing', does: 'Sharing.', withoutIt: 'No audit.', required: false, api: DRIVE,
+  { id: 'vault', name: 'Vault holds', does: 'Holds.', without_it: 'No holds.', required: false, api: VAULT, scopes: [{ scope: `${A}ediscovery`, reason: 'r' }] },
+  { id: 'drive', name: 'Drive sharing', does: 'Sharing.', without_it: 'No audit.', required: false, api: DRIVE,
     scopes: [{ scope: `${A}drive`, reason: 'r' }, { scope: `${A}drive.readonly`, reason: 'r' }] },
 ];
 
 describe('permission selection', () => {
   it('leaves an opt-in feature unticked and says it is optional', () => {
     const MAIL = { id: 'gmail.googleapis.com', name: 'Gmail API' };
-    const withMail: PermissionFeature[] = [...FEATURES, { id: 'mail_search', name: 'Mail Search', does: 'Finds mail.', withoutIt: 'No search.', required: false, optIn: true, api: MAIL, scopes: [{ scope: `${A}gmail.modify`, reason: 'r' }] }];
+    const withMail: PermissionFeature[] = [...FEATURES, { id: 'mail_search', name: 'Mail Search', does: 'Finds mail.', without_it: 'No search.', required: false, opt_in: true, api: MAIL, scopes: [{ scope: `${A}gmail.modify`, reason: 'r' }] }];
     const sel = defaultSelection(withMail);
     expect(sel.has('mail_search')).toBe(false);
     expect(selectedScopes(withMail, sel)).not.toContain(`${A}gmail.modify`);
@@ -87,13 +87,13 @@ describe('Google APIs', () => {
 
   it('says which API is off, and why features are off', () => {
     expect(grantStatusText({ status: 'api_off', missing: [], api: { name: 'Groups Settings API' } })).toBe('Off: Groups Settings API is turned off');
-    const base: PermissionStatus = { features: [], checkedAt: '2026-12-01T00:00:00Z', missing: [], apisOff: [], projectId: null, enableApisLink: null };
-    const f = (status: 'granted' | 'missing' | 'api_off') => ({ id: status, name: status, does: '', withoutIt: null, required: false, status, scopes: [], missing: [], api: { ...ADMIN, enabled: true, checked: true } });
-    expect(permissionSummary({ ...base, checkedAt: null })).toMatch(/^Not checked yet/);
+    const base: PermissionStatus = { features: [], checked_at: '2026-12-01T00:00:00Z', missing: [], apis_off: [], project_id: null, enable_apis_link: null };
+    const f = (status: 'granted' | 'missing' | 'api_off') => ({ id: status, name: status, does: '', without_it: null, required: false, status, scopes: [], missing: [], api: { ...ADMIN, enabled: true, checked: true } });
+    expect(permissionSummary({ ...base, checked_at: null })).toMatch(/^Not checked yet/);
     expect(permissionSummary({ ...base, features: [f('granted')] })).toBe('Every feature Helios has is on.');
-    expect(permissionSummary({ ...base, features: [f('api_off')], apisOff: [{ id: 'g', name: 'Groups Settings API' }] }))
+    expect(permissionSummary({ ...base, features: [f('api_off')], apis_off: [{ id: 'g', name: 'Groups Settings API' }] }))
       .toBe('1 feature is off: the Groups Settings API is turned off.');
-    expect(permissionSummary({ ...base, features: [f('missing'), f('api_off')], missing: ['a', 'b'], apisOff: [ADMIN, VAULT] }))
+    expect(permissionSummary({ ...base, features: [f('missing'), f('api_off')], missing: ['a', 'b'], apis_off: [ADMIN, VAULT] }))
       .toBe('2 features are off: 2 permissions are not granted and 2 Google APIs are turned off.');
   });
 });

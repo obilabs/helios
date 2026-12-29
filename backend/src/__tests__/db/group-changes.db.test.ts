@@ -289,7 +289,7 @@ run('Group changes (real database)', () => {
       await gm.addGroupMember({ groupId: g, personId: ids.ana, actorId: null, source: 'synced' });
       const { admin, calls } = fakeAdmin({});
       useAdmin(admin);
-      const r = await request(googleApi).delete(`/r/groups/rp-${tag}/members/${encodeURIComponent(email('ana'))}?organizationId=${org}`)
+      const r = await request(googleApi).delete(`/r/groups/rp-${tag}/members/${encodeURIComponent(email('ana'))}?organization_id=${org}`)
         .set(as(ids.tech));
       expect(r.status).toBe(403);
       expect(calls.remove).toHaveLength(0);
@@ -309,7 +309,7 @@ run('Group changes (real database)', () => {
       const add = jest.spyOn(microsoftGraphService, 'addGroupMember').mockResolvedValue(undefined);
       const remove = jest.spyOn(microsoftGraphService, 'removeGroupMember').mockResolvedValue(undefined);
 
-      const r = await request(microsoftApi).post(`/r/groups/${msGroup}/members`).set(as(ids.admin)).send({ userId: msUser });
+      const r = await request(microsoftApi).post(`/r/groups/${msGroup}/members`).set(as(ids.admin)).send({ microsoft_account_id: msUser });
       expect(r.status).toBeLessThan(300);
       expect(add).toHaveBeenCalledTimes(1);
       const rows = await auditRows('group_member.add', `changes_before->>'microsoftGroup' = $3`, [`msg-${tag}`]);

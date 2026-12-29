@@ -689,8 +689,8 @@ PUT    /api/organization/users/:id
 DELETE /api/organization/users/:id
 
 GET    /api/modules
-POST   /api/modules/:slug/enable
-POST   /api/modules/:slug/disable
+POST   /api/v1/modules/:module_slug/enable
+POST   /api/v1/modules/:module_slug/disable
 
 GET    /api/templates
 POST   /api/templates

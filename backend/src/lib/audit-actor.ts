@@ -54,6 +54,27 @@ export function auditActorOf(req: Request): RequestActor {
   return (req as WithActor).auditActor ?? { actorType: 'system' };
 }
 
+/**
+ * The signed-in person behind a request, with the address and browser it came
+ * from, as the fields of `securityAudit.log()`. For routes only a session reaches.
+ */
+export function sessionActor(req: Request): {
+  actorId?: string;
+  actorEmail?: string;
+  actorIp?: string;
+  actorUserAgent?: string;
+  organizationId?: string;
+} {
+  const user = (req as any).user || {};
+  return {
+    actorId: user.userId || user.id || undefined,
+    actorEmail: user.email || undefined,
+    actorIp: req.ip || undefined,
+    actorUserAgent: req.get('User-Agent') || undefined,
+    organizationId: user.organizationId || undefined,
+  };
+}
+
 /** The session's account id, or null when the request was not made by a signed-in person. */
 export function accountActorId(req: Request): string | null {
   const actor = auditActorOf(req);

@@ -35,10 +35,10 @@ export interface FeaturePermissionStatus {
   id: string;
   name: string;
   does: string;
-  withoutIt: string | null;
+  without_it: string | null;
   required: boolean;
   /** Opt-in: unticked at setup and never counted as missing. */
-  optIn: boolean;
+  opt_in: boolean;
   status: FeatureGrantStatus;
   scopes: Array<{ scope: string; reason: string; granted: boolean | null }>;
   /** Scopes Google refused: what the admin needs to add. */
@@ -50,15 +50,15 @@ export interface FeaturePermissionStatus {
 export interface PermissionStatus {
   features: FeaturePermissionStatus[];
   /** When the oldest of the stored answers was checked; null before any check. */
-  checkedAt: string | null;
+  checked_at: string | null;
   /** Every scope Google refused, in catalogue order: one list to paste into Google. */
   missing: string[];
   /** APIs Google said are turned off, once each, in catalogue order. */
-  apisOff: GoogleApi[];
+  apis_off: GoogleApi[];
   /** The service account's Cloud project, when Helios has the key. */
-  projectId: string | null;
-  /** Google's page that turns on every API in `apisOff` at once; null when none is off. */
-  enableApisLink: string | null;
+  project_id: string | null;
+  /** Google's page that turns on every API in `apis_off` at once; null when none is off. */
+  enable_apis_link: string | null;
 }
 
 export function buildPermissionStatus(
@@ -77,13 +77,13 @@ export function buildPermissionStatus(
     const missing = scopes.filter((s) => s.granted === false).map((s) => s.scope);
     let status: FeatureGrantStatus;
     // An opt-in feature that was not granted is a choice, not a fault.
-    if (missing.length > 0 && f.optIn) status = 'not_chosen';
+    if (missing.length > 0 && f.opt_in) status = 'not_chosen';
     else if (missing.length > 0) status = 'missing';
     else if (api.enabled === false) status = 'api_off';
     else if (!checked) status = 'not_checked';
     else if (scopes.some((s) => s.granted !== true) || api.enabled !== true) status = 'unknown';
     else status = 'granted';
-    return { id: f.id, name: f.name, does: f.does, withoutIt: f.withoutIt, required: f.required, optIn: f.optIn === true, status, scopes, missing, api };
+    return { id: f.id, name: f.name, does: f.does, without_it: f.without_it, required: f.required, opt_in: f.opt_in === true, status, scopes, missing, api };
   });
   const known = catalogue.flatMap((f) => f.scopes.map((s) => s.scope));
   const times = grants.filter((g) => known.includes(g.scope)).map((g) => g.checkedAt).sort();
@@ -93,13 +93,13 @@ export function buildPermissionStatus(
     .filter((api, i, all) => all.findIndex((x) => x.id === api.id) === i);
   return {
     features,
-    checkedAt: times.length > 0 ? times[0] : null,
+    checked_at: times.length > 0 ? times[0] : null,
     // Opt-in features are left out: "copy the missing permissions" must never
     // hand an admin a mail scope they did not choose.
     missing: features.filter((f) => f.status !== 'not_chosen').flatMap((f) => f.missing),
-    apisOff,
-    projectId,
-    enableApisLink: apisOff.length > 0 ? enableApisLink(apisOff.map((a) => a.id), projectId) : null,
+    apis_off: apisOff,
+    project_id: projectId,
+    enable_apis_link: apisOff.length > 0 ? enableApisLink(apisOff.map((a) => a.id), projectId) : null,
   };
 }
 

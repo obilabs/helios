@@ -28,21 +28,21 @@ const PAGE = 500;
 // ---- Connection ----
 
 export interface MicrosoftStatus {
-  isConfigured: boolean;
-  isActive: boolean;
-  syncStatus: string;
-  lastSyncAt: string | null;
-  syncError?: string | null;
+  is_configured: boolean;
+  is_active: boolean;
+  sync_status: string;
+  last_sync_at: string | null;
+  sync_error?: string | null;
   stats: { users: number; groups: number; licenses: number };
 }
 
 export const microsoftStatus = (): Promise<MicrosoftStatus> => api<MicrosoftStatus>(MICROSOFT_STATUS_PATH);
 
 /** `microsoft_tenant_id` is Microsoft's Directory (tenant) ID. */
-export interface MicrosoftCredentials { microsoft_tenant_id: string; clientId: string; clientSecret: string }
+export interface MicrosoftCredentials { microsoft_tenant_id: string; client_id: string; client_secret: string }
 
 /** Test credentials without saving them; a refusal throws (400 `connection_failed`, the reason for people). */
-export const testMicrosoftConnection = <T = unknown>(creds: MicrosoftCredentials): Promise<{ message: string; details?: T }> =>
+export const testMicrosoftConnection = (creds: MicrosoftCredentials): Promise<{ message: string; details?: { display_name?: string } }> =>
   api(MICROSOFT_TEST_PATH, { method: 'POST', json: creds });
 
 /** Save the credentials and start the first sync. */
@@ -95,28 +95,125 @@ export const listMicrosoftGroups = (): Promise<MicrosoftGroupRow[]> =>
 export const microsoftGroup = (id: string): Promise<MicrosoftGroupDetail> =>
   api<MicrosoftGroupDetail>(microsoftGroupPath(id));
 
-/** The group Microsoft created (Graph's group object). */
-export const createMicrosoftGroup = (body: Record<string, unknown>): Promise<Record<string, unknown>> =>
-  api<Record<string, unknown>>(MICROSOFT_GROUPS_PATH, { method: 'POST', json: body });
+/** The fields of a group Helios sets in Microsoft 365. */
+export interface MicrosoftGroupChanges {
+  display_name?: string;
+  description?: string | null;
+  mail_nickname?: string;
+}
 
-export const updateMicrosoftGroup = (id: string, body: Record<string, unknown>) =>
+export interface NewMicrosoftGroup extends MicrosoftGroupChanges {
+  display_name: string;
+  security_enabled?: boolean;
+  mail_enabled?: boolean;
+  group_types?: string[];
+}
+
+/** The group Microsoft created; `ms_id` is Microsoft's id for it. */
+export interface CreatedMicrosoftGroup { ms_id: string; display_name: string; mail: string | null }
+
+export const createMicrosoftGroup = (body: NewMicrosoftGroup): Promise<CreatedMicrosoftGroup> =>
+  api<CreatedMicrosoftGroup>(MICROSOFT_GROUPS_PATH, { method: 'POST', json: body });
+
+export const updateMicrosoftGroup = (id: string, body: MicrosoftGroupChanges) =>
   api(microsoftGroupPath(id), { method: 'PATCH', json: body });
 
 export const deleteMicrosoftGroup = (id: string) => api(microsoftGroupPath(id), { method: 'DELETE' });
 
-export const addMicrosoftGroupMember = (groupId: string, userId: string) =>
-  api(microsoftGroupMembersPath(groupId), { method: 'POST', json: { userId } });
+export const addMicrosoftGroupMember = (groupId: string, accountId: string) =>
+  api(microsoftGroupMembersPath(groupId), { method: 'POST', json: { microsoft_account_id: accountId } });
 
-export const removeMicrosoftGroupMember = (groupId: string, userId: string) =>
-  api(microsoftGroupMemberPath(groupId, userId), { method: 'DELETE' });
+export const removeMicrosoftGroupMember = (groupId: string, accountId: string) =>
+  api(microsoftGroupMemberPath(groupId, accountId), { method: 'DELETE' });
 
 // ---- Migration to Google Workspace ----
 
-export const migrationPlan = <T = unknown>(): Promise<T> => api<T>(MICROSOFT_MIGRATION_PLAN_PATH);
-export const migrationStatus = <T = unknown>(): Promise<T> => api<T>(MICROSOFT_MIGRATION_STATUS_PATH);
+/** Where one Microsoft 365 mailbox goes. */
+export interface MigrationTarget {
+  source_microsoft_365_id: string;
+  source_upn: string | null;
+  source_email: string;
+  source_name: string;
+  target_google_email: string | null;
+  target_exists: boolean;
+  transfer: { mail: boolean; drive: boolean; calendar: boolean; contacts: boolean };
+  destination_type: 'mailbox' | 'group' | 'delegated';
+  status: 'unmapped' | 'ready';
+}
+
+export interface MigrationPlan {
+  organization_id: string;
+  generated_at: string;
+  targets: MigrationTarget[];
+}
+
+export interface MigrationPlanValidation {
+  ok: boolean;
+  unmapped: string[];
+  missing_destination: string[];
+  ready_count: number;
+}
+
+export interface MigrationPlanReply {
+  plan: MigrationPlan;
+  validation: MigrationPlanValidation;
+  /**
+   * A plan is saved, but an earlier version of Helios saved it and it can no
+   * longer be read: `plan` is a fresh default until one is saved again.
+   */
+  saved_plan_outdated: boolean;
+}
+
+export interface MigrationProvisionResult {
+  execute: boolean;
+  created: number;
+  would_create: number;
+  results: Array<{ source: string; target?: string; action: string; error?: string }>;
+}
+
+export interface MigrationUserProgress {
+  user: string;
+  execution_id: string | null;
+  total: number;
+  failures: number;
+  by_name: Record<string, number>;
+  first_activity?: string;
+  last_activity?: string;
+}
+
+export interface MigrationFailure {
+  timestamp?: string;
+  execution_id?: string;
+  user?: string;
+  source?: string;
+  target?: string;
+  reason?: string;
+}
+
+/** What Google's Data Migration service reports. */
+export interface MigrationStatus {
+  /** The window the server actually searched, in days. */
+  window_days?: number;
+  summary?: {
+    total: number;
+    failures: number;
+    by_name: Record<string, number>;
+    window_start: string;
+    window_end: string;
+    pages_fetched?: number;
+    truncated?: boolean;
+  };
+  failures?: MigrationFailure[];
+  by_user?: MigrationUserProgress[];
+}
+
+export const migrationPlan = (): Promise<MigrationPlanReply> => api<MigrationPlanReply>(MICROSOFT_MIGRATION_PLAN_PATH);
+export const saveMigrationPlan = (plan: MigrationPlan): Promise<Pick<MigrationPlanReply, 'plan' | 'validation'>> =>
+  api<Pick<MigrationPlanReply, 'plan' | 'validation'>>(MICROSOFT_MIGRATION_PLAN_PATH, { method: 'PUT', json: { plan } });
+export const migrationStatus = (): Promise<MigrationStatus> => api<MigrationStatus>(MICROSOFT_MIGRATION_STATUS_PATH);
 /** A dry run unless `execute`. */
-export const provisionMigration = <T = unknown>(execute: boolean): Promise<T> =>
-  api<T>(`${MICROSOFT_MIGRATION_PROVISION_PATH}${execute ? '?execute=true' : ''}`, { method: 'POST' });
+export const provisionMigration = (execute: boolean): Promise<MigrationProvisionResult> =>
+  api<MigrationProvisionResult>(`${MICROSOFT_MIGRATION_PROVISION_PATH}${execute ? '?execute=true' : ''}`, { method: 'POST' });
 
 // ---- Licences (Google Workspace and Microsoft 365) ----
 
@@ -175,8 +272,8 @@ export function googleLicenseChoices(licenses: LicenseRow[]): Array<{ skuId: str
 export const licenseOverview = (): Promise<LicenseOverview> => api<LicenseOverview>(LICENSES_PATH);
 
 /** Everyone holding a Google licence, every page. */
-export const listLicenseUsers = <T = unknown>(productId: string, skuId: string): Promise<T[]> =>
-  apiAll<T>(`${licenseUsersPath(productId, skuId)}?limit=${PAGE}`);
+export const listLicenseUsers = (productId: string, skuId: string): Promise<Array<{ email: string }>> =>
+  apiAll<{ email: string }>(`${licenseUsersPath(productId, skuId)}?limit=${PAGE}`);
 
 // ---- Workspaces ----
 

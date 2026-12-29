@@ -47,7 +47,7 @@ helios gw users list
 helios gw sync users
 
 # Get organization stats
-helios api GET /api/v1/google-workspace/organization-stats/{organizationId}
+helios api GET /api/v1/google-workspace/organization-stats/{organization_id}
 ```
 
 ---
@@ -324,24 +324,24 @@ These are convenience wrappers around common operations:
 To read users live from Google, use the proxy
 (`GET /api/v1/google/admin/directory/v1/users?customer=my_customer`).
 ```
-GET    /api/v1/google-workspace/cached-users/{organizationId}
+GET    /api/v1/google-workspace/cached-users/{organization_id}
 POST   /api/v1/google-workspace/sync-now
 ```
 
 ### Group Operations
 ```
-GET    /api/v1/google-workspace/groups/{organizationId}
+GET    /api/v1/google-workspace/groups/{organization_id}
 POST   /api/v1/google-workspace/groups
-PATCH  /api/v1/google-workspace/groups/{groupId}
-GET    /api/v1/google-workspace/groups/{groupId}/members
-POST   /api/v1/google-workspace/groups/{groupId}/members
-DELETE /api/v1/google-workspace/groups/{groupId}/members/{email}
+PATCH  /api/v1/google-workspace/groups/{group_id}
+GET    /api/v1/google-workspace/groups/{group_id}/members
+POST   /api/v1/google-workspace/groups/{group_id}/members
+DELETE /api/v1/google-workspace/groups/{group_id}/members/{member_email}
 POST   /api/v1/google-workspace/sync-groups
 ```
 
 ### Organizational Units
 ```
-GET    /api/v1/google-workspace/org-units/{organizationId}
+GET    /api/v1/google-workspace/org-units/{organization_id}
 POST   /api/v1/google-workspace/sync-org-units
 ```
 
@@ -349,8 +349,8 @@ POST   /api/v1/google-workspace/sync-org-units
 ```
 POST   /api/v1/google-workspace/setup
 POST   /api/v1/google-workspace/test-connection
-GET    /api/v1/google-workspace/module-status/{organizationId}
-POST   /api/v1/google-workspace/disable/{organizationId}
+GET    /api/v1/google-workspace/module-status/{organization_id}
+POST   /api/v1/google-workspace/disable/{organization_id}
 ```
 
 ---
@@ -468,4 +468,4 @@ For Google Workspace API documentation:
 For Helios transparent proxy issues:
 - Check audit logs: Settings > Audit Logs
 - Review backend logs: `docker logs helios_backend`
-- Test connection: `helios api GET /api/v1/google-workspace/module-status/{orgId}`
+- Test connection: `helios api GET /api/v1/google-workspace/module-status/{organization_id}`

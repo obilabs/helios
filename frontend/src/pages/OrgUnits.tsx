@@ -123,7 +123,7 @@ export function OrgUnits({ organizationId, customLabel }: OrgUnitsProps) {
             {getSyncStatusBadge()}
             <span className="stat-item">
               <span className="stat-icon"><User size={14} /></span>
-              {unit.userCount || 0} users
+              {unit.platformAccountCount || 0} users
             </span>
             {hasChildren && (
               <span className="stat-item">

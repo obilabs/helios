@@ -22,7 +22,7 @@ describe("a person's groups", () => {
     let member = false;
     const api = fakeApi({
       [`GET ${ORG}/sync-settings`]: ok({}),
-      'GET /api/v1/microsoft/status': ok({ isConfigured: false }),
+      'GET /api/v1/microsoft/status': ok({ is_configured: false }),
       [`GET ${ORG}/users/p1/groups`]: () => page(member ? [TEAM] : []),
       'GET /api/v1/organization/groups': page([TEAM]),
       'POST /api/v1/organization/groups/g1/members': () => { member = true; return ok({ id: 'm1' }, 201); },
@@ -57,7 +57,7 @@ describe("a person's security", () => {
 
   async function open(security: () => object, more = {}) {
     const api = fakeApi({
-      [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ isConfigured: false }),
+      [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
       [`GET ${ORG}/users/p1/groups`]: page([]),
       [`GET ${SECURITY}`]: () => ok({ email: 'pat@example.com', passkeys: null, connected_apps: [], ...security() }), ...more,
     });
@@ -147,7 +147,7 @@ describe("a person's security", () => {
 describe("a person's initial password", () => {
   it('is revealed with the time it was made', async () => {
     fakeApi({
-      [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ isConfigured: false }),
+      [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
       'GET /api/v1/initial-passwords/pat%40example.com': ok({ email: 'pat@example.com', password: 'Winter-2026', created_at: '2026-12-01T12:00:00Z', previously_revealed: false }),
     });
     const { user } = renderPage(<UserSlideOut user={PERSON} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] });

@@ -88,7 +88,7 @@ run('Microsoft-side lists and workspaces (real database)', () => {
       const u = await db.query(
         `INSERT INTO ms_synced_users (organization_id, ms_id, display_name, assigned_licenses)
          VALUES ($1, $2, $3, $4) RETURNING id`,
-        [org, `msu-${n}-${tag}`, name, JSON.stringify([{ skuId: `sku-1-${tag}` }, { skuId: `sku-2-${tag}` }, { skuId: `sku-3-${tag}` }])],
+        [org, `msu-${n}-${tag}`, name, JSON.stringify([{ sku_id: `sku-1-${tag}` }, { sku_id: `sku-2-${tag}` }, { sku_id: `sku-3-${tag}` }])],
       );
       if (n === 1) userA = u.rows[0].id;
       await db.query(

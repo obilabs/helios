@@ -211,7 +211,7 @@ Dashboard > Sync Now button
 # Via API
 POST /api/google-workspace/sync-now
 {
-  "organizationId": "<uuid>"
+  "organization_id": "<uuid>"
 }
 
 # Via CLI

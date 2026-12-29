@@ -169,11 +169,11 @@ export class GoogleScopeGrantsService {
       }
 
       const status = buildPermissionStatus(PERMISSION_FEATURES, grants, apiStates, creds.project_id ?? null);
-      if (status.missing.length > 0 || status.apisOff.length > 0) {
+      if (status.missing.length > 0 || status.apis_off.length > 0) {
         logger.info('Google permission check: some features are off', {
           organizationId,
           missingPermissions: status.features.filter((f) => f.status === 'missing').map((f) => f.id),
-          apisOff: status.apisOff.map((a) => a.id),
+          apisOff: status.apis_off.map((a) => a.id),
         });
       }
       return status;

@@ -12,14 +12,21 @@ import { encryptionService } from './encryption.service.js';
 // (OFF mode is a straight passthrough); tests opt in via useGraphReplay() and
 // HELIOS_GRAPH_RECORD=1 captures sanitized fixtures. See testing/graph-replay.ts.
 import { GraphRecordReplayHandler } from '../testing/graph-replay.js';
-// Graph's own field names for a user and a licence live in the mapper only.
+// Graph's own field names for a user, a group and a licence live in the mapper only.
 import {
+  GRAPH_GROUP_SELECT,
   GRAPH_USER_SELECT,
+  fromGraphOrganization,
+  toGraphGroupChanges,
+  toGraphNewGroup,
   toGraphNewUser,
   toGraphUserChanges,
+  type GraphGroup,
   type GraphLicense,
   type GraphUser,
+  type MicrosoftGroupChanges,
   type MicrosoftUserChanges,
+  type NewMicrosoftGroup,
   type NewMicrosoftUser,
 } from '../lib/microsoft-graph-user.js';
 
@@ -34,19 +41,6 @@ export interface MicrosoftCredentials {
 }
 
 /**
- * Microsoft Graph group object
- */
-export interface MicrosoftGroup {
-  id: string;
-  displayName: string;
-  description?: string;
-  mail?: string;
-  mailEnabled: boolean;
-  securityEnabled: boolean;
-  groupTypes?: string[];
-}
-
-/**
  * Connection test result
  */
 export interface ConnectionTestResult {
@@ -54,7 +48,7 @@ export interface ConnectionTestResult {
   message: string;
   details?: {
     microsoft_tenant_id: string;
-    displayName?: string;
+    display_name?: string;
   };
   error?: string;
 }
@@ -246,7 +240,7 @@ export class MicrosoftGraphService {
         message: 'Successfully connected to Microsoft 365',
         details: {
           microsoft_tenant_id: credentials.microsoftTenantId,
-          displayName: org.value?.[0]?.displayName || 'Unknown',
+          display_name: fromGraphOrganization(org.value?.[0]).display_name || 'Unknown',
         },
       };
     } catch (error: any) {
@@ -523,12 +517,12 @@ export class MicrosoftGraphService {
   /**
    * Get all groups
    */
-  async listGroups(): Promise<MicrosoftGroup[]> {
+  async listGroups(): Promise<GraphGroup[]> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
 
-    const groups: MicrosoftGroup[] = [];
+    const groups: GraphGroup[] = [];
     let nextLink: string | undefined = undefined;
 
     do {
@@ -536,7 +530,7 @@ export class MicrosoftGraphService {
         ? await this.graphClient.api(nextLink).get()
         : await this.graphClient
             .api('/groups')
-            .select('id,displayName,description,mail,mailEnabled,securityEnabled,groupTypes')
+            .select(GRAPH_GROUP_SELECT)
             .top(100)
             .get();
 
@@ -550,7 +544,7 @@ export class MicrosoftGraphService {
   /**
    * Get a single group by ID
    */
-  async getGroup(groupId: string): Promise<MicrosoftGroup | null> {
+  async getGroup(groupId: string): Promise<GraphGroup | null> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
@@ -558,7 +552,7 @@ export class MicrosoftGraphService {
     try {
       return await this.graphClient
         .api(`/groups/${groupId}`)
-        .select('id,displayName,description,mail,mailEnabled,securityEnabled,groupTypes')
+        .select(GRAPH_GROUP_SELECT)
         .get();
     } catch (error: any) {
       if (error.statusCode === 404) {
@@ -602,41 +596,27 @@ export class MicrosoftGraphService {
   /**
    * Create a security group
    */
-  async createGroup(groupData: {
-    displayName: string;
-    description?: string;
-    mailEnabled?: boolean;
-    mailNickname?: string;
-    securityEnabled?: boolean;
-  }): Promise<MicrosoftGroup> {
+  async createGroup(group: NewMicrosoftGroup): Promise<GraphGroup> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
 
-    const newGroup = {
-      displayName: groupData.displayName,
-      description: groupData.description,
-      mailEnabled: groupData.mailEnabled ?? false,
-      mailNickname: groupData.mailNickname || groupData.displayName.toLowerCase().replace(/\s+/g, '-'),
-      securityEnabled: groupData.securityEnabled ?? true,
-    };
-
-    return await this.graphClient.api('/groups').post(newGroup);
+    return await this.graphClient.api('/groups').post(toGraphNewGroup(group));
   }
 
   /**
-   * Update a group's editable metadata (displayName / description / mailNickname).
+   * Update a group's name, description or mail nickname.
    * PATCH /groups/{id} returns 204 No Content.
    */
   async updateGroup(
     groupId: string,
-    updates: { displayName?: string; description?: string; mailNickname?: string },
+    changes: MicrosoftGroupChanges,
   ): Promise<void> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
 
-    await this.graphClient.api(`/groups/${groupId}`).patch(updates);
+    await this.graphClient.api(`/groups/${groupId}`).patch(toGraphGroupChanges(changes));
   }
 
   /**

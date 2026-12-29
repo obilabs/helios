@@ -24,8 +24,8 @@ import { useTabPersistence } from '../hooks/useTabPersistence';
 import { AlertTriangle, Package, Building2, Shield, Lock, Palette, Settings as SettingsIcon, Key, Search as SearchIcon, RefreshCw, BarChart3, Info, MoreVertical, Power, Database, Bot, ToggleLeft, Link, Book, Terminal, Mail } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { ApiError, authFetch, messageOf } from '../config/api';
-import { disableGoogleWorkspace, enableGoogleWorkspace, googleModuleStatus, syncGoogleNow, testGoogleConnection } from '../lib/googleWorkspaceApi';
-import { microsoftStatus as loadMicrosoftStatus, startMicrosoftSync } from '../lib/microsoftApi';
+import { disableGoogleWorkspace, enableGoogleWorkspace, googleModuleStatus, syncGoogleNow, testGoogleConnection, type GoogleModuleStatus } from '../lib/googleWorkspaceApi';
+import { microsoftStatus as loadMicrosoftStatus, startMicrosoftSync, type MicrosoftStatus } from '../lib/microsoftApi';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
 import { errorText } from '../lib/errorText';
@@ -37,16 +37,6 @@ interface SettingsProps {
   organizationId: string;
   currentUser?: any;
   onAIConfigChange?: () => void;
-}
-
-interface ModuleStatus {
-  isEnabled: boolean;
-  hasCredentials?: boolean;
-  isConfigured?: boolean;
-  userCount: number;
-  lastSync: string | null;
-  configuration: any;
-  updatedAt?: string;
 }
 
 type SettingsTabId = 'modules' | 'organization' | 'roles' | 'security' | 'email' | 'customization' | 'masterdata' | 'ai' | 'advanced';
@@ -161,23 +151,18 @@ export function Settings({ organizationName, domain, organizationId, currentUser
     && syncSettings.deletionPolicy !== '' && Object.values(syncSettings.fieldOwnership).every((owner) => owner !== '');
 
 
-  const [googleWorkspaceStatus, setGoogleWorkspaceStatus] = useState<ModuleStatus>({
-    isEnabled: false,
-    userCount: 0,
-    lastSync: null,
+  const [googleWorkspaceStatus, setGoogleWorkspaceStatus] = useState<Pick<GoogleModuleStatus, 'is_enabled' | 'has_credentials' | 'platform_account_count' | 'last_sync' | 'configuration'>>({
+    is_enabled: false,
+    has_credentials: false,
+    platform_account_count: 0,
+    last_sync: null,
     configuration: null
   });
-  const [microsoftStatus, setMicrosoftStatus] = useState<{
-    isConfigured: boolean;
-    isActive: boolean;
-    syncStatus: string;
-    lastSyncAt: string | null;
-    stats: { users: number; groups: number; licenses: number };
-  }>({
-    isConfigured: false,
-    isActive: false,
-    syncStatus: 'not_configured',
-    lastSyncAt: null,
+  const [microsoftStatus, setMicrosoftStatus] = useState<MicrosoftStatus>({
+    is_configured: false,
+    is_active: false,
+    sync_status: 'not_configured',
+    last_sync_at: null,
     stats: { users: 0, groups: 0, licenses: 0 }
   });
   const [isLoadingStatus, setIsLoadingStatus] = useState(true);
@@ -200,7 +185,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
 
       // Fetch both Google and Microsoft status in parallel
       const [gwStatus, msStatus] = await Promise.all([
-        googleModuleStatus<ModuleStatus>(organizationId).catch((err) => {
+        googleModuleStatus(organizationId).catch((err) => {
           console.error('Failed to fetch Google Workspace status:', err);
           return null;
         }),
@@ -363,9 +348,9 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                       <div className="module-details">
                         <h3>Google Workspace</h3>
                         <p>Manage users, groups, and settings</p>
-                        {googleWorkspaceStatus.isEnabled && (
+                        {googleWorkspaceStatus.is_enabled && (
                           <p style={{ fontSize: '0.875rem', color: '#666', marginTop: '4px' }}>
-                            {googleWorkspaceStatus.userCount} user{googleWorkspaceStatus.userCount !== 1 ? 's' : ''} synced
+                            {googleWorkspaceStatus.platform_account_count} user{googleWorkspaceStatus.platform_account_count !== 1 ? 's' : ''} synced
                           </p>
                         )}
                       </div>
@@ -377,7 +362,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                         <>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             {/* Connection Status Indicator */}
-                            {googleWorkspaceStatus.isEnabled && (
+                            {googleWorkspaceStatus.is_enabled && (
                               <div
                                 style={{
                                   width: '10px',
@@ -390,12 +375,12 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                                 title={googleWorkspaceStatus.configuration ? 'Connected' : 'Not configured'}
                               />
                             )}
-                            <span className={`status-badge ${googleWorkspaceStatus.isEnabled ? 'enabled' : 'disabled'}`}>
-                              {googleWorkspaceStatus.isEnabled ? 'Enabled' : 'Disabled'}
+                            <span className={`status-badge ${googleWorkspaceStatus.is_enabled ? 'enabled' : 'disabled'}`}>
+                              {googleWorkspaceStatus.is_enabled ? 'Enabled' : 'Disabled'}
                             </span>
                           </div>
-                          {!googleWorkspaceStatus.isEnabled && (
-                            googleWorkspaceStatus.hasCredentials ? (
+                          {!googleWorkspaceStatus.is_enabled && (
+                            googleWorkspaceStatus.has_credentials ? (
                               // Credentials already exist — enable in place and
                               // offer reconfigure, rather than re-running setup.
                               <div className="module-actions">
@@ -430,7 +415,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                               </button>
                             )
                           )}
-                          {googleWorkspaceStatus.isEnabled && (
+                          {googleWorkspaceStatus.is_enabled && (
                             <div className="module-actions">
                               <button
                                 className="btn btn-info"
@@ -462,12 +447,12 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                                 className="btn btn-success"
                                 onClick={async () => {
                                   try {
-                                    const data = await testGoogleConnection({ organizationId, domain });
+                                    const data = await testGoogleConnection({ organization_id: organizationId, domain });
                                     setGoogleActionResult({
                                       ok: true,
                                       title: 'Connection successful',
                                       lines: [
-                                        `Project: ${data?.details?.projectId}`,
+                                        `Project: ${data?.details?.project_id}`,
                                         `Domain: ${data?.details?.domain}`,
                                       ],
                                     });
@@ -543,25 +528,25 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                         ))}
                       </div>
                     )}
-                    {googleWorkspaceStatus.isEnabled && <GooglePermissionsPanel />}
-                    {googleWorkspaceStatus.isEnabled && (
+                    {googleWorkspaceStatus.is_enabled && <GooglePermissionsPanel />}
+                    {googleWorkspaceStatus.is_enabled && (
                       <div style={{ marginTop: '12px', padding: '12px', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: '6px' }}>
                         <div style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: '600', marginBottom: '6px' }}>
                           Configuration Details:
                         </div>
-                        {googleWorkspaceStatus.configuration?.projectId && (
+                        {googleWorkspaceStatus.configuration?.project_id && (
                           <div style={{ fontSize: '0.75rem', color: '#166534', marginBottom: '4px' }}>
-                            <strong>Project ID:</strong> <code style={{ background: '#dcfce7', padding: '2px 6px', borderRadius: '3px' }}>{googleWorkspaceStatus.configuration.projectId}</code>
+                            <strong>Project ID:</strong> <code style={{ background: '#dcfce7', padding: '2px 6px', borderRadius: '3px' }}>{googleWorkspaceStatus.configuration.project_id}</code>
                           </div>
                         )}
-                        {googleWorkspaceStatus.configuration?.clientEmail && (
+                        {googleWorkspaceStatus.configuration?.client_email && (
                           <div style={{ fontSize: '0.75rem', color: '#166534', marginBottom: '4px' }}>
-                            <strong>Service Account:</strong> <code style={{ background: '#dcfce7', padding: '2px 6px', borderRadius: '3px', fontSize: '0.7rem' }}>{googleWorkspaceStatus.configuration.clientEmail}</code>
+                            <strong>Service Account:</strong> <code style={{ background: '#dcfce7', padding: '2px 6px', borderRadius: '3px', fontSize: '0.7rem' }}>{googleWorkspaceStatus.configuration.client_email}</code>
                           </div>
                         )}
-                        {googleWorkspaceStatus.lastSync && (
+                        {googleWorkspaceStatus.last_sync && (
                           <div style={{ fontSize: '0.75rem', color: '#166534', marginTop: '6px' }}>
-                            <strong>Last synced:</strong> {new Date(googleWorkspaceStatus.lastSync).toLocaleString()}
+                            <strong>Last synced:</strong> {new Date(googleWorkspaceStatus.last_sync).toLocaleString()}
                           </div>
                         )}
                       </div>
@@ -577,7 +562,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                       <div className="module-details">
                         <h3>Microsoft 365</h3>
                         <p>Manage Entra ID users, groups, and licenses</p>
-                        {microsoftStatus.isConfigured && (
+                        {microsoftStatus.is_configured && (
                           <p style={{ fontSize: '0.875rem', color: '#666', marginTop: '4px' }}>
                             {microsoftStatus.stats.users} user{microsoftStatus.stats.users !== 1 ? 's' : ''} synced
                           </p>
@@ -590,23 +575,23 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                       ) : (
                         <>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            {microsoftStatus.isConfigured && (
+                            {microsoftStatus.is_configured && (
                               <div
                                 style={{
                                   width: '10px',
                                   height: '10px',
                                   borderRadius: '50%',
-                                  backgroundColor: microsoftStatus.isActive ? 'var(--color-success)' : 'var(--color-warning)',
-                                  boxShadow: microsoftStatus.isActive ? '0 0 5px rgba(16, 185, 129,0.5)' : '0 0 5px rgba(245, 158, 11,0.5)'
+                                  backgroundColor: microsoftStatus.is_active ? 'var(--color-success)' : 'var(--color-warning)',
+                                  boxShadow: microsoftStatus.is_active ? '0 0 5px rgba(16, 185, 129,0.5)' : '0 0 5px rgba(245, 158, 11,0.5)'
                                 }}
-                                title={microsoftStatus.isActive ? 'Connected' : 'Inactive'}
+                                title={microsoftStatus.is_active ? 'Connected' : 'Inactive'}
                               />
                             )}
-                            <span className={`status-badge ${microsoftStatus.isConfigured ? 'enabled' : 'disabled'}`}>
-                              {microsoftStatus.isConfigured ? 'Enabled' : 'Disabled'}
+                            <span className={`status-badge ${microsoftStatus.is_configured ? 'enabled' : 'disabled'}`}>
+                              {microsoftStatus.is_configured ? 'Enabled' : 'Disabled'}
                             </span>
                           </div>
-                          {!microsoftStatus.isConfigured && (
+                          {!microsoftStatus.is_configured && (
                             <button
                               className="enable-btn"
                               onClick={() => {
@@ -617,7 +602,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                               Enable
                             </button>
                           )}
-                          {microsoftStatus.isConfigured && (
+                          {microsoftStatus.is_configured && (
                             <div className="module-actions">
                               <button
                                 className="btn btn-info"
@@ -646,17 +631,17 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                       <span className="feature-tag">User Management</span>
                       <span className="feature-tag">License Management</span>
                     </div>
-                    {microsoftStatus.isConfigured && (
+                    {microsoftStatus.is_configured && (
                       <div style={{ marginTop: '12px', padding: '12px', background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '6px' }}>
                         <div style={{ fontSize: '0.75rem', color: '#1d4ed8', fontWeight: '600', marginBottom: '6px' }}>
-                          Sync Status: {microsoftStatus.syncStatus}
+                          Sync Status: {microsoftStatus.sync_status}
                         </div>
                         <div style={{ fontSize: '0.75rem', color: '#1e40af', marginBottom: '4px' }}>
                           <strong>Users:</strong> {microsoftStatus.stats.users} | <strong>Groups:</strong> {microsoftStatus.stats.groups} | <strong>Licenses:</strong> {microsoftStatus.stats.licenses}
                         </div>
-                        {microsoftStatus.lastSyncAt && (
+                        {microsoftStatus.last_sync_at && (
                           <div style={{ fontSize: '0.75rem', color: '#1e40af', marginTop: '6px' }}>
-                            <strong>Last synced:</strong> {new Date(microsoftStatus.lastSyncAt).toLocaleString()}
+                            <strong>Last synced:</strong> {new Date(microsoftStatus.last_sync_at).toLocaleString()}
                           </div>
                         )}
                       </div>

@@ -233,8 +233,8 @@ The transfer's live progress lives in Google — check it either place:
   **per-item failure detail** (source → target + reason) so you can watch the
   transfer — and see *what* failed — without leaving Helios. The endpoint pages
   through the whole audit window so the counts are true totals rather than a
-  single 1000-event page; for a very large migration it caps at `maxPages`
-  (default 30, override with `?maxPages=N`) and flags the result `truncated`.
+  single 1000-event page; for a very large migration it caps at `max_pages`
+  (default 30, override with `?max_pages=N`) and flags the result `truncated`.
 - **Programmatically:** the Admin
   SDK Reports API, `Activities.list(applicationName=data_migration)`, using the
   `admin.reports.audit.readonly` scope Helios already holds. It carries setup

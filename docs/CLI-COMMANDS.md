@@ -207,7 +207,7 @@ Make direct REST API calls to any Helios endpoint.
 helios api GET /api/v1/organization/users
 
 # POST request
-helios api POST /api/v1/google-workspace/sync-now '{"organizationId":"..."}'
+helios api POST /api/v1/google-workspace/sync-now '{"organization_id":"..."}'
 
 # PATCH request
 helios api PATCH /api/v1/organization/users/123 '{"first_name":"John"}'

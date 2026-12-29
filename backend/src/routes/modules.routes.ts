@@ -13,6 +13,9 @@ import { forgetAllowedImpersonationDomains } from '../lib/google-delegation-subj
 import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { orgOf, refuseBadId } from '../lib/signature-replies.js';
 import { serviceFailureText } from '../lib/service-reply.js';
+import { moduleConfigReply, type GoogleModuleConfig } from '../lib/google-user.js';
+import { MODULE_CONFIG_NAMES, MODULE_CREDENTIAL_NAMES } from '../lib/platform-names.js';
+import { refuseRetiredNames, retiredNamesCheck } from '../lib/retired-names.js';
 
 /*
  * Replies are core's shapes (lib/api-reply.ts):
@@ -23,6 +26,7 @@ import { serviceFailureText } from '../lib/service-reply.js';
  *   400 invalid_request          `limit` outside 1 to 500, or a cursor this server did not issue
  *   400 invalid_id               the module id in the path is not a UUID
  *   400 validation_failed        the service account, admin address or domain is missing
+ *   400 invalid_request          a field under its old name; the message names the new one
  *   400 already_enabled, already_disabled
  *   400 connection_failed        Google refused the test (Helios's own explanation)
  *   400 not_configured           a sync before Google Workspace is configured
@@ -56,13 +60,23 @@ const router = Router();
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
  *                 data:
  *                   type: array
  *                   items:
- *                     $ref: '#/components/schemas/Module'
+ *                     type: object
+ *                     properties:
+ *                       id: { type: string, format: uuid }
+ *                       name: { type: string }
+ *                       slug: { type: string }
+ *                       description: { type: string }
+ *                       version: { type: string }
+ *                       icon: { type: string, nullable: true }
+ *                       is_available: { type: boolean }
+ *                       is_enabled: { type: boolean }
+ *                       config: { type: object, nullable: true, description: "The module's settings, for a session that may read settings" }
+ *                       enabled_at: { type: string, format: date-time, nullable: true }
+ *                       stats: { type: object }
+ *                 next_cursor: { type: string, nullable: true }
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       500:
@@ -123,11 +137,11 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
         description: module.description,
         version: module.version,
         icon: module.icon,
-        isAvailable: module.is_available,
-        isEnabled: module.is_enabled,
+        is_available: module.is_available,
+        is_enabled: module.is_enabled,
         // The module's settings (domain, admin address) are settings:read.
-        config: sessionHolds(req.user, 'settings:read') ? module.config : undefined,
-        enabledAt: module.enabled_at,
+        config: sessionHolds(req.user, 'settings:read') ? moduleConfigReply(module.config) : undefined,
+        enabled_at: module.enabled_at,
         stats
       };
     }));
@@ -198,11 +212,11 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
         description: module.description,
         version: module.version,
         icon: module.icon,
-        isAvailable: module.is_available,
-        isEnabled: module.is_enabled,
+        is_available: module.is_available,
+        is_enabled: module.is_enabled,
         // The module's settings (domain, admin address) are settings:read.
-        config: sessionHolds(req.user, 'settings:read') ? module.config : undefined,
-        enabledAt: module.enabled_at,
+        config: sessionHolds(req.user, 'settings:read') ? moduleConfigReply(module.config) : undefined,
+        enabled_at: module.enabled_at,
         stats
     });
   } catch {
@@ -211,9 +225,11 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
   }
 });
 
+const refusedOldConfigName = retiredNamesCheck(MODULE_CONFIG_NAMES);
+
 /**
  * @openapi
- * /modules/{moduleSlug}/enable:
+ * /modules/{module_slug}/enable:
  *   post:
  *     summary: Enable a module
  *     description: Enable a module for the organization. Requires admin permission.
@@ -222,7 +238,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: moduleSlug
+ *         name: module_slug
  *         required: true
  *         schema:
  *           type: string
@@ -235,7 +251,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
  *             properties:
  *               config:
  *                 type: object
- *                 description: Module-specific configuration
+ *                 description: "The module's settings. For Google Workspace: `domain`, `admin_email`, `project_id`, `client_email`"
  *     responses:
  *       200:
  *         description: Module enabled successfully
@@ -244,11 +260,12 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
- *                 message:
- *                   type: string
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     slug: { type: string }
+ *                     name: { type: string }
+ *                     is_enabled: { type: boolean }
  *       400:
  *         description: Module already enabled
  *       401:
@@ -260,12 +277,13 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/:moduleSlug/enable', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/:module_slug/enable', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    const { moduleSlug } = req.params;
+    const { module_slug: moduleSlug } = req.params;
     const { config } = req.body ?? {};
+    if (refusedOldConfigName(res, config)) return;
 
     // Get module from modules table
     const moduleResult = await db.query(`
@@ -311,7 +329,7 @@ router.post('/:moduleSlug/enable', requirePermission('admin:full'), async (req: 
       moduleName: module.name
     });
 
-    return ok(res, { slug: module.slug, name: module.name, isEnabled: true });
+    return ok(res, { slug: module.slug, name: module.name, is_enabled: true });
   } catch {
     logger.error('Failed to enable module', orgOf(req));
     return serverError(res, 'Failed to enable module');
@@ -320,7 +338,7 @@ router.post('/:moduleSlug/enable', requirePermission('admin:full'), async (req: 
 
 /**
  * @openapi
- * /modules/{moduleSlug}/disable:
+ * /modules/{module_slug}/disable:
  *   post:
  *     summary: Disable a module
  *     description: Disable a module for the organization. Requires admin permission.
@@ -329,7 +347,7 @@ router.post('/:moduleSlug/enable', requirePermission('admin:full'), async (req: 
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: moduleSlug
+ *         name: module_slug
  *         required: true
  *         schema:
  *           type: string
@@ -342,11 +360,12 @@ router.post('/:moduleSlug/enable', requirePermission('admin:full'), async (req: 
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
- *                 message:
- *                   type: string
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     slug: { type: string }
+ *                     name: { type: string }
+ *                     is_enabled: { type: boolean }
  *       400:
  *         description: Module already disabled
  *       401:
@@ -358,11 +377,11 @@ router.post('/:moduleSlug/enable', requirePermission('admin:full'), async (req: 
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/:moduleSlug/disable', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/:module_slug/disable', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    const { moduleSlug } = req.params;
+    const { module_slug: moduleSlug } = req.params;
 
     // Get module from modules table
     const moduleResult = await db.query(`
@@ -405,7 +424,7 @@ router.post('/:moduleSlug/disable', requirePermission('admin:full'), async (req:
       moduleName: module.name
     });
 
-    return ok(res, { slug: module.slug, name: module.name, isEnabled: false });
+    return ok(res, { slug: module.slug, name: module.name, is_enabled: false });
   } catch {
     logger.error('Failed to disable module', orgOf(req));
     return serverError(res, 'Failed to disable module');
@@ -416,9 +435,9 @@ router.post('/:moduleSlug/disable', requirePermission('admin:full'), async (req:
  * POST /api/v1/modules/google-workspace/test
  * Test Google Workspace connection with domain-wide delegation
  */
-router.post('/google-workspace/test', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/google-workspace/test', requirePermission('admin:full'), refuseRetiredNames(MODULE_CREDENTIAL_NAMES), async (req: Request, res: Response) => {
   try {
-    const { serviceAccount, adminEmail, domain } = req.body ?? {};
+    const { service_account: serviceAccount, admin_email: adminEmail, domain } = req.body ?? {};
 
     if (!serviceAccount || !adminEmail || !domain) {
       return fail(res, 400, 'validation_failed', 'Service account, admin email, and domain are required');
@@ -460,10 +479,10 @@ router.post('/google-workspace/test', requirePermission('admin:full'), async (re
  * POST /api/v1/modules/google-workspace/configure
  * Configure Google Workspace with domain-wide delegation
  */
-router.post('/google-workspace/configure', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/google-workspace/configure', requirePermission('admin:full'), refuseRetiredNames(MODULE_CREDENTIAL_NAMES), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { serviceAccount, adminEmail, domain } = req.body ?? {};
+    const { service_account: serviceAccount, admin_email: adminEmail, domain } = req.body ?? {};
 
     if (!serviceAccount || !adminEmail || !domain) {
       return fail(res, 400, 'validation_failed', 'Service account, admin email, and domain are required');
@@ -526,10 +545,10 @@ router.post('/google-workspace/configure', requirePermission('admin:full'), asyn
         moduleResult.rows[0].id,
         JSON.stringify({
           domain,
-          adminEmail,
-          projectId: serviceAccount.project_id,
-          clientEmail: serviceAccount.client_email
-        })
+          admin_email: adminEmail,
+          project_id: serviceAccount.project_id,
+          client_email: serviceAccount.client_email
+        } satisfies GoogleModuleConfig)
       ]);
     }
 

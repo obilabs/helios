@@ -65,7 +65,7 @@ class MailSearchError extends Error {
 /** The database: answers by statement; `dbFails` names a statement that throws. */
 const dbState = { failOn: null as RegExp | null, moduleEnabled: false, moduleFound: true, credentials: true };
 const MODULE = { id: ID, slug: 'google_workspace', name: 'Google Workspace', description: 'd', version: '1', icon: 'i',
-  is_available: true, is_enabled: true, config: { adminEmail: 'admin@example.com' }, enabled_at: null as string | null };
+  is_available: true, is_enabled: true, config: { admin_email: 'admin@example.com' }, enabled_at: null as string | null };
 const EVENT = { id: ID, event_type: 'login', severity: 'warning', title: 'T', description: 'D', acknowledged: false, created_at: '2026-12-01T00:00:00.000Z' };
 const GW_USER = { id: ID, email: 'a@example.com', full_name: 'A' };
 const query = jest.fn(async (text: string, params: unknown[] = []): Promise<{ rows: any[]; rowCount?: number }> => {
@@ -189,9 +189,9 @@ beforeEach(() => {
   appAccess.pull.mockResolvedValue({ success: true, fetched: 3, stored: 1, truncated: false, window: {} });
   audit.log.mockResolvedValue('a');
   audit.logRequired.mockResolvedValue('a');
-  workspace.testConnectionWithDelegation.mockResolvedValue({ success: true, message: 'ok', details: { projectId: 'p', clientEmail: 'sa@p.iam', domain: 'example.com' } });
-  workspaceSync.performFullSync.mockResolvedValue({ success: true, usersCreated: 1, usersUpdated: 2, usersRemoved: 0, groupsCreated: 0, groupsUpdated: 0,
-    orgUnitsCreated: 0, totalUsers: 3, totalGroups: 0 });
+  workspace.testConnectionWithDelegation.mockResolvedValue({ success: true, message: 'ok', details: { project_id: 'p', client_email: 'sa@p.iam', domain: 'example.com' } });
+  workspaceSync.performFullSync.mockResolvedValue({ success: true, platform_accounts_created: 1, platform_accounts_updated: 2, platform_accounts_removed: 0, groups_created: 0, groups_updated: 0,
+    org_units_created: 0, platform_account_count: 3, group_count: 0 });
   credentials.encodeServiceAccountKey.mockReturnValue('enc');
   credentials.decodeServiceAccountKey.mockReturnValue(SA);
   callApi.mockResolvedValue({ status: 200, body: { data: [{ id: 'd1' }], next_cursor: null } });
@@ -258,8 +258,8 @@ const ROUTES: Route[] = [
   ['get', `${M}/${ID}`, ''],
   ['post', `${M}/google_workspace/enable`, 'admin:full', {}],
   ['post', `${M}/google_workspace/disable`, 'admin:full', {}],
-  ['post', `${M}/google-workspace/test`, 'admin:full', { serviceAccount: SA, adminEmail: 'admin@example.com', domain: 'example.com' }],
-  ['post', `${M}/google-workspace/configure`, 'admin:full', { serviceAccount: SA, adminEmail: 'admin@example.com', domain: 'example.com' }],
+  ['post', `${M}/google-workspace/test`, 'admin:full', { service_account: SA, admin_email: 'admin@example.com', domain: 'example.com' }],
+  ['post', `${M}/google-workspace/configure`, 'admin:full', { service_account: SA, admin_email: 'admin@example.com', domain: 'example.com' }],
   ['post', `${M}/google-workspace/sync`, 'sync:write'],
   ['get', `${M}/google-workspace/users`, 'people:read'],
   // mcp (5)
@@ -331,7 +331,7 @@ const mailRefuses = (f: any, code: any, message: string) => (): void => { f.mock
 const withCase = (name: string, status: number, code: string, setup: () => void, verb: string, path: string, body?: object, as = 'admin'): Case =>
   ({ name, status, code, call: async () => { setup(); return send(verb, await at(path), as, body); } });
 
-const GOOD_GW = { serviceAccount: SA, adminEmail: 'admin@example.com', domain: 'example.com' };
+const GOOD_GW = { service_account: SA, admin_email: 'admin@example.com', domain: 'example.com' };
 
 const OUTCOMES: Case[] = [
   // Security
@@ -377,16 +377,16 @@ const OUTCOMES: Case[] = [
   withCase('disable: already off', 400, 'already_disabled', () => { dbState.moduleEnabled = false; }, 'post', `${M}/google_workspace/disable`, {}),
   withCase('disable: throws', 500, 'internal_error', () => { dbState.moduleEnabled = true; dbState.failOn = /UPDATE organization_modules/; },
     'post', `${M}/google_workspace/disable`, {}),
-  withCase('test: missing', 400, 'validation_failed', none, 'post', `${M}/google-workspace/test`, { adminEmail: 'a' }),
+  withCase('test: missing', 400, 'validation_failed', none, 'post', `${M}/google-workspace/test`, { admin_email: 'a' }),
   withCase('test: service account incomplete', 400, 'validation_failed', none, 'post', `${M}/google-workspace/test`,
-    { ...GOOD_GW, serviceAccount: { ...SA, client_email: '' } }),
+    { ...GOOD_GW, service_account: { ...SA, client_email: '' } }),
   withCase('test: Google refused', 400, 'connection_failed', resolves(workspace.testConnectionWithDelegation,
     { success: false, message: 'Domain-wide delegation is not set up.', error: GOOGLE_TEXT }), 'post', `${M}/google-workspace/test`, GOOD_GW),
   withCase('test: throws', 500, 'internal_error', throws(workspace.testConnectionWithDelegation, KEY_TEXT), 'post', `${M}/google-workspace/test`, GOOD_GW),
   withCase('configure: missing', 400, 'validation_failed', none, 'post', `${M}/google-workspace/configure`, { domain: 'x' }),
   withCase('configure: throws', 500, 'internal_error', dbFails(/INSERT INTO gw_credentials/), 'post', `${M}/google-workspace/configure`, GOOD_GW),
   withCase('sync: not configured', 400, 'not_configured', () => { dbState.credentials = false; }, 'post', `${M}/google-workspace/sync`),
-  withCase('sync: did not finish (still 200)', 200, '', resolves(workspaceSync.performFullSync, { success: false, usersCreated: 0, error: GOOGLE_TEXT }),
+  withCase('sync: did not finish (still 200)', 200, '', resolves(workspaceSync.performFullSync, { success: false, platform_accounts_created: 0, error: GOOGLE_TEXT }),
     'post', `${M}/google-workspace/sync`),
   withCase('sync: throws', 500, 'internal_error', throws(workspaceSync.performFullSync, GOOGLE_TEXT), 'post', `${M}/google-workspace/sync`),
   withCase('synced users: throws', 500, 'internal_error', dbFails(/FROM gw_synced_users\s+WHERE organization_id = \$1/), 'get', `${M}/google-workspace/users`),
@@ -577,34 +577,34 @@ describe('security, security events, modules, MCP, Mail Search and help routes: 
     expect(asMember.body.next_cursor).toBeNull();
     expect(asMember.body.data).toHaveLength(2);
     for (const m of asMember.body.data) expect(m.config).toBeUndefined();
-    expect((await send('get', M, 'admin')).body.data[0]).toMatchObject({ slug: 'google_workspace', isEnabled: true,
-      config: { adminEmail: 'admin@example.com' }, stats: { users: 3, groups: 3 } });
+    expect((await send('get', M, 'admin')).body.data[0]).toMatchObject({ slug: 'google_workspace', is_enabled: true,
+      config: { admin_email: 'admin@example.com' }, stats: { users: 3, groups: 3 } });
     const listed = query.mock.calls.find(([t]) => /WHERE m\.is_available/.test(String(t)))!;
     expect(listed[0]).toMatch(/ORDER BY m\.name, m\.id\s+LIMIT \$2 OFFSET \$3/);
     expect((await send('get', `${M}/${ID}`, 'member')).body.data.config).toBeUndefined();
 
     query.mockClear();
     expect((await send('post', `${M}/google_workspace/enable`, 'admin', { config: { a: 1 } })).body)
-      .toEqual({ data: { slug: 'google_workspace', name: 'Google Workspace', isEnabled: true } });
+      .toEqual({ data: { slug: 'google_workspace', name: 'Google Workspace', is_enabled: true } });
     const insert = query.mock.calls.find(([t]) => /INSERT INTO organization_modules/.test(String(t)))!;
     expect(insert[1]).toEqual(['org-1', ID, JSON.stringify({ a: 1 })]);
 
     dbState.moduleEnabled = true;
     query.mockClear();
     expect((await send('post', `${M}/google_workspace/disable`, 'admin', {})).body)
-      .toEqual({ data: { slug: 'google_workspace', name: 'Google Workspace', isEnabled: false } });
+      .toEqual({ data: { slug: 'google_workspace', name: 'Google Workspace', is_enabled: false } });
     expect(query.mock.calls.some(([t, p]) => /SET\s+is_enabled = false/.test(String(t)) && JSON.stringify(p) === JSON.stringify(['org-1', ID]))).toBe(true);
   });
 
   it('modules: Google Workspace test, configure and sync keep their side effects and never send the key back', async () => {
     const { REQUIRED_SCOPES } = await import('../config/google-scopes.js');
     const test = await send('post', `${M}/google-workspace/test`, 'admin', GOOD_GW);
-    expect(test.body).toEqual({ data: { connected: true, details: { projectId: 'p', clientEmail: 'sa@p.iam', domain: 'example.com' } } });
+    expect(test.body).toEqual({ data: { connected: true, details: { project_id: 'p', client_email: 'sa@p.iam', domain: 'example.com' } } });
     expect(workspace.testConnectionWithDelegation).toHaveBeenCalledWith(SA, 'admin@example.com', 'example.com');
     workspace.testConnectionWithDelegation.mockResolvedValue({ success: false, message: 'Domain-wide delegation is not set up.', error: GOOGLE_TEXT });
     expect((await send('post', `${M}/google-workspace/test`, 'admin', GOOD_GW)).body)
       .toEqual({ error: { code: 'connection_failed', message: 'Domain-wide delegation is not set up.' } });
-    const incomplete = await send('post', `${M}/google-workspace/test`, 'admin', { ...GOOD_GW, serviceAccount: { ...SA, private_key: '' } });
+    const incomplete = await send('post', `${M}/google-workspace/test`, 'admin', { ...GOOD_GW, service_account: { ...SA, private_key: '' } });
     expect(incomplete.body.error.details).toEqual({ fields: [{ field: 'private_key', message: 'required' }] });
 
     query.mockClear();
@@ -615,19 +615,19 @@ describe('security, security events, modules, MCP, Mail Search and help routes: 
     expect(stored[1]).toEqual(['org-1', 'enc', 'admin@example.com', 'example.com', REQUIRED_SCOPES]);
     expect(forgetDomains).toHaveBeenCalledWith('org-1');
     const config = query.mock.calls.find(([t]) => /SET is_configured = true/.test(String(t)))!;
-    expect(JSON.parse(String(config[1]![2]))).toEqual({ domain: 'example.com', adminEmail: 'admin@example.com', projectId: 'p', clientEmail: 'sa@p.iam' });
+    expect(JSON.parse(String(config[1]![2]))).toEqual({ domain: 'example.com', admin_email: 'admin@example.com', project_id: 'p', client_email: 'sa@p.iam' });
     for (const reply of [test.body, configured.body]) expect(JSON.stringify(reply)).not.toContain(KEY_TEXT);
 
     query.mockClear();
     const synced = await send('post', `${M}/google-workspace/sync`, 'admin');
-    expect(synced.body.data).toMatchObject({ success: true, usersCreated: 1, usersUpdated: 2 });
+    expect(synced.body.data).toMatchObject({ success: true, platform_accounts_created: 1, platform_accounts_updated: 2 });
     expect(workspaceSync.performFullSync).toHaveBeenCalledWith('org-1', 'example.com', 'admin@example.com', SA);
     expect(query.mock.calls.some(([t, p]) => /sync_status = \$2/.test(String(t)) && (p as unknown[])[1] === 'success')).toBe(true);
 
-    workspaceSync.performFullSync.mockResolvedValue({ success: false, usersCreated: 0, error: GOOGLE_TEXT });
+    workspaceSync.performFullSync.mockResolvedValue({ success: false, platform_accounts_created: 0, error: GOOGLE_TEXT });
     query.mockClear();
     const unfinished = await send('post', `${M}/google-workspace/sync`, 'admin');
-    expect(unfinished.body.data).toEqual({ success: false, usersCreated: 0, error: 'The sync did not finish. The module sync status records why.' });
+    expect(unfinished.body.data).toEqual({ success: false, platform_accounts_created: 0, error: 'The sync did not finish. The module sync status records why.' });
     // The module's own record keeps Google's words, as before.
     expect(query.mock.calls.some(([t, p]) => /sync_status = \$2/.test(String(t)) && (p as unknown[])[2] === GOOGLE_TEXT)).toBe(true);
 

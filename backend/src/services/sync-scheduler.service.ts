@@ -19,6 +19,17 @@ import { googleScopeGrants } from './google-scope-grants.service.js';
 import { ABSENT_FROM_GOOGLE, shouldMarkDeleted, withinAbsenceGrace } from '../lib/sync-absence.js';
 import { linkDirectoryAccount, markPlatformAccountGone } from '../lib/directory-link.js';
 import { isGoogleGuest } from '../lib/google-classification.js';
+import { fromGoogleAccount } from '../lib/google-user.js';
+
+/** People in the directory per platform. Each count is of people, not of the platform's accounts. */
+export interface OrganizationStats {
+  google: { connected: boolean; person_count: number; suspended_count: number; admin_count: number; last_synced_at: string | null };
+  microsoft: {
+    connected: boolean; person_count: number; suspended_count: number; admin_count: number; last_synced_at: string | null; licenses: null;
+  };
+  /** People with neither a Google nor a Microsoft 365 account. */
+  helios: { person_count: number; active_count: number };
+}
 
 interface SyncConfig {
   minInterval: number; // Platform minimum in seconds
@@ -308,6 +319,7 @@ export class SyncSchedulerService {
 
       // Cache every user in gw_synced_users, and file each one into the directory
       for (const user of users) {
+        const account = { ...fromGoogleAccount(user), email: user.primaryEmail };
         // Insert into gw_synced_users (cache table)
         await db.query(`
           INSERT INTO gw_synced_users (
@@ -321,20 +333,20 @@ export class SyncSchedulerService {
         `, [
           organizationId,
           user.id,
-          user.primaryEmail,
-          user.name?.givenName || '',
-          user.name?.familyName || '',
-          user.name?.fullName || '',
-          user.isAdmin || user.isDelegatedAdmin || false,
-          user.suspended || false,
-          user.orgUnitPath || '/',
-          user.creationTime || null,
-          user.lastLoginTime || null,
+          account.email,
+          account.given_name || '',
+          account.family_name || '',
+          account.full_name || '',
+          account.is_admin || account.is_delegated_admin || false,
+          account.is_suspended || false,
+          account.org_unit_path || '/',
+          account.creation_time || null,
+          account.last_login_time || null,
           JSON.stringify(user),
           // 2SV status is already fetched (getUsers uses projection:'full'); persist
           // it so the primary sync no longer resets 2FA-adoption to 0 every run.
-          (user as any).isEnrolledIn2Sv || false,
-          (user as any).isEnforcedIn2Sv || false
+          account.is_enrolled_2sv || false,
+          account.is_enforced_2sv || false
         ]);
 
         // The person and their Google account (lib/directory-link.ts): matched on
@@ -352,20 +364,20 @@ export class SyncSchedulerService {
           organizationId,
           source: 'google_workspace',
           externalId: user.id,
-          email: user.primaryEmail,
+          email: account.email,
           fields: {
-            first_name: user.name?.givenName || '',
-            last_name: user.name?.familyName || '',
+            first_name: account.given_name || '',
+            last_name: account.family_name || '',
           },
-          platformState: user.suspended ? 'suspended' : 'active',
+          platformState: account.is_suspended ? 'suspended' : 'active',
           accountPurpose: purposeFromGoogle(user.customSchemas),
           isGuestAccount: isGoogleGuest(user),
         });
         if (link.restored) {
-          logger.warn('Person the sync had marked deleted is listed by Google again; restored in Helios', { email: user.primaryEmail, googleId: user.id });
+          logger.warn('Person the sync had marked deleted is listed by Google again; restored in Helios', { email: account.email, googleId: user.id });
         }
         if (link.created) {
-          logger.info('Person added from Google Workspace', { email: user.primaryEmail, googleId: user.id });
+          logger.info('Person added from Google Workspace', { email: account.email, googleId: user.id });
         }
         const heliosUserId: string | null = link.personId;
 
@@ -377,7 +389,7 @@ export class SyncSchedulerService {
             const r = await fieldDriftService.reconcileUser(organizationId, heliosUserId, user, fieldOwnership);
             ownershipTotals.pulled += r.pulled; ownershipTotals.drifted += r.drifted; ownershipTotals.converged += r.converged;
           } catch (e: any) {
-            logger.warn('Field ownership reconcile failed for a user', { email: user.primaryEmail, error: e?.message });
+            logger.warn('Field ownership reconcile failed for a user', { email: account.email, error: e?.message });
           }
         }
       }
@@ -521,7 +533,7 @@ export class SyncSchedulerService {
    * (GET /organization/licenses), so nothing here calls Google. The names are
    * the reply's own (GET /organization/stats) and those of GET /dashboard/stats.
    */
-  async getOrganizationStats(organizationId: string): Promise<any> {
+  async getOrganizationStats(organizationId: string): Promise<OrganizationStats> {
     // Get platform-specific stats instead of merged stats
     const [googleStats, microsoftStats, heliosStats] = await Promise.all([
       this.getGoogleWorkspaceStats(organizationId),
@@ -539,7 +551,7 @@ export class SyncSchedulerService {
   /**
    * Get Google Workspace specific stats
    */
-  async getGoogleWorkspaceStats(organizationId: string): Promise<any> {
+  async getGoogleWorkspaceStats(organizationId: string): Promise<OrganizationStats['google']> {
     // Check if Google Workspace is connected
     const gwCredsResult = await db.query(
       `SELECT id FROM gw_credentials WHERE organization_id = $1`,
@@ -601,7 +613,7 @@ export class SyncSchedulerService {
   /**
    * Get Microsoft 365 specific stats
    */
-  async getMicrosoft365Stats(organizationId: string): Promise<any> {
+  async getMicrosoft365Stats(organizationId: string): Promise<OrganizationStats['microsoft']> {
     try {
       // Check if Microsoft 365 is connected
       const m365CredsResult = await db.query(
@@ -667,7 +679,7 @@ export class SyncSchedulerService {
   /**
    * Get Helios-only stats (users not in external platforms)
    */
-  async getHeliosStats(organizationId: string): Promise<any> {
+  async getHeliosStats(organizationId: string): Promise<OrganizationStats['helios']> {
     const result = await db.query(
       `SELECT COUNT(*) as total_users,
               COUNT(CASE WHEN is_active = true THEN 1 END) as active_users

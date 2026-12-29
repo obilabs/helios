@@ -142,12 +142,12 @@ run('the synced copies of Google and Microsoft users (real database)', () => {
   });
 
   describe('the Microsoft connection', () => {
-    const body = { microsoft_tenant_id: `tenant-${tag}`, clientId: 'app', clientSecret: 'secret' };
+    const body = { microsoft_tenant_id: `tenant-${tag}`, client_id: 'app', client_secret: 'secret' };
 
     it.each(['connect', 'test'])('%s refuses the old names of the tenant ID, naming the new one', async (route) => {
       const probe = jest.spyOn(microsoftGraphService, 'testConnection');
       for (const old of ['tenantId', 'tenant_id']) { // vocabulary-allow: the retired names, quoted to prove they are refused
-        const res = await request(app).post(`${M}/${route}`).send({ [old]: 't', clientId: 'app', clientSecret: 'secret' });
+        const res = await request(app).post(`${M}/${route}`).send({ [old]: 't', client_id: 'app', client_secret: 'secret' });
         expect(res.status).toBe(400);
         expect(res.body.error).toMatchObject({ code: 'invalid_request', message: `${old} is no longer accepted; use microsoft_tenant_id.` });
       }

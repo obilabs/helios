@@ -198,7 +198,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `/auth/setup-password` answers `google_password_set`. The sign-in library's
     own routes (`/api/auth/*`) do not change.
   - `GET /stats` (and
-    `/api/v1/google-workspace/organization-stats/{organizationId}`) answers the
+    `/api/v1/google-workspace/organization-stats/{organization_id}`) answers the
     names of `GET /api/v1/dashboard/stats`: `person_count` (it was
     `totalUsers`), `suspended_count` (`suspendedUsers`, and `disabledUsers` for
     Microsoft 365), `admin_count` (`adminUsers`), `last_synced_at` (`lastSync`)
@@ -210,7 +210,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     - nothing syncs. A manual sync (`/api/v1/google-workspace/sync-now`,
       `/api/v1/modules/google-workspace/sync`, `/api/v1/microsoft/sync`)
       answers 409 `sync_settings_need_saving`, and connecting or enabling
-      Google Workspace answers `syncTriggered: false`;
+      Google Workspace answers `sync_triggered: false`;
     - deleting a person keeps their Google account, unless the request names a
       `google_action`;
     - `/sync-settings`, and `schedule` in `/sync-status`, answer
@@ -243,6 +243,85 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   settings name someone else fails with the reason, does nothing and is not
   tried again. Forwarding, delegate, manager and transfer fields are not
   affected.
+- **Google Workspace, Microsoft 365, the modules and the licences use snake_case
+  field names.** Permissions do not change, and neither does what Helios sends
+  to Google or Microsoft. A request that still uses an old name is refused with
+  400 and the new name in the message. Paths are under `/api/v1`.
+  - **After updating, run a Microsoft 365 sync.** Helios keeps the licences of
+    each Microsoft account under new names. Until the first sync,
+    `GET /microsoft/users/{id}/licenses` answers 409 `sync_required` for an
+    account that has licences, and a licence shows no service plans.
+  - **A saved migration plan must be saved again.** The Migration page and
+    `GET /microsoft/migration/plan` then show a new plan made from the accounts,
+    with `saved_plan_outdated: true`, and the page says so. The import CSV, the
+    scope CSV and provisioning answer 409 `outdated_plan` until a plan is saved
+    ("Save this plan" on the page). Choices made in the old plan are not carried
+    over: anyone left out, or sent to another destination, is back at the
+    default. The page cannot change a destination; until it can, make those
+    choices with `PUT /microsoft/migration/plan` (a target without
+    `target_google_email` is left out) instead of saving the default.
+  - What Helios keeps with a Google group (`metadata`) gets the new names at the
+    next group sync. The settings kept for the Google Workspace module get them
+    when it is set up, enabled or configured again; the connection itself keeps
+    working. Until then `config` in `GET /modules` and `/modules/{id}` holds
+    only `domain` and the counts of the last sync. `config` now answers only
+    the settings Helios knows.
+  - `/google-workspace` requests: `organization_id` (also in the paths),
+    `organization_name`, `admin_email`, `service_account`, `clear_credentials`,
+    `first_name`, `last_name`, `org_unit_path`, `building_id` and
+    `resource_type`. `POST /google-workspace/users` takes `person_id` (it was
+    `heliosUserId`).
+  - `/google-workspace/module-status/{organization_id}` answers `is_enabled`,
+    `is_configured`, `has_credentials`, `platform_account_count` (it was
+    `userCount`), `last_sync`, `sync_status` and, in `configuration`,
+    `admin_email`, `project_id` and `client_email`. An organizational unit also
+    has `platform_account_count`: it counts Google accounts, not people.
+  - Groups have `member_count` and `is_admin_created`; units have `parent_path`
+    and `block_inheritance`; buildings and calendar resources have
+    `building_id`, `building_name`, `floor_names`, `resource_name`,
+    `resource_email`, `resource_type` and the others. Their fields are now a
+    list written by Helios, no longer Google's own record,
+    and the `features` of a room are a list of names.
+  - `/google-workspace/permissions` answers `without_it`, `opt_in`,
+    `checked_at`, `apis_off`, `project_id` and `enable_apis_link`. The other
+    replies follow (`sync_triggered`, `delegation_info`, `google_workspace_id`,
+    `helios_group_id`, `cleared_credentials`).
+  - `/microsoft/connect` and `/microsoft/test`: `client_id` and `client_secret`.
+    `/microsoft/status` answers `is_configured`, `is_active`, `sync_status`,
+    `last_sync_at` and `sync_error`.
+  - `/microsoft/groups`: `display_name`, `mail_nickname`, `security_enabled`,
+    `mail_enabled`, `group_types` and `is_assignable_to_role`. Creating one
+    answers the group in the same names. Members take `microsoft_account_id`
+    (it was `userId`).
+  - `/microsoft/users/{id}/licenses`: `sku_ids`, and `sku_id` in the path. A
+    licence of an account has `sku_id` and `disabled_plans`.
+  - `/microsoft/users/{id}`, `/microsoft/groups/{id}` and
+    `/organization/licenses/{id}` no longer answer `raw_data`, Microsoft's own
+    record. A user has `is_guest_account`, `creation_type` and
+    `external_user_state` instead; a licence has `applies_to`,
+    `capability_status`, `seats_suspended` and `seats_in_warning`.
+  - `/microsoft/migration`: a plan has `organization_id`, `generated_at` and
+    `targets`, each with `source_microsoft_365_id`, `source_upn`,
+    `source_email`, `source_name`, `target_google_email`, `target_exists`,
+    `destination_type` and `source_mailbox_purpose`. The check answers
+    `missing_destination` and `ready_count`; a dry run answers `would_create`;
+    the status takes `max_pages` and answers `by_user`, `by_name`,
+    `window_start`, `window_end` and `pages_fetched`.
+  - `/modules`: `is_available`, `is_enabled` and `enabled_at`. Test and
+    configure take `service_account` and `admin_email`; the settings in
+    `config` are `admin_email`, `project_id` and `client_email`. A sync answers
+    `platform_accounts_created`, `platform_accounts_updated`,
+    `platform_accounts_removed`, `groups_created`, `groups_updated`,
+    `org_units_created`, `platform_account_count` and `group_count`.
+  - Assistant (MCP) tools: the arguments of `helios_create_setup`,
+    `helios_create_test_connection`, `helios_create_users`,
+    `helios_get_building`, `helios_get_calendar`, `helios_create_enable`,
+    `helios_create_disable`, `helios_create_connect`, `helios_create_test`,
+    `helios_create_license`, `helios_delete_license` and `helios_get_user` (the
+    people who hold a licence) are renamed the same way. The tool names do not
+    change.
+  - Not changed: the Google proxy (`/google/*`) and the Microsoft Graph relay
+    pass on Google's and Microsoft's own field names.
 - **The people directory, My Profile, the organization chart and the signed-in
   person's preferences use snake_case field names.** Permissions do not change.
   A request that still uses an old name is refused with 400 and the new name in
@@ -611,7 +690,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     is `admin_limit`, no longer answered as the total. `providerTotal` and
     `reportDate` are gone from it.
   - `GET /api/v1/organization/stats` and
-    `/google-workspace/organization-stats/{organizationId}` no longer answer
+    `/google-workspace/organization-stats/{organization_id}` no longer answer
     `google.licenses`.
   - Google Vault licences are read under Google's product id `Google-Vault`
     (was the Education product's id), so they are listed, and a person's Vault

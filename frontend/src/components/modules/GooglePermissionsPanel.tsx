@@ -20,7 +20,7 @@ export function GooglePermissionsPanel() {
 
   const load = async () => {
     try {
-      setStatus(await googlePermissions<PermissionStatus>());
+      setStatus(await googlePermissions());
       setError(null);
     } catch (err) {
       setError(messageOf(err, 'Could not load the permissions'));
@@ -32,7 +32,7 @@ export function GooglePermissionsPanel() {
   const check = async () => {
     setChecking(true);
     try {
-      setStatus(await checkGooglePermissions<PermissionStatus>());
+      setStatus(await checkGooglePermissions());
       setError(null);
     } catch (err) {
       setError(messageOf(err, 'The check did not run'));
@@ -68,7 +68,7 @@ export function GooglePermissionsPanel() {
         <>
           <p className="gperm-summary" role="status">
             {permissionSummary(status)}
-            {status.checkedAt !== null && ` Checked ${new Date(status.checkedAt).toLocaleString()}.`}
+            {status.checked_at !== null && ` Checked ${new Date(status.checked_at).toLocaleString()}.`}
           </p>
           {missingPermissions > 0 && (
             <div className="gperm-actions">
@@ -81,10 +81,10 @@ export function GooglePermissionsPanel() {
               </a>
             </div>
           )}
-          {status.enableApisLink && (
+          {status.enable_apis_link && (
             <div className="gperm-actions">
-              <a className="btn btn-secondary" href={status.enableApisLink} target="_blank" rel="noopener noreferrer">
-                Turn on {status.apisOff.length === 1 ? status.apisOff[0].name : `${status.apisOff.length} APIs`} in Google Cloud <ExternalLink size={14} aria-hidden="true" />
+              <a className="btn btn-secondary" href={status.enable_apis_link} target="_blank" rel="noopener noreferrer">
+                Turn on {status.apis_off.length === 1 ? status.apis_off[0].name : `${status.apis_off.length} APIs`} in Google Cloud <ExternalLink size={14} aria-hidden="true" />
               </a>
             </div>
           )}
@@ -100,7 +100,7 @@ export function GooglePermissionsPanel() {
                     {f.required && <span className="gperm-badge">Required</span>}
                   </span>
                   <span className="gperm-does">{f.does}</span>
-                  {isOff(f) && f.withoutIt && <span className="gperm-note">Without it: {f.withoutIt}</span>}
+                  {isOff(f) && f.without_it && <span className="gperm-note">Without it: {f.without_it}</span>}
                   {f.status === 'missing' && (
                     <span className="gperm-scopes">Add in Google: {f.missing.join(', ')}</span>
                   )}

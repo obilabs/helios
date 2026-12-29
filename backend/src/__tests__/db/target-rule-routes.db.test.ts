@@ -232,7 +232,7 @@ run('The target rule through the routes (real database)', () => {
     it('an admin assigning or removing the owner\'s licence is refused', async () => {
       const row = await msUser(ids.owner);
       const a = await app('microsoft.routes.js');
-      const add = await request(a).post(`/r/users/${row}/licenses`).set(as(ids.admin)).send({ skuIds: ['sku-1'] });
+      const add = await request(a).post(`/r/users/${row}/licenses`).set(as(ids.admin)).send({ sku_ids: ['sku-1'] });
       const remove = await request(a).delete(`/r/users/${row}/licenses/sku-1`).set(as(ids.admin));
       expect([add.status, add.body.error?.code, remove.status, remove.body.error?.code]).toEqual([403, 'owner_only', 403, 'owner_only']);
     });
@@ -240,7 +240,7 @@ run('The target rule through the routes (real database)', () => {
     it('a member\'s row and a row with no person reach the handler (which then needs Microsoft 365 set up)', async () => {
       const a = await app('microsoft.routes.js');
       for (const row of [await msUser(ids.member), await msUser(null)]) {
-        const res = await request(a).post(`/r/users/${row}/licenses`).set(as(ids.admin)).send({ skuIds: ['sku-1'] });
+        const res = await request(a).post(`/r/users/${row}/licenses`).set(as(ids.admin)).send({ sku_ids: ['sku-1'] });
         expect(res.status).not.toBe(403);
         expect(res.status).not.toBe(404);
       }
@@ -343,14 +343,14 @@ run('The target rule through the routes (real database)', () => {
       await db.query(
         `INSERT INTO organization_modules (organization_id, module_id, is_enabled, config)
          VALUES ($1, $2, true, $3)`,
-        [org, m.rows[0].id, JSON.stringify({ adminEmail: email('owner') })],
+        [org, m.rows[0].id, JSON.stringify({ admin_email: email('owner'), adminEmail: 'from an earlier build' })],
       );
       const a = await app('modules.routes.js');
       const asMember = await request(a).get(`/r/${m.rows[0].id}`).set(as(ids.member));
       expect(asMember.status).toBe(200);
       expect(asMember.body.data.config).toBeUndefined();
       const asAdmin = await request(a).get(`/r/${m.rows[0].id}`).set(as(ids.admin));
-      expect(asAdmin.body.data.config).toEqual({ adminEmail: email('owner') });
+      expect(asAdmin.body.data.config).toEqual({ admin_email: email('owner') });
     });
   });
 });

@@ -6,8 +6,7 @@
  * reads the row reads the same name, so the number on screen is the count and
  * never a silent 0 or "undefined".
  *
- * The sync status replies with the same name; an org unit keeps `userCount` until
- * its own route is converted.
+ * GET /organization/sync-status and an organizational unit answer the same name.
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
@@ -93,7 +92,7 @@ describe('platform_account_count', () => {
     });
     const result = await googleWorkspaceService.getOrgUnits(ORG_ID);
     expect(result.success).toBe(true);
-    expect(result.data.orgUnits).toEqual([expect.objectContaining({ path: '/Sales', userCount: 9 })]);
+    expect(result.data.org_units).toEqual([expect.objectContaining({ path: '/Sales', platform_account_count: 9 })]);
     expect(sqlOf(/GROUP BY org_unit_path/)).toMatch(/\bas platform_account_count\b/);
   });
 

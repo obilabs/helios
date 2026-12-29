@@ -123,7 +123,7 @@ describe('GET /google-workspace/calendar/acl/:org/:calendarId (removed)', () => 
 
 describe('POST /google-workspace/test-connection', () => {
   it('refuses an adminEmail outside the workspace, with no call to Google as that address', async () => {
-    const res = await post(`${G}/test-connection`, 'admin', { domain: ORG_DOMAIN, adminEmail: OUTSIDER });
+    const res = await post(`${G}/test-connection`, 'admin', { domain: ORG_DOMAIN, admin_email: OUTSIDER });
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('impersonation_refused');
     expect(minted).not.toContain(OUTSIDER);
@@ -131,13 +131,13 @@ describe('POST /google-workspace/test-connection', () => {
   });
 
   it('an outside domain in the body does not widen what is allowed', async () => {
-    const res = await post(`${G}/test-connection`, 'admin', { domain: OTHER_DOMAIN, adminEmail: OUTSIDER });
+    const res = await post(`${G}/test-connection`, 'admin', { domain: OTHER_DOMAIN, admin_email: OUTSIDER });
     expect(res.status).toBe(403);
     expect(minted).not.toContain(OUTSIDER);
   });
 
   it('accepts an adminEmail on another verified domain of the workspace', async () => {
-    const res = await post(`${G}/test-connection`, 'admin', { domain: ORG_DOMAIN, adminEmail: ALIAS_ADMIN });
+    const res = await post(`${G}/test-connection`, 'admin', { domain: ORG_DOMAIN, admin_email: ALIAS_ADMIN });
     expect(res.status).toBe(200);
     expect(minted).toContain(ALIAS_ADMIN);
   });

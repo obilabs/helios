@@ -312,7 +312,7 @@ const actions: Record<RequiredSecurityEvent, () => Promise<unknown>> = {
     }),
   'group.created': () =>
     api().post('/api/v1/google-workspace/groups')
-      .send({ organizationId: ORG_ID, email: 'finance@corp.test', name: 'Finance' })
+      .send({ organization_id: ORG_ID, email: 'finance@corp.test', name: 'Finance' })
       .expect(200),
   'group.updated': () =>
     api().put(`/api/v1/organization/groups/${GROUP_ID}`).send({ name: 'Finance and Payroll' }).expect(200),

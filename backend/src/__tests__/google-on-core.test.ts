@@ -127,11 +127,11 @@ beforeEach(() => {
   query.mockImplementation(async (sql: string) => answer(sql));
   gws.storeServiceAccountCredentials.mockResolvedValue({ success: true, message: 'stored' });
   gws.getDomainWideDelegationInfo.mockReturnValue({ features: [{ id: 'f' }] });
-  gws.testConnection.mockResolvedValue({ success: true, message: 'ok', details: { projectId: 'proj', domain: 'example.com' } });
+  gws.testConnection.mockResolvedValue({ success: true, message: 'ok', details: { project_id: 'proj', domain: 'example.com' } });
   gws.testConnectionWithCredentials.mockResolvedValue({ success: true, message: 'ok' });
   gws.getUsers.mockResolvedValue({ success: true, users: [{ id: 'gu1' }, { id: 'gu2' }, { id: 'gu3' }] });
-  gws.getOrgUnits.mockResolvedValue({ success: true, data: { orgUnits: [{ path: '/' }, { path: '/a' }] } });
-  gws.syncOrgUnits.mockResolvedValue({ success: true, message: 'synced', count: 2, orgUnits: [] });
+  gws.getOrgUnits.mockResolvedValue({ success: true, data: { org_units: [{ path: '/' }, { path: '/a' }] } });
+  gws.syncOrgUnits.mockResolvedValue({ success: true, message: 'synced', count: 2, org_units: [] });
   gws.getGroups.mockResolvedValue({ success: true, data: { groups: [{ id: 'g1' }] } });
   gws.syncGroups.mockResolvedValue({ success: true, message: 'synced' });
   gws.getGroupMembers.mockResolvedValue({ success: true, data: { members: [{ email: 'pat@example.com' }] } });
@@ -143,8 +143,8 @@ beforeEach(() => {
   gws.markModuleEnabled.mockResolvedValue(undefined);
   gws.getSetupStatus.mockResolvedValue({ isConfigured: true });
   gws.createUser.mockResolvedValue({ success: true, userId: 'gu9' });
-  gws.listBuildings.mockResolvedValue({ success: true, buildings: [{ buildingId: 'b1' }] });
-  gws.listCalendarResources.mockResolvedValue({ success: true, resources: [{ resourceId: 'r1' }] });
+  gws.listBuildings.mockResolvedValue({ success: true, buildings: [{ building_id: 'b1' }] });
+  gws.listCalendarResources.mockResolvedValue({ success: true, resources: [{ resource_id: 'r1' }] });
   for (const m of ['scheduleFromSettings', 'startTokenSync']) sched[m].mockResolvedValue(undefined);
   sched.manualSync.mockResolvedValue({ success: true, message: 'Sync completed successfully', stats: { total_users: 3 } });
   sched.getOrganizationStats.mockResolvedValue({ google: { connected: true } });
@@ -187,13 +187,13 @@ const S = '/api/v1/settings/google-sign-in';
 const X = '/api/v1/external-sharing';
 const RL = '/api/v1/organization/relay';
 // Setup names the admin Helios acts as; there is no guessed admin@<domain>.
-const SETUP = { domain: 'example.com', adminEmail: 'it-admin@example.com', credentials: SA };
+const SETUP = { domain: 'example.com', admin_email: 'it-admin@example.com', credentials: SA };
 
 /** [verb, path, permission, body] for every moved route. */
 const ROUTES: Array<[string, string, string, object?]> = [
   ['post', `${G}/setup`, 'admin:full', SETUP],
   ['post', `${G}/test-connection`, 'admin:full', { domain: 'example.com' }],
-  ['post', `${G}/test-credentials`, 'admin:full', { serviceAccount: SA, domain: 'example.com', adminEmail: 'a@example.com' }],
+  ['post', `${G}/test-credentials`, 'admin:full', { service_account: SA, domain: 'example.com', admin_email: 'a@example.com' }],
   ['get', `${G}/delegation-info`, 'settings:read'],
   ['get', `${G}/permissions`, 'settings:read'],
   ['post', `${G}/permissions/check`, 'settings:write', {}],
@@ -205,15 +205,15 @@ const ROUTES: Array<[string, string, string, object?]> = [
   ['get', `${G}/module-status/org-1`, 'settings:read'],
   ['get', `${G}/groups/org-1`, 'groups:read'],
   ['post', `${G}/sync-groups`, 'sync:write', {}],
-  ['get', `${G}/groups/g1/members?organizationId=org-1`, 'groups:read'],
+  ['get', `${G}/groups/g1/members?organization_id=org-1`, 'groups:read'],
   ['post', `${G}/groups/g1/members`, 'groups:write', { email: 'pat@example.com' }],
-  ['delete', `${G}/groups/g1/members/pat@example.com?organizationId=org-1`, 'groups:delete'],
+  ['delete', `${G}/groups/g1/members/pat@example.com?organization_id=org-1`, 'groups:delete'],
   ['post', `${G}/groups`, 'groups:write', { email: 'new@example.com', name: 'New' }],
   ['patch', `${G}/groups/g1`, 'groups:write', { name: 'Renamed' }],
   ['post', `${G}/disable/org-1`, 'admin:full', {}],
   ['post', `${G}/disconnect/org-1`, 'admin:full', {}],
   ['post', `${G}/enable`, 'admin:full', {}],
-  ['post', `${G}/users`, 'people:write', { email: 'pat@example.com', firstName: 'Pat', lastName: 'Lee' }],
+  ['post', `${G}/users`, 'people:write', { email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee' }],
   ['get', `${G}/resources/buildings/org-1`, 'organization:read'],
   ['get', `${G}/resources/calendars/org-1`, 'organization:read'],
   ['get', S, 'settings:read'],
@@ -258,8 +258,8 @@ const noStoredSubject = (): void => {
 const OUTCOMES: Case[] = [
   // Session organization checks
   withCase('no organization on the session', 403, 'no_organization', none, 'get', `${G}/delegation-info`, undefined, 'noorg'),
-  withCase('query organization is not the session\'s', 403, 'organization_mismatch', none, 'get', `${G}/delegation-info?organizationId=org-2`),
-  withCase('body organization is not the session\'s', 403, 'organization_mismatch', none, 'post', `${G}/sync-now`, { organizationId: 'org-2' }),
+  withCase('query organization is not the session\'s', 403, 'organization_mismatch', none, 'get', `${G}/delegation-info?organization_id=org-2`),
+  withCase('body organization is not the session\'s', 403, 'organization_mismatch', none, 'post', `${G}/sync-now`, { organization_id: 'org-2' }),
   withCase('path organization is not the session\'s', 403, 'organization_mismatch', none, 'get', `${G}/module-status/org-2`),
   // Setup
   withCase('setup: validation', 400, 'validation_failed', none, 'post', `${G}/setup`, { credentials: SA }),
@@ -271,7 +271,7 @@ const OUTCOMES: Case[] = [
   withCase('test connection: Google refuses', 502, 'upstream_error', fails(gws.testConnection, { success: false, message: 'Delegation is not set up.', error: 'unauthorized_client: Client is unauthorized' }), 'post', `${G}/test-connection`, { domain: 'example.com' }),
   withCase('test connection: throws', 500, 'internal_error', throws(gws.testConnection), 'post', `${G}/test-connection`, { domain: 'example.com' }),
   withCase('test credentials: validation', 400, 'validation_failed', none, 'post', `${G}/test-credentials`, { domain: 'example.com' }),
-  withCase('test credentials: invalid', 400, 'invalid_request', fails(gws.testConnectionWithCredentials, { success: false, error: 'invalid_grant' }), 'post', `${G}/test-credentials`, { serviceAccount: SA, domain: 'example.com', adminEmail: 'a@example.com' }),
+  withCase('test credentials: invalid', 400, 'invalid_request', fails(gws.testConnectionWithCredentials, { success: false, error: 'invalid_grant' }), 'post', `${G}/test-credentials`, { service_account: SA, domain: 'example.com', admin_email: 'a@example.com' }),
   withCase('test connection: nothing stored', 409, 'not_configured', noStoredSubject, 'post', `${G}/test-connection`, { domain: 'example.com' }),
   withCase('delegation info: throws', 500, 'internal_error', () => gws.getDomainWideDelegationInfo.mockImplementation(() => { throw new Error(DB_TEXT); }), 'get', `${G}/delegation-info`),
   withCase('permissions: throws', 500, 'internal_error', throws(scopeLoad), 'get', `${G}/permissions`),
@@ -289,14 +289,14 @@ const OUTCOMES: Case[] = [
   withCase('groups: throws', 500, 'internal_error', throws(gws.getGroups), 'get', `${G}/groups/org-1`),
   withCase('sync groups: throws', 500, 'internal_error', throws(gws.syncGroups), 'post', `${G}/sync-groups`, {}),
   withCase('group members: no organization in the query', 400, 'fields_required', none, 'get', `${G}/groups/g1/members`),
-  withCase('group members: group not found', 404, 'not_found', fails(gws.getGroupMembers, { success: false, error: 'Resource Not Found: groupKey' }), 'get', `${G}/groups/g1/members?organizationId=org-1`),
+  withCase('group members: group not found', 404, 'not_found', fails(gws.getGroupMembers, { success: false, error: 'Resource Not Found: groupKey' }), 'get', `${G}/groups/g1/members?organization_id=org-1`),
   withCase('add member: validation', 400, 'validation_failed', none, 'post', `${G}/groups/g1/members`, { email: 'not-an-email' }),
   withCase('add member: system group', 409, 'system_group', () => query.mockImplementation(async (sql: string) => sql.includes('FROM groups') ? { rows: [{ id: 'g-local', is_system: true }] } : answer(sql)), 'post', `${G}/groups/g1/members`, { email: 'pat@example.com' }),
   withCase('add member: audit row not written', 500, 'internal_error', fails(beginAudit, null), 'post', `${G}/groups/g1/members`, { email: 'pat@example.com' }),
   withCase('add member: Google refuses', 502, 'upstream_error', fails(gws.addGroupMember, { success: false, error: 'Member already exists.' }), 'post', `${G}/groups/g1/members`, { email: 'pat@example.com' }),
   withCase('add member: throws', 500, 'internal_error', throws(gws.addGroupMember), 'post', `${G}/groups/g1/members`, { email: 'pat@example.com' }),
   withCase('remove member: no organization in the query', 400, 'fields_required', none, 'delete', `${G}/groups/g1/members/pat@example.com`),
-  withCase('remove member: not configured', 409, 'not_configured', fails(gws.removeGroupMember, { success: false, error: 'No credentials found for this organization' }), 'delete', `${G}/groups/g1/members/pat@example.com?organizationId=org-1`),
+  withCase('remove member: not configured', 409, 'not_configured', fails(gws.removeGroupMember, { success: false, error: 'No credentials found for this organization' }), 'delete', `${G}/groups/g1/members/pat@example.com?organization_id=org-1`),
   withCase('create group: validation', 400, 'validation_failed', none, 'post', `${G}/groups`, { email: 'new@example.com' }),
   withCase('create group: Google refuses', 502, 'upstream_error', fails(gws.createGroup, { success: false, error: 'Entity already exists.' }), 'post', `${G}/groups`, { email: 'new@example.com', name: 'New' }),
   withCase('create group: throws', 500, 'internal_error', throws(gws.createGroup), 'post', `${G}/groups`, { email: 'new@example.com', name: 'New' }),
@@ -307,9 +307,9 @@ const OUTCOMES: Case[] = [
   withCase('enable: no stored credentials', 400, 'not_configured', () => query.mockResolvedValueOnce({ rows: [] }), 'post', `${G}/enable`, {}),
   withCase('enable: throws', 500, 'internal_error', () => query.mockRejectedValueOnce(new Error(DB_TEXT)), 'post', `${G}/enable`, {}),
   withCase('create user: fields missing', 400, 'fields_required', none, 'post', `${G}/users`, { email: 'pat@example.com' }),
-  withCase('create user: Google not set up', 400, 'not_configured', fails(gws.getSetupStatus, { isConfigured: false }), 'post', `${G}/users`, { email: 'pat@example.com', firstName: 'Pat', lastName: 'Lee' }),
-  withCase('create user: Google refuses', 400, 'google_refused', fails(gws.createUser, { success: false, error: 'Entity already exists.' }), 'post', `${G}/users`, { email: 'pat@example.com', firstName: 'Pat', lastName: 'Lee' }),
-  withCase('create user: throws', 500, 'internal_error', throws(gws.createUser), 'post', `${G}/users`, { email: 'pat@example.com', firstName: 'Pat', lastName: 'Lee' }),
+  withCase('create user: Google not set up', 400, 'not_configured', fails(gws.getSetupStatus, { isConfigured: false }), 'post', `${G}/users`, { email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee' }),
+  withCase('create user: Google refuses', 400, 'google_refused', fails(gws.createUser, { success: false, error: 'Entity already exists.' }), 'post', `${G}/users`, { email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee' }),
+  withCase('create user: throws', 500, 'internal_error', throws(gws.createUser), 'post', `${G}/users`, { email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee' }),
   withCase('buildings: Google refuses', 400, 'google_refused', fails(gws.listBuildings, { success: false, error: 'Not Authorized' }), 'get', `${G}/resources/buildings/org-1`),
   withCase('buildings: throws', 500, 'internal_error', throws(gws.listBuildings), 'get', `${G}/resources/buildings/org-1`),
   withCase('calendars: Google refuses', 400, 'google_refused', fails(gws.listCalendarResources, { success: false, error: 'Not Authorized' }), 'get', `${G}/resources/calendars/org-1`),
@@ -422,7 +422,7 @@ describe('Google routes: core reply shapes', () => {
 
   it('a connection test success answers the details the screen shows', async () => {
     const res = await send('post', `${G}/test-connection`, 'admin', { domain: 'example.com' });
-    expect(res.body).toEqual({ data: { message: 'ok', details: { projectId: 'proj', domain: 'example.com' } } });
+    expect(res.body).toEqual({ data: { message: 'ok', details: { project_id: 'proj', domain: 'example.com' } } });
   });
 
   it('sync now: the stats, or 502 sync_failed naming the cause', async () => {
@@ -440,9 +440,9 @@ describe('Google routes: core reply shapes', () => {
     for (const [path, rows] of [
       [`${G}/org-units/org-1`, [{ path: '/' }, { path: '/a' }]],
       [`${G}/groups/org-1`, [{ id: 'g1' }]],
-      [`${G}/groups/g1/members?organizationId=org-1`, [{ email: 'pat@example.com' }]],
-      [`${G}/resources/buildings/org-1`, [{ buildingId: 'b1' }]],
-      [`${G}/resources/calendars/org-1`, [{ resourceId: 'r1' }]],
+      [`${G}/groups/g1/members?organization_id=org-1`, [{ email: 'pat@example.com' }]],
+      [`${G}/resources/buildings/org-1`, [{ building_id: 'b1' }]],
+      [`${G}/resources/calendars/org-1`, [{ resource_id: 'r1' }]],
     ] as const) {
       expect((await send('get', path, 'admin')).body).toEqual({ data: rows, next_cursor: null });
     }
@@ -459,10 +459,10 @@ describe('Google routes: core reply shapes', () => {
 
   it('writes answer what changed', async () => {
     expect((await send('post', `${G}/disable/org-1`, 'admin', {})).body).toEqual({ data: { disabled: true } });
-    expect((await send('post', `${G}/enable`, 'admin', {})).body).toEqual({ data: { enabled: true, syncTriggered: true } });
-    expect((await send('post', `${G}/disconnect/org-1`, 'admin', {})).body.data).toMatchObject({ disconnected: true, clearedCredentials: false });
+    expect((await send('post', `${G}/enable`, 'admin', {})).body).toEqual({ data: { enabled: true, sync_triggered: true } });
+    expect((await send('post', `${G}/disconnect/org-1`, 'admin', {})).body.data).toMatchObject({ disconnected: true, cleared_credentials: false });
     expect((await send('post', `${G}/groups`, 'admin', { email: 'new@example.com', name: 'New' })).body)
-      .toEqual({ data: { group: { id: 'g9', email: 'new@example.com', localId: 'g-local' } } });
+      .toEqual({ data: { group: { id: 'g9', email: 'new@example.com', helios_group_id: 'g-local' } } });
     expect((await send('post', `${X}/revoke`, 'admin', { file_id: 'f1', permission_id: 'p1' })).body).toEqual({ data: { revoked: true, file_id: 'f1', permission_id: 'p1' } });
     expect((await send('delete', `${RL}/rules/r-1`, 'admin')).body).toEqual({ data: { deleted: true, id: 'r-1' } });
     expect((await send('post', `${RL}/rules`, 'admin', { effect: 'allow', match_pattern: '*' })).body).toEqual({ data: RULE });
@@ -470,8 +470,8 @@ describe('Google routes: core reply shapes', () => {
 
   it.each([[false, 'syncing'], [true, 'pending']])('setup and enable say whether a sync was started: sync settings need saving again = %s', async (needSaving, moduleState) => {
     query.mockImplementation(async (sql: string) => (needSaving && /FROM organization_settings/.test(sql) ? { rows: [{ value: '{}' }] } : /FROM organization_settings/.test(sql) ? { rows: [] } : answer(sql)));
-    expect((await send('post', `${G}/setup`, 'admin', SETUP)).body.data.syncTriggered).toBe(!needSaving);
-    expect((await send('post', `${G}/enable`, 'admin', {})).body.data.syncTriggered).toBe(!needSaving);
+    expect((await send('post', `${G}/setup`, 'admin', SETUP)).body.data.sync_triggered).toBe(!needSaving);
+    expect((await send('post', `${G}/enable`, 'admin', {})).body.data.sync_triggered).toBe(!needSaving);
     expect(gws.markModuleEnabled.mock.calls.at(-1)[2]).toBe(moduleState);
   });
 
@@ -485,16 +485,16 @@ describe('Google routes: core reply shapes', () => {
   });
 
   it('create user answers the new account, never the temporary password', async () => {
-    const res = await send('post', `${G}/users`, 'admin', { email: 'Pat@example.com', firstName: 'Pat', lastName: 'Lee' });
-    expect(res.body).toEqual({ data: { googleWorkspaceId: 'gu9', email: 'Pat@example.com', firstName: 'Pat', lastName: 'Lee', linkedToHeliosUser: false } });
+    const res = await send('post', `${G}/users`, 'admin', { email: 'Pat@example.com', first_name: 'Pat', last_name: 'Lee' });
+    expect(res.body).toEqual({ data: { google_workspace_id: 'gu9', email: 'Pat@example.com', first_name: 'Pat', last_name: 'Lee', linked_to_person: false } });
     expect(gws.createUser.mock.calls[0][1].password).toEqual(expect.any(String));
     expect(JSON.stringify(res.body)).not.toContain(gws.createUser.mock.calls[0][1].password);
   });
 
   it('module status keeps its fields inside data and never the key', async () => {
     const res = await send('get', `${G}/module-status/org-1`, 'admin');
-    expect(res.body.data).toMatchObject({ isEnabled: true, hasCredentials: true, userCount: 4 });
-    expect(res.body.data.configuration).toMatchObject({ domain: 'example.com', projectId: 'proj', clientEmail: 'sa@proj.iam.example' });
+    expect(res.body.data).toMatchObject({ is_enabled: true, has_credentials: true, platform_account_count: 4 });
+    expect(res.body.data.configuration).toMatchObject({ domain: 'example.com', project_id: 'proj', client_email: 'sa@proj.iam.example' });
     expect(JSON.stringify(res.body)).not.toContain('service_account_key');
   });
 

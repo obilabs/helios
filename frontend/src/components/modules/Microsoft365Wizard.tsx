@@ -21,7 +21,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
-  const [testDetails, setTestDetails] = useState<{ displayName?: string } | null>(null);
+  const [testDetails, setTestDetails] = useState<{ display_name?: string } | null>(null);
   const [existingConfig, setExistingConfig] = useState(false);
   const [showOverwriteDialog, setShowOverwriteDialog] = useState(false);
 
@@ -30,7 +30,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
     const checkExistingConfig = async () => {
       try {
         const status = await microsoftStatus();
-        if (status.isConfigured) {
+        if (status.is_configured) {
           setExistingConfig(true);
         }
       } catch (err) {
@@ -54,7 +54,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
     setTestDetails(null);
 
     try {
-      const result = await testMicrosoftConnection<{ displayName?: string }>({ microsoft_tenant_id: microsoftTenantId, clientId, clientSecret });
+      const result = await testMicrosoftConnection({ microsoft_tenant_id: microsoftTenantId, client_id: clientId, client_secret: clientSecret });
       setTestStatus('success');
       setTestDetails(result.details ?? null);
     } catch (err) {
@@ -76,7 +76,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
     setShowOverwriteDialog(false);
 
     try {
-      await connectMicrosoft({ microsoft_tenant_id: microsoftTenantId, clientId, clientSecret });
+      await connectMicrosoft({ microsoft_tenant_id: microsoftTenantId, client_id: clientId, client_secret: clientSecret });
       onSuccess();
     } catch (err) {
       setError(messageOf(err, 'Failed to save configuration. Please try again.'));
@@ -291,7 +291,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                   <div className="gw-wizard-test-success">
                     <h4><CheckCircle size={16} style={{ color: '#10b981', verticalAlign: 'middle', marginRight: 6 }} /> Connection Verified!</h4>
                     <p>Successfully connected to Microsoft 365</p>
-                    {testDetails.displayName && <p>Organization: {testDetails.displayName}</p>}
+                    {testDetails.display_name && <p>Organization: {testDetails.display_name}</p>}
                     <p>Tenant ID: {microsoftTenantId}</p>
                   </div>
                 )}
@@ -320,10 +320,10 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                   <dd>{clientId}</dd>
                   <dt>Client Secret:</dt>
                   <dd>{'*'.repeat(20)} (encrypted)</dd>
-                  {testDetails?.displayName && (
+                  {testDetails?.display_name && (
                     <>
                       <dt>Organization:</dt>
-                      <dd>{testDetails.displayName}</dd>
+                      <dd>{testDetails.display_name}</dd>
                     </>
                   )}
                 </dl>

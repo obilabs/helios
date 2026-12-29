@@ -36,8 +36,8 @@ beforeEach(() => {
   jest.spyOn(googleWorkspaceService as any, 'getGroups').mockResolvedValue({
     success: true,
     data: { groups: [
-      { id: 'g-staff', name: 'All staff', email: 'all-staff@example.org', directMembersCount: 3 },
-      { id: 'g-support', name: 'Support', email: 'support@example.org', directMembersCount: 2 },
+      { id: 'g-staff', name: 'All staff', email: 'all-staff@example.org', member_count: 3 },
+      { id: 'g-support', name: 'Support', email: 'support@example.org', member_count: 2 },
     ] },
   });
   jest.spyOn(googleWorkspaceService as any, 'getGroupMembers').mockImplementation(async (...args: unknown[]) => (
