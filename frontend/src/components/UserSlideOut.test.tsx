@@ -187,7 +187,7 @@ describe('deleting a person with a Google account', () => {
 
 describe('linking an existing Google account', () => {
   const ID = '113344556677889900112';
-  const link = (replies: Array<() => object>, permissions = ['admin:full']) => {
+  const link = (replies: Array<() => { status: number; body?: unknown }>, permissions = ['admin:full']) => {
     const api = fakeApi({
       [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
       [`PUT ${ORG}/users/p1`]: () => replies.shift()!(),

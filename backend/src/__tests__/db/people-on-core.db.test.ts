@@ -29,6 +29,10 @@ jest.setTimeout(120_000);
 const org = randomUUID();
 const otherOrg = randomUUID();
 const tag = org.slice(0, 8);
+let googleAccounts = 0;
+/** A Google account id: digits, never the same twice. */
+const googleId = () => `4${Date.now()}${String(++googleAccounts).padStart(7, '0')}`;
+const linkedGoogleId = googleId();
 const domain = `people-${tag}.example`;
 
 jest.unstable_mockModule('../../lib/auth.js', () => ({
@@ -131,7 +135,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     await updatePerson(ids.ana, { alternate_email: `ana.home@other-${domain}` } as any);
     ids.linked = await person('linked');
     await upsertPlatformAccount({
-      organization_id: org, source: 'google_workspace', external_id: `g-linked-${tag}`, person_id: ids.linked, email: `linked@${domain}`,
+      organization_id: org, source: 'google_workspace', external_id: linkedGoogleId, person_id: ids.linked, email: `linked@${domain}`,
     });
     ids.elsewhere = await person('elsewhere', { orgId: otherOrg });
 
@@ -140,7 +144,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
       `INSERT INTO gw_synced_users (organization_id, google_id, email, given_name, family_name, full_name, is_suspended, org_unit_path)
        VALUES ($1, $2, $3, 'Linked', 'Test', 'Linked Test', false, '/Staff/Platform'),
               ($1, $4, $5, 'Shared', 'Box', 'Shared Box', false, '/Shared')`,
-      [org, `g-linked-${tag}`, `linked@${domain}`, `g-only-${tag}`, `shared@${domain}`],
+      [org, linkedGoogleId, `linked@${domain}`, `g-only-${tag}`, `shared@${domain}`],
     );
 
     // Secrets.
@@ -171,7 +175,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     // carries text that must never reach a caller.
     const refusal = () => ({ success: false, error: SECRETS.googleText });
     jest.spyOn(googleWorkspaceService, 'createUser').mockImplementation(async () =>
-      (google.refuse ? refusal() : { success: true, userId: `g-new-${randomUUID().slice(0, 8)}` }) as any);
+      (google.refuse ? refusal() : { success: true, userId: googleId() }) as any);
     jest.spyOn(googleWorkspaceService, 'assignGoogleLicense').mockImplementation(async () =>
       (google.refuse ? refusal() : { success: true }) as any);
     jest.spyOn(googleWorkspaceService, 'updateUser').mockImplementation(async () =>
@@ -243,7 +247,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     const all = await call('get', '/users/details?limit=500', ids.owner);
     const linked = all.body.data.find((d: Row) => d.id === ids.linked);
     expect(linked).toMatchObject({
-      platforms: ['google_workspace'], source: 'google_workspace', google_workspace_id: `g-linked-${tag}`,
+      platforms: ['google_workspace'], source: 'google_workspace', google_workspace_id: linkedGoogleId,
       google: expect.objectContaining({ org_unit_path: '/Staff/Platform', department: 'Platform' }),
     });
     const owner = all.body.data.find((d: Row) => d.id === ids.owner);
@@ -427,11 +431,11 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     expect((await notices(ivy)).filter((n) => n.action === 'delete').map((n) => n.code)).toEqual(['snapshot_not_taken']);
 
     // Restored while Google still has the account: Helios record only, and the delete note is gone.
-    const googleId = (await call('get', `/users/${ivy}/details`, ids.owner)).body.data.google_workspace_id;
+    const ivysAccount = (await call('get', `/users/${ivy}/details`, ids.owner)).body.data.google_workspace_id;
     jest.spyOn(googleWorkspaceService, 'undeleteUser').mockImplementationOnce(async () =>
       ({ success: false, error: 'No deleted user', pastWindow: true }) as any);
     jest.spyOn(googleWorkspaceService, 'findLiveAccount').mockImplementationOnce(async () =>
-      ({ answer: 'present', googleId, suspended: false }) as any);
+      ({ answer: 'present', googleId: ivysAccount, suspended: false }) as any);
     expect((await call('patch', `/users/${ivy}/restore`, ids.owner, {})).status).toBe(200);
     const restored = (await notices(ivy)).filter((n) => n.action !== 'create');
     expect(restored.map((n) => [n.action, n.code])).toEqual([['restore', 'restored_helios_only']]);

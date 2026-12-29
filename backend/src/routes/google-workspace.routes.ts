@@ -1173,6 +1173,12 @@ router.post('/enable', requirePermission('admin:full'), refuseOldNames, [
  *         description: User created successfully
  *       400:
  *         description: Invalid request
+ *       403:
+ *         description: You may not change this person, or someone the address already names
+ *       404:
+ *         description: The person this account is for was not found
+ *       409:
+ *         description: The person already has a linked Google Workspace account (`already_linked`)
  *       500:
  *         description: Server error
  */

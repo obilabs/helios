@@ -275,13 +275,13 @@ run('An identifier that names more than one person (real database)', () => {
 
     it('linking someone else\'s Microsoft account, its id in capitals', async () => {
       const { checkAccountLink } = await import('../../lib/account-link.js');
-      const relink = (id: string) => checkAccountLink({
+      const relink = (person: Person, id: string) => checkAccountLink({
         organizationId: org, actorAccountId: admin.id, source: 'microsoft_365', value: id.toUpperCase(),
-        personId: member.id, personEmail: null,
+        personId: person.id, personEmail: null,
       });
-      expect(await relink(owner.microsoft)).toMatchObject({ ok: false, code: 'owner_only' });
-      expect(await relink(admin.microsoft)).toMatchObject({ ok: false, code: 'own_account' });
-      expect(await relink(member.microsoft)).toEqual({ ok: true, link: { source: 'microsoft_365', externalId: member.microsoft } });
+      expect(await relink(technician, owner.microsoft)).toMatchObject({ ok: false, code: 'owner_only' });
+      expect(await relink(technician, admin.microsoft)).toMatchObject({ ok: false, code: 'own_account' });
+      expect(await relink(member, member.microsoft)).toEqual({ ok: true, link: { source: 'microsoft_365', externalId: member.microsoft } });
     });
 
     it('a route still knows the caller\'s own account', async () => {

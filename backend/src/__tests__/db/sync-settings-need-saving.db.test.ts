@@ -122,7 +122,7 @@ run('Sync settings that need saving again (real database)', () => {
     owner = await person('owner');
     await createAccount({ personId: owner, organizationId: org, email: `owner@${domain}`, status: 'active' });
     await bootstrapOwner(owner, org);
-    pat = await linked('pat', 'g-pat');
+    pat = await linked('pat', '5000001');
     await db.query(
       `INSERT INTO gw_credentials (organization_id, service_account_key, admin_email, domain, sync_status) VALUES ($1, 'k', $2, $3, 'completed')`,
       [org, `owner@${domain}`, domain],
@@ -145,7 +145,7 @@ run('Sync settings that need saving again (real database)', () => {
     google.getUsers.mockImplementation(async () => ({
       success: true,
       users: [
-        { id: 'g-pat', primaryEmail: `pat@${domain}`, name: { givenName: 'pat', familyName: 'Test' }, organizations: [{ primary: true, title: 'Director', department: 'Sales' }], phones: [{ type: 'work', value: '200' }] },
+        { id: '5000001', primaryEmail: `pat@${domain}`, name: { givenName: 'pat', familyName: 'Test' }, organizations: [{ primary: true, title: 'Director', department: 'Sales' }], phones: [{ type: 'work', value: '200' }] },
       ],
     }));
     google.googleAccountExists.mockImplementation(async () => 'present');
@@ -194,12 +194,12 @@ run('Sync settings that need saving again (real database)', () => {
     });
 
     it('a delete that names no action keeps the Google account; one that names it does as asked', async () => {
-      const [kept, removed] = [await linked(`kept-${randomUUID()}`, randomUUID()), await linked(`gone-${randomUUID()}`, 'g-gone')];
+      const [kept, removed] = [await linked(`kept-${randomUUID()}`, `6${Date.now()}`), await linked(`gone-${randomUUID()}`, '5000002')];
       expect((await request(app).delete(`${BASE}/users/${kept}`).set(cookie()).send({})).status).toBe(200);
       expect([google.deleteUser.mock.calls, google.suspendUser.mock.calls]).toEqual([[], []]);
       expect((await db.query('SELECT status FROM person_directory WHERE id = $1', [kept])).rows[0].status).toBe('deleted');
       expect((await request(app).delete(`${BASE}/users/${removed}`).set(cookie()).send({ google_action: 'delete' })).status).toBe(200);
-      expect(google.deleteUser.mock.calls).toEqual([[org, 'g-gone']]);
+      expect(google.deleteUser.mock.calls).toEqual([[org, '5000002']]);
     });
 
     it('a partial save is refused with what is missing; a full save leaves the state', async () => {
@@ -236,9 +236,9 @@ run('Sync settings that need saving again (real database)', () => {
       expect([google.getUsers.mock.calls.length, microsoft.initialize.mock.calls.length, pullLogins.mock.calls.length]).toEqual([1, 1, 1]);
       expect(await fields()).toEqual({ job_title_name: 'Director', department: 'Sales', work_phone: '200' });
       for (const path of ['google-workspace/sync-now', 'modules/google-workspace/sync', 'microsoft/sync']) expect([path, (await post(`/api/v1/${path}`)).status]).toEqual([path, 200]);
-      const leaver = await linked(`leaver-${randomUUID()}`, 'g-leaver');
+      const leaver = await linked(`leaver-${randomUUID()}`, '5000003');
       expect((await request(app).delete(`${BASE}/users/${leaver}`).set(cookie()).send({})).status).toBe(200);
-      expect(google.deleteUser.mock.calls).toEqual([[org, 'g-leaver']]);
+      expect(google.deleteUser.mock.calls).toEqual([[org, '5000003']]);
       expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('sync settings'), expect.anything());
     });
 

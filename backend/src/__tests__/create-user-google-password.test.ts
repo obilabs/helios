@@ -55,7 +55,7 @@ jest.unstable_mockModule('../services/password-setup.service.js', () => ({
   PasswordSetupService: { sendPasswordSetupEmail, createSetupLinkToken: jest.fn(async () => 'tok') },
 }));
 jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) } }));
-const createUser = jest.fn<any>(async () => ({ success: true, userId: 'g-new' }));
+const createUser = jest.fn<any>(async () => ({ success: true, userId: '100003' }));
 const restoreUser = jest.fn<any>(async () => ({ success: true }));
 const assignGoogleLicense = jest.fn<any>(async () => ({ success: true }));
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
@@ -203,7 +203,7 @@ describe('POST /users when Google refuses the account', () => {
       .send({ ...BASE, password_setup_method: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(201);
     expect(upsertPlatformAccount).toHaveBeenCalledWith(expect.objectContaining({
-      source: 'google_workspace', external_id: 'g-new', person_id: 'u-new',
+      source: 'google_workspace', external_id: '100003', person_id: 'u-new',
     }));
     // Google is asked before the Helios person is written.
     expect(createUser.mock.invocationCallOrder[0]).toBeLessThan(createPerson.mock.invocationCallOrder[0]);
@@ -252,7 +252,7 @@ describe('a new person is never listed without their Google link (2026-12-05)', 
 });
 
 describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => {
-  const PERSON = { id: 'u-1', email: 'new.hire@example.com', status: 'suspended', role: 'user', google_workspace_id: 'g-1', microsoft_365_id: null as string | null, reports_to_id: null as string | null };
+  const PERSON = { id: 'u-1', email: 'new.hire@example.com', status: 'suspended', role: 'user', google_workspace_id: '100001', microsoft_365_id: null as string | null, reports_to_id: null as string | null };
   beforeEach(() => {
     mockQuery.mockImplementation(async (text: string) => {
       if (text.includes('FROM person_directory WHERE id = $1')) return { rows: [PERSON], rowCount: 1 };
@@ -332,8 +332,8 @@ describe('a new Google account is still being set up (2026-12-05)', () => {
     mockQuery.mockImplementation(async (text: string) => {
       if (/SELECT[\s\S]*FROM person_directory/.test(text)) {
         return { rows: [
-          { id: 'u-new', email: 'new.hire@example.com', first_name: 'New', last_name: 'Hire', role: 'user', status: 'active', is_active: true, google_workspace_id: 'g-new' },
-          { id: 'u-old', email: 'old.hand@example.com', first_name: 'Old', last_name: 'Hand', role: 'user', status: 'active', is_active: true, google_workspace_id: 'g-old' },
+          { id: 'u-new', email: 'new.hire@example.com', first_name: 'New', last_name: 'Hire', role: 'user', status: 'active', is_active: true, google_workspace_id: '100003' },
+          { id: 'u-old', email: 'old.hand@example.com', first_name: 'Old', last_name: 'Hand', role: 'user', status: 'active', is_active: true, google_workspace_id: '100004' },
         ] };
       }
       return { rows: [], rowCount: 0 };

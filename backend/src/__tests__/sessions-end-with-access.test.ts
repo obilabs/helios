@@ -35,6 +35,8 @@ const gws = {
   suspendUser: jest.fn<any>(async () => ({ success: true })),
   restoreUser: jest.fn<any>(async () => ({ success: true })),
   deleteUser: jest.fn<any>(async () => ({ success: true })),
+  // The account at an id, as Google holds it.
+  readAccount: jest.fn<any>(async (_org: string, id: string) => ({ ok: true, account: { id, primaryEmail: 'pat@example.com' }, addresses: ['pat@example.com'], displayName: null })),
   getUserGroups: jest.fn<any>(async () => ({ success: true, data: [] as unknown[] })),
 };
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws, GoogleWorkspaceService: class {} }));
@@ -52,12 +54,12 @@ const { default: organizationRouter } = await import('../routes/organization.rou
 
 const PERSON = {
   id: 'u-1', email: 'leaver@example.com', first_name: 'Lee', last_name: 'Ver', role: 'user', status: 'active',
-  google_workspace_id: 'g-1', microsoft_365_id: null as string | null, reports_to_id: null as string | null,
+  google_workspace_id: '100001', microsoft_365_id: null as string | null, reports_to_id: null as string | null,
 };
 
 function primeDb(): void {
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('SELECT google_workspace_id FROM person_directory')) return { rows: [{ google_workspace_id: 'g-1' }] };
+    if (text.includes('SELECT google_workspace_id FROM person_directory')) return { rows: [{ google_workspace_id: '100001' }] };
     if (text.includes('COUNT(*)')) return { rows: [{ count: '1', cnt: '1' }] };
     if (text.includes('FROM person_directory WHERE id = $1')) return { rows: [PERSON] };
     if (text.includes('helios_delete_person')) return { rows: [{ done: true }], rowCount: 1 };

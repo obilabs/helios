@@ -32,6 +32,9 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
   optionalAuth: (_req: any, _res: any, next: any) => next(),
 }));
 const gws = {
+  readAccount: jest.fn<any>(async (_org: string, id: string) => ({
+    ok: true, account: { id, primaryEmail: 'leaver@example.com' }, addresses: ['leaver@example.com'], displayName: 'Lee Ver',
+  })),
   getUserGroups: jest.fn<any>(async () => ({ success: true, data: [] as any[] })),
   removeUserFromGroup: jest.fn<any>(async () => ({ success: true })),
 };
@@ -45,7 +48,7 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
 
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
 
-const LEAVER = { id: 'u-1', email: 'leaver@example.com', role: 'user', status: 'active', google_workspace_id: 'g-1', first_name: 'Lee', last_name: 'Ver' };
+const LEAVER = { id: 'u-1', email: 'leaver@example.com', role: 'user', status: 'active', google_workspace_id: '113344', first_name: 'Lee', last_name: 'Ver' };
 const SUCCESSOR = 'successor@example.com';
 
 interface GoogleCallSeen { method: string; path: string; body: unknown; authorization?: string }
@@ -87,6 +90,9 @@ beforeEach(() => {
   global.fetch = fetchMock as unknown as typeof fetch;
   mockQuery.mockImplementation(async (text: string) => {
     if (text.includes('SELECT * FROM person_directory WHERE id = $1')) return { rows: [LEAVER] };
+    if (text.includes('SELECT id, email, google_workspace_id FROM person_directory')) {
+      return { rows: [{ id: 'u-2', email: SUCCESSOR, google_workspace_id: '556677' }] };
+    }
     if (text.includes('SELECT email FROM person_directory')) return { rows: [{ email: SUCCESSOR }] };
     if (text.includes('helios_upsert_external_group')) return { rows: [{ id: 'forward-group' }] };
     return { rows: [], rowCount: 0 };
@@ -109,14 +115,15 @@ describe('POST /organization/users/:id/block', () => {
     });
     expect(res.status).toBe(200);
     expect(Object.keys(res.body)).toEqual(['data']);
-    expect(called('PATCH', 'users/leaver%40example.com')).toBe(true);
-    expect(called('POST', 'users/leaver%40example.com/signOut')).toBe(true);
+    expect(called('PATCH', 'users/113344')).toBe(true);
+    expect(called('POST', 'users/113344/signOut')).toBe(true);
     expect(called('DELETE', 'asps/7')).toBe(true);
     expect(called('DELETE', 'tokens/c-1')).toBe(true);
     expect(called('POST', 'settings/delegates')).toBe(true);
     expect(called('POST', 'admin/directory/v1/groups')).toBe(true);
     expect(called('POST', 'groups/leaver%40example.com/members')).toBe(true);
-    expect(called('POST', 'datatransfer/v1/transfers')).toBe(true);
+    expect(googleCalls.find((c) => c.path.endsWith('datatransfer/v1/transfers'))?.body)
+      .toMatchObject({ oldOwnerUserId: '113344', newOwnerUserId: '556677' });
     expect(res.body.data).toMatchObject({
       password_reset: true, sessions_signed_out: true, asps_revoked: 1, tokens_revoked: 1,
       delegation_enabled: true, email_forwarding_enabled: true, data_transfer_initiated: true,
@@ -126,7 +133,7 @@ describe('POST /organization/users/:id/block', () => {
   });
 
   it.each([
-    ['PATCH', 'users/leaver%40example.com', 'password_reset'],
+    ['PATCH', 'users/113344', 'password_reset'],
     ['POST', '/signOut', 'sessions_signed_out'],
     ['GET', '/asps', 'asps_revoked'],
     ['DELETE', 'tokens/c-1', 'tokens_revoked'],

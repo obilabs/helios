@@ -28,7 +28,7 @@ import { asGoogleAccountId, asMicrosoftAccountId, readMicrosoftAccount } from '.
 /** Per platform: its name, what its id looks like, and the request field that confirms an account. */
 const PLATFORMS = {
   google_workspace: {
-    name: 'Google Workspace', asId: asGoogleAccountId, idIs: 'a number, as Google shows it for the user',
+    name: 'Google Workspace', asId: asGoogleAccountId, idIs: 'a string of digits, as Google shows it for the user',
     field: 'google_workspace_id', confirmField: 'confirm_google_workspace_email',
   },
   microsoft_365: {

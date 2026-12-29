@@ -3781,7 +3781,7 @@ router.post('/admins/demote/:person_id', requirePermission('roles:write'), guard
  */
 async function transferReceiver(
   req: Request, res: Response, organizationId: string, named: unknown,
-): Promise<{ id: string; email: string; googleId: GoogleAccountId } | null> {
+): Promise<{ id: string; email: string; account: GoogleAccountId } | null> {
   const found = await db.query(
     `SELECT id, email, google_workspace_id FROM person_directory
       WHERE (id::text = lower($1) OR lower(email) = lower($1)) AND organization_id = $2 AND deleted_at IS NULL`,
@@ -3802,7 +3802,7 @@ async function transferReceiver(
     badRequest(res, 'The person to transfer to is not linked to a Google Workspace account.');
     return null;
   }
-  return { id: receiver.id, email: receiver.email, googleId };
+  return { id: receiver.id, email: receiver.email, account: googleId };
 }
 
 /**
@@ -3987,7 +3987,7 @@ router.post('/users/:person_id/block', requirePermission('accounts:write'), guar
     if (receiver) {
       const { initiateDataTransfer } = await import('../services/data-transfer.service.js');
       blockResult.data_transfer_initiated = await step('data_transfer_initiated', async ({ id }) =>
-        (await initiateDataTransfer({ from: id, to: receiver.googleId, items: dataTransfer.items }, google)).success);
+        (await initiateDataTransfer({ from: id, to: receiver.account, items: dataTransfer.items }, google)).success);
     }
 
     // 7.5. Remove the user from every Google group. A list that could not be
@@ -4129,7 +4129,7 @@ router.post('/users/:person_id/block', requirePermission('accounts:write'), guar
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  *       404:
- *         description: User not found
+ *         description: The person, or the person to transfer to, is not in this organization
  */
 router.post('/users/:person_id/transfer', requirePermission('data_transfers:write'), guardTarget('person_id'), refuseOldTransferNames, async (req: Request, res: Response) => {
   try {
@@ -4179,7 +4179,7 @@ router.post('/users/:person_id/transfer', requirePermission('data_transfers:writ
     // Initiate transfer via Google Admin API
     const { initiateDataTransfer } = await import('../services/data-transfer.service.js');
     const transferResult = await initiateDataTransfer(
-      { from: sourceGoogleId, to: receiver.googleId, items: applications },
+      { from: sourceGoogleId, to: receiver.account, items: applications },
       googleAsCaller(req)
     );
 
@@ -4232,7 +4232,7 @@ router.post('/users/:person_id/transfer', requirePermission('data_transfers:writ
  *                 description: Reassignment mode
  *               target_manager_id:
  *                 type: string
- *                 description: UUID of new manager (for all_to_one mode)
+ *                 description: UUID of new manager (for all_to_one mode); a person in this organization whom you may change
  *               assignments:
  *                 type: array
  *                 items:
@@ -4252,6 +4252,8 @@ router.post('/users/:person_id/transfer', requirePermission('data_transfers:writ
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
  *         $ref: '#/components/responses/Forbidden'
+ *       404:
+ *         description: A new manager is not in this organization
  */
 router.post('/users/:person_id/reassign-reports', requirePermission('people:write'), async (req: Request, res: Response) => {
   try {
@@ -4698,7 +4700,7 @@ router.post('/users/:person_id/email-settings', requirePermission('mail_forwardi
  * Google Workspace licence for ONE user: read, assign/switch, remove.
  * Reaches Google first; the local inventory is a cache that the next sync refreshes.
  */
-async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organizationId: string; email: string; googleAddress: string } | null> {
+async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organizationId: string; email: string; primary: string } | null> {
   const organizationId = req.user?.organizationId;
   if (!organizationId) { unauthorized(res, 'Organization ID not found'); return null; }
   const { person_id: userId } = req.params;
@@ -4713,14 +4715,14 @@ async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organ
   // Google's licence calls take the account's primary address, not its id.
   const answer = await googleWorkspaceService.readAccount(organizationId, googleId);
   if (answer.ok === false) { fail(res, 502, 'upstream_error', answer.message); return null; }
-  return { organizationId, email: r.rows[0].email, googleAddress: answer.account.primaryEmail }; // snake-case-allow organizationId: read by the three licence routes, not sent
+  return { organizationId, email: r.rows[0].email, primary: answer.account.primaryEmail }; // snake-case-allow organizationId: read by the three licence routes, not sent
 }
 
 router.get('/users/:person_id/google-license', requirePermission('platform_licenses:read'), async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
-    const result = await googleWorkspaceService.getUserGoogleLicenses(u.organizationId, u.googleAddress);
+    const result = await googleWorkspaceService.getUserGoogleLicenses(u.organizationId, u.primary);
     if (!result.success) {
       logger.warn('Google licence not read', { userId: req.params.person_id, error: result.error });
       return fail(res, 502, 'upstream_error', 'Could not read the licence from Google Workspace');
@@ -4739,7 +4741,7 @@ router.put('/users/:person_id/google-license', requirePermission('platform_licen
     const skuId = String(req.body?.sku_id || '').trim();
     const productId = String(req.body?.product_id || productOfSku(skuId) || GOOGLE_WORKSPACE_PRODUCT).trim();
     if (!skuId) return badRequest(res, 'sku_id is required');
-    const result = await googleWorkspaceService.assignGoogleLicense(u.organizationId, u.googleAddress, skuId, productId);
+    const result = await googleWorkspaceService.assignGoogleLicense(u.organizationId, u.primary, skuId, productId);
     if (!result.success) {
       const refusal = explainLicenceRefusal('assign', result.error, result.googleStatus);
       return fail(res, refusal.status, refusal.reason, refusal.message, { google_status: refusal.googleStatus ?? null });
@@ -4761,7 +4763,7 @@ router.delete('/users/:person_id/google-license', requirePermission('platform_li
     const skuId = String(req.query.sku_id || req.body?.sku_id || '').trim();
     const productId = String(req.query.product_id || req.body?.product_id || productOfSku(skuId) || GOOGLE_WORKSPACE_PRODUCT).trim();
     if (!skuId) return badRequest(res, 'sku_id is required');
-    const result = await googleWorkspaceService.removeGoogleLicense(u.organizationId, u.googleAddress, skuId, productId);
+    const result = await googleWorkspaceService.removeGoogleLicense(u.organizationId, u.primary, skuId, productId);
     if (!result.success) {
       const refusal = explainLicenceRefusal('remove', result.error, result.googleStatus);
       return fail(res, refusal.status, refusal.reason, refusal.message, { google_status: refusal.googleStatus ?? null });

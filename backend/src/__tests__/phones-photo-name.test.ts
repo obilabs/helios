@@ -99,14 +99,14 @@ function hasNoOldName(value: unknown): void {
 /** The person being edited is linked to Google and Microsoft 365. */
 function primeLinkedPerson(): void {
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('SELECT id, role, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1')) {
-      return { rows: [{ id: PERSON, role: 'user', google_workspace_id: 'g-1', microsoft_365_id: 'ms-1' }] };
+    if (text.includes('SELECT id, role, email, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1')) {
+      return { rows: [{ id: PERSON, role: 'user', google_workspace_id: '100001', microsoft_365_id: '11111111-0000-4000-8000-000000000001' }] };
     }
     if (text.includes('is_external_admin, updated_at') && text.includes('FROM person_directory')) {
       return { rows: [{ id: PERSON, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', role: 'user', is_active: true }] };
     }
     if (text.includes('SELECT google_workspace_id, microsoft_365_id, email FROM person_directory')) {
-      return { rows: [{ google_workspace_id: 'g-1', microsoft_365_id: 'ms-1', email: 'pat@example.com' }] };
+      return { rows: [{ google_workspace_id: '100001', microsoft_365_id: '11111111-0000-4000-8000-000000000001', email: 'pat@example.com' }] };
     }
     return { rows: [], rowCount: 0 };
   });
@@ -129,10 +129,10 @@ describe('PUT /organization/users/{id} takes mobile_phone, work_phone and photo_
       .send({ mobile_phone: '+1 555 0100', work_phone: '+1 555 0101', photo_url: PHOTO });
     expect(res.status).toBe(200);
     expect(written()).toMatchObject({ mobile_phone: '+1 555 0100', work_phone: '+1 555 0101', photo_url: PHOTO });
-    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-1', expect.objectContaining({
+    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, '100001', expect.objectContaining({
       phones: [{ type: 'mobile', value: '+1 555 0100' }, { type: 'work', value: '+1 555 0101' }],
     }));
-    expect(graph.updateUser).toHaveBeenCalledWith('ms-1', expect.objectContaining({ mobile_phone: '+1 555 0100' }));
+    expect(graph.updateUser).toHaveBeenCalledWith('11111111-0000-4000-8000-000000000001', expect.objectContaining({ mobile_phone: '+1 555 0100' }));
   });
 
   it('sends Microsoft 365 the six fields it keeps, each under the name the mapper reads', async () => {
@@ -142,7 +142,7 @@ describe('PUT /organization/users/{id} takes mobile_phone, work_phone and photo_
     });
     expect(res.status).toBe(200);
     expect(graph.updateUser).toHaveBeenCalledTimes(1);
-    expect(graph.updateUser).toHaveBeenCalledWith('ms-1', {
+    expect(graph.updateUser).toHaveBeenCalledWith('11111111-0000-4000-8000-000000000001', {
       given_name: 'Pat', surname: 'Lee', job_title_name: 'Analyst', department: 'Operations', office_location: 'Room 4', mobile_phone: '+1 555 0100',
     });
   });
@@ -154,7 +154,7 @@ describe('PUT /organization/users/{id} takes mobile_phone, work_phone and photo_
     expect(res.status).toBe(200);
     const fields = written();
     for (const column of ['mobile_phone', 'work_phone', 'photo_url']) expect(fields).not.toHaveProperty(column);
-    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-1', expect.objectContaining({ phones: undefined }));
+    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, '100001', expect.objectContaining({ phones: undefined }));
   });
 });
 
