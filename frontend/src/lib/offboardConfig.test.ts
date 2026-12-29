@@ -117,13 +117,14 @@ describe('buildOffboardConfigPayload', () => {
     expect(cfg.email_auto_reply_message).toBe(DEFAULT_VACATION_MESSAGE);
   });
 
-  it('forwarding takes precedence over a vacation responder when both are requested', () => {
+  it('forwarding and a vacation responder are both asked for when both are given', () => {
     const cfg = buildOffboardConfigPayload(USER, {
       forward: 'support@corp.com',
       vacation: 'Gone',
     });
     expect(cfg.email_action).toBe('forward_manager');
-    expect(cfg.email_auto_reply_message).toBeUndefined();
+    expect(cfg.email_auto_reply_enabled).toBe(true);
+    expect(cfg.email_auto_reply_message).toBe('Gone');
   });
 
   it('--move-ou moves the user into the given org unit', () => {

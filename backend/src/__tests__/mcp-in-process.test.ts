@@ -149,6 +149,15 @@ describe('MCP tools work with a cookie session', () => {
     expect(res.body.data.data).toMatchObject({ from: 'groups', caller: 'admin-id' });
   });
 
+  it('an argument the tool does not have is refused by name, and the route is not called', async () => {
+    const app = buildApp();
+    const list = await request(app).get('/api/v1/mcp/tools').set('Cookie', 'session=admin');
+    const names: string[] = JSON.stringify(list.body).match(/"name":"([^"]+)"/g)?.map((m) => m.slice(8, -1)) ?? [];
+    const groups = names.find((n) => /group/i.test(n));
+    const res = await request(app).post(`/api/v1/mcp/tools/${groups}`).set('Cookie', 'session=admin').send({ isActive: false });
+    expect([res.status, res.body.error]).toEqual([400, { code: 'tool_failed', message: `${groups} does not take isActive. It takes no arguments.` }]);
+  });
+
   it('a member may not run tools', async () => {
     const res = await request(buildApp()).post('/api/v1/mcp/tools/anything').set('Cookie', 'session=user').send({});
     expect(res.status).toBe(403);

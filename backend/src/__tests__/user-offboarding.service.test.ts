@@ -375,19 +375,18 @@ describe('UserOffboardingService', () => {
         expect(template.remove_from_all_groups).toBe(true);
       });
 
-      it('should create a template with custom notification settings', async () => {
+      it('takes the notification settings while they are off', async () => {
         const dto: CreateOffboardingTemplateDTO = {
-          name: 'HR Notified Template',
-          notify_manager: true,
-          notify_it_admin: true,
-          notify_hr: true,
-          notification_email_addresses: ['hr@obilabs.dev', 'security@obilabs.dev'],
+          name: 'Quiet Template',
+          notify_manager: false,
+          notify_hr: false,
+          notification_email_addresses: [],
         };
 
         const createdTemplate = {
           id: 'new-template-id',
           organization_id: testOrgId,
-          name: 'HR Notified Template',
+          name: 'Quiet Template',
           drive_action: 'transfer_manager',
           drive_delete_after_days: 90,
           email_action: 'forward_manager',
@@ -411,8 +410,8 @@ describe('UserOffboardingService', () => {
           license_action: 'remove_on_suspension',
           notify_manager: true,
           notify_it_admin: true,
-          notify_hr: true,
-          notification_email_addresses: ['hr@obilabs.dev', 'security@obilabs.dev'],
+          notify_hr: false,
+          notification_email_addresses: [] as any,
           is_active: true,
           is_default: false,
           created_at: new Date(),
@@ -423,8 +422,7 @@ describe('UserOffboardingService', () => {
 
         const template = await userOffboardingService.createTemplate(testOrgId, dto);
 
-        expect(template.notify_hr).toBe(true);
-        expect(template.notification_email_addresses).toHaveLength(2);
+        expect(template.notification_email_addresses).toEqual([]);
       });
     });
 
@@ -1057,7 +1055,7 @@ describe('UserOffboardingService', () => {
 
         await userOffboardingService.executeOffboarding(testOrgId, {
           ...baseConfig, drive_action: 'transfer_manager', email_action: 'forward_manager', email_delegate_enabled: true, cancel_future_events: true,
-          offboarded_group_email: 'left@obilabs.dev', org_unit_path: '/Left', preserve_with_vault: true, delete_account: true, delete_after_days: 30,
+          offboarded_group_email: 'left@obilabs.dev', org_unit_path: '/Left', preserve_with_vault: true,
         });
 
         const details = Object.fromEntries(mockLogSuccess.mock.calls.map((c) => [c[2], c[3].details]));
@@ -1065,12 +1063,11 @@ describe('UserOffboardingService', () => {
         expect(details.snapshot_account).toEqual({ snapshot_id: 'snap', partial: [] });
         expect(details.transfer_drive_files).toMatchObject({ transfer_id: 'transfer-1', transfer_confirmed: true, transfer_status: 'completed', application_statuses: [{ application_id: '55656082996', status: 'completed' }] });
         expect(keys('transfer_drive_files')).toEqual(['action', 'application_ids', 'application_statuses', 'new_owner_email', 'transfer_confirmed', 'transfer_id', 'transfer_status', 'transferred']);
-        expect(keys('setup_email_forwarding')).toEqual(['duration_days', 'forward_to', 'from']);
+        expect(keys('setup_email_forwarding')).toEqual(['forward_to', 'from']);
         expect(keys('setup_mailbox_delegation')).toEqual(['delegate', 'mailbox']);
         expect(details.cancel_future_events).toEqual({ cancelled_count: 2, declined_count: 3 });
         expect(details.move_to_org_unit).toEqual({ org_unit_path: '/Left' });
         expect(details.preserve_vault).toEqual({ matter_id: 'm1', hold_ids: ['h1'] });
-        expect(details.schedule_account_deletion).toEqual({ deleted: false, deferred: true, delete_after_days: 30, scheduled_for: expect.any(String) });
         expect(details.finalize).toEqual({ steps_completed: expect.any(Number), steps_failed: expect.any(Number), steps_skipped: expect.any(Number) });
       });
     });
@@ -1260,7 +1257,7 @@ describe('UserOffboardingService', () => {
     });
 
     describe('account deletion (opt-in, guarded, deferrable)', () => {
-      it('DEFERS deletion by default: records intent and never calls deleteUser', async () => {
+      it('after a number of days: nothing is deleted or scheduled, and the run says so', async () => {
         primeGoogleDb();
 
         const config: OffboardingConfig = {
@@ -1272,18 +1269,11 @@ describe('UserOffboardingService', () => {
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
-        expect(result.stepsCompleted).toContain('schedule_account_deletion');
+        expect(result.success).toBe(true);
+        expect(result.stepsSkipped).toContain('schedule_account_deletion');
         expect(result.stepsCompleted).not.toContain('delete_account');
         expect(mockDeleteUser).not.toHaveBeenCalled();
-        // Intent recorded in the audit log with the scheduled deletion window.
-        expect(mockLogSuccess).toHaveBeenCalledWith(
-          testOrgId,
-          'offboard',
-          'schedule_account_deletion',
-          expect.objectContaining({
-            details: expect.objectContaining({ deferred: true, delete_after_days: 30 }),
-          })
-        );
+        expect(result.errors).toEqual([expect.stringMatching(/^Account deletion: .*The account was NOT deleted and nothing was scheduled/)]);
       });
 
       it('HARD-DELETES inline only with the explicit immediate flag', async () => {
@@ -1566,7 +1556,7 @@ describe('UserOffboardingService', () => {
         expect(mockCancelFutureEvents).not.toHaveBeenCalled();
       });
 
-      it('records the policy deleteAfterDays window on a deferred deletion', async () => {
+      it('the policy\'s number of days schedules no deletion either', async () => {
         primeGoogleDb();
 
         const config: OffboardingConfig = {
@@ -1577,15 +1567,8 @@ describe('UserOffboardingService', () => {
 
         const result = await userOffboardingService.executeOffboarding(testOrgId, config, { policy });
 
-        expect(result.stepsCompleted).toContain('schedule_account_deletion');
-        expect(mockLogSuccess).toHaveBeenCalledWith(
-          testOrgId,
-          'offboard',
-          'schedule_account_deletion',
-          expect.objectContaining({
-            details: expect.objectContaining({ deferred: true, delete_after_days: 30 }),
-          })
-        );
+        expect(result.stepsSkipped).toContain('schedule_account_deletion');
+        expect(mockDeleteUser).not.toHaveBeenCalled();
       });
     });
 
@@ -1795,7 +1778,7 @@ describe('UserOffboardingService', () => {
   });
 
   describe('Notifications', () => {
-    it('should send notifications when configured', async () => {
+    it('sends none, and says so', async () => {
       const config: OffboardingConfig = {
         person_id: PERSON,
         person_email: 'user@obilabs.dev',
@@ -1825,7 +1808,8 @@ describe('UserOffboardingService', () => {
 
       const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
-      expect(result.stepsCompleted).toContain('send_notifications');
+      expect(result.stepsSkipped).toContain('send_notifications');
+      expect(result.errors).toEqual(['Notifications: Helios does not send email from an offboarding yet. No email was sent; tell them yourself.']);
     });
   });
   describe('Drive transfer completion polling (2026-09-07)', () => {

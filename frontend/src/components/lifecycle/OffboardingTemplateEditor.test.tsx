@@ -4,12 +4,51 @@
  * and is sent with the template.
  */
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import OffboardingTemplateEditor from './OffboardingTemplateEditor';
+import { notCarriedOut } from '../../lib/offboardingNotCarriedOut';
 import { fakeApi, ok, page, renderPage } from '../../test/renderPage';
 
 const PEOPLE = '/api/v1/organization/users';
 const TEMPLATES = '/api/v1/lifecycle/offboarding-templates';
+
+const openAll = (container: HTMLElement) => {
+  for (const header of container.querySelectorAll<HTMLButtonElement>('.section-header')) {
+    if (!header.parentElement?.querySelector('.section-content')) fireEvent.click(header);
+  }
+};
+/** The controls of what Helios does not carry out. */
+const NOT_CARRIED_OUT = [
+  /^Archive to Shared Drive/, /^Delete files/, /^Archive emails/, /^Stop forwarding after/, /^Set offboarding signature/, /^Remove from all Shared Drives/,
+  /^Revoke app passwords/, /^Remote wipe mobile devices/, /^Suspend on last day/, /^Delete the account after/, /^Notify user's manager/, /^Notify IT/, /^Notify HR/,
+];
+
+describe('Offboarding template: what Helios does not carry out', () => {
+  it('a new template has none of it, offers none of it, and says so', async () => {
+    const api = fakeApi({
+      [`GET ${PEOPLE}`]: page([]),
+      [`GET ${PEOPLE}/details`]: page([]),
+      [`POST ${TEMPLATES}`]: (call) => ok({ id: 't-1', ...(call.body as object) }, 201),
+    });
+    const { container, user } = renderPage(<OffboardingTemplateEditor organizationId="org-1" />, { permissions: ['admin:full'] });
+    openAll(container);
+    for (const name of NOT_CARRIED_OUT) {
+      const control = screen.getByLabelText(name);
+      expect([String(name), (control as HTMLInputElement).checked, (control as HTMLInputElement).disabled]).toEqual([String(name), false, true]);
+      expect(control.closest('label')!.textContent).toMatch(/not available/i);
+    }
+    // Nothing to confirm without a wipe.
+    expect(screen.queryByLabelText(/^Require manual confirmation/)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Template Name *'), 'Leavers');
+    await user.click(screen.getByRole('button', { name: /Create Template/ }));
+    const body = api.calls.find((c) => c.key === `POST ${TEMPLATES}`)?.body as Record<string, unknown>;
+    expect(body).toMatchObject({
+      account_action: 'suspend_immediately', email_forward_duration_days: null, revoke_app_passwords: false, wipe_mobile_devices: false, wipe_requires_confirmation: false,
+      delete_account: false, notify_manager: false, notify_it_admin: false, notify_hr: false,
+    });
+    expect(notCarriedOut(body)).toEqual([]);
+  });
+});
 
 describe('Offboarding template: group on a released address', () => {
   it('shows the group name only with the group option on, and saves it', async () => {
