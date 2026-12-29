@@ -570,6 +570,9 @@ export class BulkOperationsService {
     const googleWorkspaceId = target.google_workspace_id || null;
     if (googleWorkspaceId) {
       const pushed = await googleWorkspaceService.suspendUser(organizationId, googleWorkspaceId);
+      if (pushed.protected_admin) {
+        throw new Error(`${item.email} was not suspended: it is the Google Workspace admin Helios connects with, or Google did not confirm that it is not. Nothing was changed.`);
+      }
       if (!pushed.success) {
         throw googleRefused(`to suspend ${item.email}`, pushed.error);
       }

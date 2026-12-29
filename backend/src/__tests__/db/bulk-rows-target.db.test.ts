@@ -23,15 +23,28 @@ const domain = `bulk-${tag}.example`;
 let calls: Array<{ method: string; args: any }> = [];
 /** The account Google refuses to change, if any. */
 let refusedByGoogle: string | null = null;
+/** The admin Helios connects with: the address it has on file, and the account's id at Google (null: Google does not answer). */
+const workspaceAdmin = `workspace-admin@${domain}`;
+const WORKSPACE_ADMIN_ID = '900000000000000000001';
+let workspaceAdminId: string | null = WORKSPACE_ADMIN_ID;
 
-/** A client whose every method records the call and answers with nothing in it. */
+/** What Google answers for one account: its id is digits, whichever key it is asked for by. */
+function account(userKey: string): Record<string, unknown> {
+  if (/^\d+$/.test(userKey)) return { id: userKey };
+  if (userKey !== workspaceAdmin) throw Object.assign(new Error('Resource Not Found: userKey'), { code: 404 });
+  if (!workspaceAdminId) throw new Error('Backend Error');
+  return { id: workspaceAdminId, primaryEmail: workspaceAdmin };
+}
+
+/** A client whose every method records the call; a read of an account is answered, anything else with nothing in it. */
 function recorder(path: string[] = []): any {
   return new Proxy((): undefined => undefined, {
     get: (_t, key): any => (typeof key === 'symbol' || key === 'then' ? undefined : recorder([...path, key])),
-    apply: (_t, _self, args) => {
-      calls.push({ method: path.join('.'), args: args[0] });
-      if (refusedByGoogle && args[0]?.userKey === refusedByGoogle) return Promise.reject(new Error('Not authorized to access this resource'));
-      return Promise.resolve({ data: {} });
+    apply: async (_t, _self, args) => {
+      const method = path.join('.');
+      calls.push({ method, args: args[0] });
+      if (refusedByGoogle && args[0]?.userKey === refusedByGoogle) throw new Error('Not authorized to access this resource');
+      return { data: method === 'users.get' ? account(args[0].userKey) : {} };
     },
   });
 }
@@ -107,7 +120,7 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
     await syncBuiltInRoles(db, org);
     await db.query(
       `INSERT INTO gw_credentials (organization_id, service_account_key, admin_email, domain) VALUES ($1, $2, $3, $4)`,
-      [org, JSON.stringify({ client_email: `robot@${domain}`, private_key: 'stand-in' }), `workspace-admin@${domain}`, domain],
+      [org, JSON.stringify({ client_email: `robot@${domain}`, private_key: 'stand-in' }), workspaceAdmin, domain],
     );
     await db.query(
       `INSERT INTO organization_modules (organization_id, module_id, is_enabled)
@@ -126,6 +139,7 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
   beforeEach(() => {
     calls = [];
     refusedByGoogle = null;
+    workspaceAdminId = WORKSPACE_ADMIN_ID;
   });
 
   afterAll(async () => {
@@ -279,9 +293,27 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
       const rows = await runQueued('user_suspend', [{ email: owner.email }, { email: `nobody@${domain}` }, { email: ordinary.email }]);
       expect(rows.map((r) => r.success)).toEqual([false, false, true]);
       expect(rows[0].error).toContain('Only an owner can change an owner.');
-      expect(named()).toEqual([ordinary.google]);
-      expect(updates()).toEqual([{ userKey: ordinary.google, requestBody: { suspended: true } }]);
+      // Google is asked which account the admin Helios connects with is, and then changes this one.
+      expect(calls).toEqual([
+        { method: 'users.get', args: { userKey: workspaceAdmin, projection: 'basic' } },
+        { method: 'users.update', args: { userKey: ordinary.google, requestBody: { suspended: true } } },
+      ]);
       expect(await Promise.all([statusOf(owner), statusOf(ordinary)])).toEqual(['active', 'suspended']);
+    });
+
+    it.each([
+      ['is the Google admin Helios connects with', (p: Person): string | null => p.google],
+      ['cannot be told apart from it, because Google does not answer', (): string | null => null],
+    ])('user_suspend: someone who %s is not suspended, and the row says why', async (_who, adminId) => {
+      const ordinary = await person('ordinary');
+      workspaceAdminId = adminId(ordinary);
+      const [row] = await runQueued('user_suspend', [{ email: ordinary.email }]);
+      expect(row).toMatchObject({
+        success: false,
+        error: `${ordinary.email} was not suspended: it is the Google Workspace admin Helios connects with, or Google did not confirm that it is not. Nothing was changed.`,
+      });
+      expect(updates()).toEqual([]);
+      expect(await statusOf(ordinary)).toBe('active');
     });
 
     it('user_suspend: the last owner keeps their access', async () => {
