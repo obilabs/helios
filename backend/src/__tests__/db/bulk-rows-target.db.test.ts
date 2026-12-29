@@ -249,6 +249,7 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
         action: 'bulk_operation.user_update', actor_type: 'account', actor_id: admin.id, target_type: 'person',
         target_name: email, outcome: i === 0 ? 'failure' : 'success', fields: ['department'],
       })));
+      calls = [];
       await runQueued('user_update', items);
       expect((await entries()).slice(earlier + 2)).toEqual(answered);
     });
