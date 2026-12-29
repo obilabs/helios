@@ -184,7 +184,7 @@ type Fields = Record<string, unknown>;
       for (const body of [
         { google_workspace_id: linked.googleId }, { microsoft_365_id: linked.microsoftId.toUpperCase() },
         { google_workspace_id: null, microsoft_365_id: null }, { job_title_name: 'Clerk' },
-      ]) {
+      ] as Fields[]) {
         vendors.clear();
         expect((await edit(world.admin, linked, body)).status).toBe(200);
         expect(keys('readAccount')).toEqual([]);
@@ -397,6 +397,8 @@ type Fields = Record<string, unknown>;
 
     it('moving reports: the new manager is in the organization and one the actor may change', async () => {
       const [manager, report, next] = [await world.person('manager'), await world.person('report'), await world.person('next')];
+      const gone = await world.person('gone');
+      await world.db.query('UPDATE people SET deleted_at = now() WHERE id = $1', [gone.id]);
       await world.db.query('UPDATE people SET reports_to_id = $2 WHERE id = $1', [report.id, manager.id]);
       const managerOf = async () => (await world.db.query('SELECT reports_to_id FROM people WHERE id = $1', [report.id])).rows[0].reports_to_id;
       const one = (id: string) => ({ mode: 'all_to_one', target_manager_id: id });
@@ -410,6 +412,7 @@ type Fields = Record<string, unknown>;
       for (const [actor, send] of ways) {
         for (const body of [one, each]) {
           expect(code(await send(body(randomUUID())).set(as(actor)))).toEqual([404, 'not_found']);
+          for (const nobody of [next.email, gone.id]) expect(code(await send(body(nobody)).set(as(actor)))).toEqual([404, 'not_found']);
           expect(code(await send(body(world.owner.id)).set(as(actor)))).toEqual([403, 'owner_only']);
         }
       }
