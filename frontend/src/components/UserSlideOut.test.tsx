@@ -184,3 +184,50 @@ describe('deleting a person with a Google account', () => {
     await vi.waitFor(async () => expect(await choice(/^Delete in Google/)).toBeChecked());
   });
 });
+
+describe('linking an existing Google account', () => {
+  const ID = '113344556677889900112';
+  const link = (replies: Array<() => object>, permissions = ['admin:full']) => {
+    const api = fakeApi({
+      [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
+      [`PUT ${ORG}/users/p1`]: () => replies.shift()!(),
+    });
+    const view = renderPage(<UserSlideOut user={PERSON} organizationId="org-1" onClose={() => undefined} />, { permissions });
+    const puts = () => api.calls.filter((call) => call.method === 'PUT').map((call) => call.body);
+    return { ...view, puts };
+  };
+  const refused = (code: string, message: string, details?: object) => ({ status: code === 'account_not_found' ? 404 : 409, body: { error: { code, message, details } } });
+  const enter = async (user: ReturnType<typeof link>['user']) => {
+    await user.click(screen.getByRole('button', { name: 'Connections' }));
+    await user.type(await screen.findByLabelText(/Google user ID/), ID);
+    await user.click(screen.getByRole('button', { name: 'Link' }));
+  };
+
+  it('names an account at another address and links it only after a confirmation', async () => {
+    const said = 'This is the Google Workspace account p.lee@example.com (Pat Lee), not pat@example.com. Confirm that it is this person\'s.';
+    const { user, puts } = link([
+      () => refused('account_confirmation_required', said, { email: 'p.lee@example.com' }),
+      () => ok({ id: 'p1' }),
+    ]);
+    await enter(user);
+    expect(await screen.findByText(new RegExp('p\\.lee@example\\.com \\(Pat Lee\\), not pat@example\\.com'))).toBeInTheDocument();
+    expect(puts()).toEqual([{ google_workspace_id: ID }]);
+    await user.click(screen.getByRole('button', { name: 'Link p.lee@example.com' }));
+    expect(await screen.findByText('Account linked')).toBeInTheDocument();
+    expect(puts()[1]).toEqual({ google_workspace_id: ID, confirm_google_workspace_email: 'p.lee@example.com' });
+  });
+
+  it('says why an account was not linked', async () => {
+    const { user, puts } = link([() => refused('account_not_found', 'Google Workspace has no account with this id. Nothing was saved.')]);
+    await enter(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Google Workspace has no account with this id. Nothing was saved.');
+    expect(puts()).toHaveLength(1);
+  });
+
+  it('is shown to administrators only', async () => {
+    const { user } = link([], ['people:read', 'people:write']);
+    await user.click(screen.getByRole('button', { name: 'Connections' }));
+    expect(await screen.findByText('Create in Google Workspace')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Google user ID/)).toBeNull();
+  });
+});

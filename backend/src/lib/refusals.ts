@@ -55,7 +55,7 @@ export function targetRefusal(d: RefusedDecision, message?: string): { status: n
   return { status, body: errorBody(code, message ?? d.error ?? 'You cannot change this person.') };
 }
 
-/** Sends a target-rule refusal (checkTarget, checkPlatformRelink, checkProxyTargets). */
+/** Sends a target-rule refusal (checkTarget, checkProxyTargets). */
 export function refuseTarget(res: Response, d: RefusedDecision, message?: string): Response {
   const { status, body } = targetRefusal(d, message);
   return res.status(status).json(body);

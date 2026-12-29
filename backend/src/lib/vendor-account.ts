@@ -14,6 +14,7 @@
  * (`readGoogleAccount`), never the address Helios has on file.
  */
 import { db } from '../database/connection.js';
+import type { MicrosoftAccountNames } from './microsoft-graph-user.js';
 import type { PlatformSource, Queryable } from './person-store.js';
 
 export type GoogleAccountId = string & { readonly __brand: 'GoogleAccountId' };
@@ -40,6 +41,9 @@ export function asMicrosoftAccountId(value: unknown): MicrosoftAccountId | null 
   return UUID.test(text) ? (text as MicrosoftAccountId) : null;
 }
 
+/** Said when a link on record is not the vendor's id for an account: nothing is sent to the vendor. */
+export const NOT_AN_ACCOUNT_ID = 'The account Helios has on record for this person is not an account id. Link the account again.';
+
 /** The external id of the person's live account on one platform (one at most: platform_accounts_one_live_per_person). */
 async function linkedId(organizationId: string, personId: string, source: PlatformSource, q: Queryable): Promise<string | null> {
   if (!UUID.test(personId ?? '')) return null;
@@ -61,15 +65,23 @@ export async function microsoftAccountIdOf(organizationId: string, personId: str
   return asMicrosoftAccountId(await linkedId(organizationId, personId, 'microsoft_365', q));
 }
 
+/** The user fields `readGoogleAccount` reads (part of Google's basic projection). */
+interface GoogleUserFields {
+  id?: string | null;
+  primaryEmail?: string | null;
+  aliases?: string[] | null;
+  nonEditableAliases?: string[] | null;
+  name?: { fullName?: string | null } | null;
+}
+
 /** What `readGoogleAccount` needs of a Directory client. */
 export interface GoogleAccountReader {
-  users: {
-    get: (params: { userKey: string; projection?: string }) => Promise<{ data: { id?: string | null; primaryEmail?: string | null } }>;
-  };
+  users: { get: (params: { userKey: string; projection?: string }) => Promise<{ data: GoogleUserFields }> };
 }
 
 export type GoogleAccountAnswer =
-  | { ok: true; account: GoogleAccount }
+  /** `addresses`: every address the account answers to, the primary one first. */
+  | { ok: true; account: GoogleAccount; addresses: string[]; displayName: string | null }
   | { ok: false; code: 'account_gone' | 'lookup_failed'; message: string };
 
 /**
@@ -86,7 +98,12 @@ export async function readGoogleAccount(directory: GoogleAccountReader, id: Goog
     const { data } = await directory.users.get({ userKey: id, projection: 'basic' });
     if (data?.id !== id) return failed('Google answered with a different account');
     if (!data.primaryEmail) return failed('Google gave no primary address');
-    return { ok: true, account: { id, primaryEmail: data.primaryEmail as GooglePrimaryAddress } };
+    return {
+      ok: true,
+      account: { id, primaryEmail: data.primaryEmail as GooglePrimaryAddress },
+      addresses: distinctAddresses([data.primaryEmail, ...(data.aliases ?? []), ...(data.nonEditableAliases ?? [])]),
+      displayName: data.name?.fullName || null,
+    };
   } catch (error: any) {
     if (Number(error?.code ?? error?.status ?? error?.response?.status) === 404) {
       return {
@@ -96,6 +113,48 @@ export async function readGoogleAccount(directory: GoogleAccountReader, id: Goog
     }
     return failed(error?.message || 'unknown error');
   }
+}
+
+/** A Microsoft 365 account as Microsoft answered for its id. */
+export interface MicrosoftAccount {
+  readonly id: MicrosoftAccountId;
+  /** The name the person signs in with (the user principal name). */
+  readonly signInName: string;
+}
+
+/** What `readMicrosoftAccount` needs of the Graph service: the account with this id, or null when there is none. */
+export type MicrosoftAccountReader = (id: MicrosoftAccountId) => Promise<MicrosoftAccountNames | null>;
+
+export type MicrosoftAccountAnswer =
+  /** `addresses`: the sign-in name first, then the mail and proxy addresses. */
+  | { ok: true; account: MicrosoftAccount; addresses: string[]; displayName: string | null }
+  | { ok: false; code: 'account_gone' | 'lookup_failed'; message: string };
+
+/** Asks Microsoft for the account with this id. The codes are those of `readGoogleAccount`. */
+export async function readMicrosoftAccount(read: MicrosoftAccountReader, id: MicrosoftAccountId): Promise<MicrosoftAccountAnswer> {
+  const failed = (why: string): MicrosoftAccountAnswer => ({
+    ok: false, code: 'lookup_failed',
+    message: `Helios could not read this account from Microsoft 365, so nothing was done (${why}). Try again.`,
+  });
+  try {
+    const found = await read(id);
+    if (!found) return { ok: false, code: 'account_gone', message: 'Microsoft 365 has no account with this id.' };
+    if (asMicrosoftAccountId(found.id) !== id) return failed('Microsoft answered with a different account');
+    if (!found.sign_in_name) return failed('Microsoft gave no sign-in name');
+    return {
+      ok: true,
+      account: { id, signInName: found.sign_in_name },
+      addresses: distinctAddresses([found.sign_in_name, found.email, ...found.proxy_addresses]),
+      displayName: found.display_name || null,
+    };
+  } catch (error: any) {
+    return failed(error?.message || 'unknown error');
+  }
+}
+
+/** The addresses in lower case, each once, in the order given. */
+function distinctAddresses(addresses: Array<string | null | undefined>): string[] {
+  return [...new Set(addresses.map((a) => String(a ?? '').trim().toLowerCase()).filter(Boolean))];
 }
 
 /** The account after Google accepted a rename: the same id, at its new primary address. */

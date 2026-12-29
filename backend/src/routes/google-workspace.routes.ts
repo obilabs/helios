@@ -1,5 +1,6 @@
 import { requirePermission } from '../middleware/require-permission.js';
-import { guardKnownTarget } from '../lib/account-guard.js';
+import { checkKnownTarget, guardKnownTarget } from '../lib/account-guard.js';
+import { refuseTarget } from '../lib/refusals.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import { body, validationResult } from 'express-validator';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
@@ -13,7 +14,7 @@ import { authenticateToken } from '../middleware/auth.js';
 import { decodeServiceAccountKey } from '../services/gw-credentials.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
-import { created, fail, listReply, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { created, fail, isUuid, listReply, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
 import { serviceFailure, serviceReply } from '../lib/service-reply.js';
 import { googleScopeGrants } from '../services/google-scope-grants.service.js';
 import { upsertPlatformAccount, type PersonContactBody } from '../lib/person-store.js';
@@ -464,7 +465,7 @@ router.post('/sync-now', requirePermission('sync:write'), refuseOldNames, [
     // 409: Helios refused it before asking the platform.
     if (result.code) return fail(res, 409, result.code, result.message);
     if (!result.success) return fail(res, 502, 'sync_failed', result.message || 'Sync failed');
-    ok(res, { message: result.message, stats: result.stats ?? null });
+    ok(res, { message: result.message, stats: result.stats ?? null, not_linked: result.not_linked ?? [] });
   } catch (error: any) {
     logger.error('Manual sync failed', { error: error.message });
     serverError(res, 'Manual sync failed');
@@ -1206,6 +1207,23 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
       return fail(res, 400, 'not_configured', 'Google Workspace integration is not enabled');
     }
 
+    // The person the account is for, and anyone the new address already names,
+    // are checked before Google makes the account.
+    if (personId) {
+      const person = isUuid(personId) && (await db.query(
+        'SELECT google_workspace_id FROM person_directory WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
+        [personId, organizationId]
+      )).rows[0];
+      if (!person) return fail(res, 404, 'not_found', 'The person this account is for was not found.');
+      if (person.google_workspace_id) {
+        return fail(res, 409, 'already_linked', 'This person is already linked to a Google Workspace account. Nothing was created.');
+      }
+    }
+    for (const target of [personId, email]) {
+      const decision = target ? await checkKnownTarget(req.user!.userId, String(target)) : { ok: true };
+      if (!decision.ok) return refuseTarget(res, decision);
+    }
+
     // Generate a temporary password
     const crypto = await import('crypto');
     const tempPassword = crypto.randomBytes(16).toString('base64').slice(0, 16) + 'Aa1!';
@@ -1229,22 +1247,16 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
 
     // If a Helios user ID was provided, link the Google Workspace user
     if (personId && gwResult.userId) {
-      const person = await db.query(
-        'SELECT id FROM person_directory WHERE id = $1 AND organization_id = $2',
-        [personId, organizationId]
-      );
-      if (person.rows[0]) {
-        await upsertPlatformAccount({
-          organization_id: organizationId,
-          source: 'google_workspace',
-          external_id: gwResult.userId,
-          person_id: personId,
-          email: email.toLowerCase(),
-          platform_state: 'active',
-          sync_status: 'synced',
-          last_synced_at: new Date(),
-        });
-      }
+      await upsertPlatformAccount({
+        organization_id: organizationId,
+        source: 'google_workspace',
+        external_id: gwResult.userId,
+        person_id: personId,
+        email: email.toLowerCase(),
+        platform_state: 'active',
+        sync_status: 'synced',
+        last_synced_at: new Date(),
+      });
 
       logger.info('Linked existing Helios user to Google Workspace', {
         personId,

@@ -13,7 +13,7 @@ import { setupTokenStore, presentedSetupToken } from '../services/setup-token.se
 import { PasswordSetupService } from '../services/password-setup.service.js';
 import { queuedReasonText, type EmailOutcome } from '../services/email-queue.service.js';
 import { syncScheduler } from '../services/sync-scheduler.service.js';
-import { orgPolicyService, ReassignInputError } from '../services/org-policy.service.js';
+import { orgPolicyService, ReassignInputError, type ReassignInput } from '../services/org-policy.service.js';
 import { userSnapshotService } from '../services/user-snapshot.service.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { microsoftGraphService, chooseUpnDomain } from '../services/microsoft-graph.service.js';
@@ -29,7 +29,7 @@ import {
 } from '../lib/organization-domain.js';
 import { auditActorOf } from '../lib/audit-actor.js';
 import {
-  badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
+  badRequest, conflict, fail, isUuid, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
 import { RETIRED_PERSON_FIELDS, refuseRetiredNames, retiredNamesCheck } from '../lib/retired-names.js';
 import { RETIRED_OWNED_FIELDS } from '../lib/field-ownership.js';
@@ -64,7 +64,9 @@ import {
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
 import { syncBuiltInRoles, setBuiltInRole } from '../lib/role-store.js';
 import { GRANTABLE_BUILT_IN_ROLES, type BuiltInRoleName } from '../lib/roles.js';
-import { checkTarget, checkPlatformRelink } from '../lib/account-guard.js';
+import { checkTarget } from '../lib/account-guard.js';
+import { asGoogleAccountId, asMicrosoftAccountId, NOT_AN_ACCOUNT_ID, type GoogleAccount, type GoogleAccountId } from '../lib/vendor-account.js';
+import { AccountLinkTakenError, checkAccountLink, storeAccountLink, type CheckedAccount } from '../lib/account-link.js';
 import { refuseForbidden, refusePermission, refuseTarget } from '../lib/refusals.js';
 import { restoreOrgUnit } from '../lib/restore-org-unit.js';
 import { safeErrorFields } from '../lib/safe-error-fields.js';
@@ -1509,6 +1511,8 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
       // Platform integration
       google_workspace_id: googleWorkspaceId,
       microsoft_365_id: microsoft365Id,
+      confirm_google_workspace_email: confirmGoogleEmail,
+      confirm_microsoft_365_email: confirmMicrosoftEmail,
       github_username: githubUsername,
       slack_user_id: slackUserId,
       jumpcloud_user_id: jumpcloudUserId,
@@ -1573,13 +1577,11 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
       return fail(res, 400, 'role_not_allowed', 'An administrator cannot be created directly. Create the account as a user, then grant administrator access in Settings > Roles & Admins.');
     }
 
-    // Linking an outside account that another person holds moves it: the
-    // target rule applies to that person too.
-    for (const [source, externalId] of [['google_workspace', googleWorkspaceId], ['microsoft_365', microsoft365Id]] as const) {
-      if (!externalId) continue;
-      const d = await checkPlatformRelink(req.user!.userId, req.user!.organizationId, source, String(externalId), null);
-      if (!d.ok) return refuseTarget(res, d);
+    // One request links an account that exists or has one made, not both.
+    if ((googleWorkspaceId && createInGoogle) || (microsoft365Id && createInMicrosoft)) {
+      return badRequest(res, 'Give the id of an existing account, or ask for a new one to be created, not both.');
     }
+
     // A new account is a member; another role is granted afterwards
     // (PUT /users/:person_id/role), so a grant always has its own audit row.
     const validRoles = ['user', 'member'];
@@ -1601,6 +1603,19 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
 
     if (existingUser.rows.length > 0) {
       return conflict(res, 'User with this email already exists');
+    }
+
+    // An outside account given by its id is looked up at the vendor first (lib/account-link.ts).
+    const links: CheckedAccount[] = [];
+    for (const [source, value, confirmedEmail] of [
+      ['google_workspace', googleWorkspaceId, confirmGoogleEmail], ['microsoft_365', microsoft365Id, confirmMicrosoftEmail],
+    ] as const) {
+      if (!value) continue;
+      const answer = await checkAccountLink({
+        organizationId, actorAccountId: req.user!.userId, source, value, personId: null, personEmail: email, confirmedEmail,
+      });
+      if (answer.ok === false) return fail(res, answer.status, answer.code, answer.message, answer.details);
+      links.push(answer.link);
     }
 
     // Google first. When the admin asks for a Google account, Helios adds the
@@ -1705,25 +1720,17 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
           associate_id: associateId || null,
         });
 
-        const linkedGoogleId = googleWorkspaceUserId || googleWorkspaceId || null;
-        if (linkedGoogleId) {
+        if (googleWorkspaceUserId) {
           await upsertPlatformAccount({
             organization_id: organizationId,
             source: 'google_workspace',
-            external_id: String(linkedGoogleId),
+            external_id: googleWorkspaceUserId,
             person_id: personId,
             email: email.toLowerCase(),
-            sync_status: googleWorkspaceUserId ? 'synced' : null,
+            sync_status: 'synced',
           });
         }
-        if (microsoft365Id) {
-          await upsertPlatformAccount({
-            organization_id: organizationId,
-            source: 'microsoft_365',
-            external_id: String(microsoft365Id),
-            person_id: personId,
-          });
-        }
+        for (const link of links) await storeAccountLink(organizationId, personId, link);
 
         // The Helios account. D-084 (1): an admin-set password must be
         // replaced at the person's first Helios sign-in.
@@ -1753,6 +1760,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
         return created.rows[0];
       });
     } catch (insertError: any) {
+      if (insertError instanceof AccountLinkTakenError) return fail(res, 409, insertError.linkCode, insertError.message);
       if (insertError instanceof PersonWriteError && insertError.code === 'reports_to_loop') {
         return badRequest(res, insertError.message);
       }
@@ -2154,6 +2162,8 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       // Platform integration
       google_workspace_id: googleWorkspaceId,
       microsoft_365_id: microsoft365Id,
+      confirm_google_workspace_email: confirmGoogleEmail,
+      confirm_microsoft_365_email: confirmMicrosoftEmail,
       github_username: githubUsername,
       slack_user_id: slackUserId,
       jumpcloud_user_id: jumpcloudUserId,
@@ -2173,7 +2183,7 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
 
     // Check if user exists
     const existingUser = await db.query(
-      'SELECT id, role, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1 AND organization_id = $2',
+      'SELECT id, role, email, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1 AND organization_id = $2',
       [userId, organizationId]
     );
 
@@ -2293,30 +2303,26 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       return fail(res, 409, 'account_blocked', BLOCKED_MESSAGE);
     }
 
-    // Linking an outside account that another person holds moves it: the
-    // target rule applies to that person too.
-    for (const [source, externalId] of [['google_workspace', googleWorkspaceId], ['microsoft_365', microsoft365Id]] as const) {
-      if (!given(externalId) || !externalId) continue;
-      const d = await checkPlatformRelink(req.user!.userId, organizationId, source, String(externalId), userId);
-      if (!d.ok) return refuseTarget(res, d);
+    // A newly linked outside account is looked up at the vendor first
+    // (lib/account-link.ts); null leaves the link as it is.
+    const links: CheckedAccount[] = [];
+    for (const [source, value, confirmedEmail] of [
+      ['google_workspace', googleWorkspaceId, confirmGoogleEmail], ['microsoft_365', microsoft365Id, confirmMicrosoftEmail],
+    ] as const) {
+      if (!given(value)) continue;
+      const answer = await checkAccountLink({
+        organizationId, actorAccountId: req.user!.userId, source, value, personId: userId,
+        personEmail: email ?? existingUser.rows[0].email, confirmedEmail,
+      });
+      if (answer.ok === false) return fail(res, answer.status, answer.code, answer.message, answer.details);
+      links.push(answer.link);
     }
 
     let purposeChanged = false;
     await db.inTransaction(async () => {
       await updatePerson(userId, personFields);
 
-      if (given(googleWorkspaceId)) {
-        await upsertPlatformAccount({
-          organization_id: organizationId, source: 'google_workspace',
-          external_id: String(googleWorkspaceId), person_id: userId,
-        });
-      }
-      if (given(microsoft365Id)) {
-        await upsertPlatformAccount({
-          organization_id: organizationId, source: 'microsoft_365',
-          external_id: String(microsoft365Id), person_id: userId,
-        });
-      }
+      for (const link of links) await storeAccountLink(organizationId, userId, link);
 
       // Account purpose lives on the person's platform accounts.
       if (accountPurpose !== undefined) {
@@ -2363,8 +2369,12 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       [userId]
     );
 
-    if (userDetailsResult.rows[0]?.google_workspace_id) {
-      const googleWorkspaceId = userDetailsResult.rows[0].google_workspace_id;
+    const linkedGoogleId = asGoogleAccountId(userDetailsResult.rows[0]?.google_workspace_id);
+    if (userDetailsResult.rows[0]?.google_workspace_id && !linkedGoogleId) {
+      platformWarnings.push('Google Workspace was not asked, because the account on record is not an account id');
+    }
+    if (linkedGoogleId) {
+      const googleWorkspaceId = linkedGoogleId;
 
       // Get manager email if a manager was provided
       let managerEmail = undefined;
@@ -2435,7 +2445,10 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
     // Google branch above — editing an M365-linked user must reach Entra, not
     // just the local row). Best-effort: a Graph failure logs a warning and does
     // not fail the request. Manager is written via the dedicated $ref endpoints.
-    const linkedMs365Id = userDetailsResult.rows[0]?.microsoft_365_id;
+    const linkedMs365Id = asMicrosoftAccountId(userDetailsResult.rows[0]?.microsoft_365_id);
+    if (userDetailsResult.rows[0]?.microsoft_365_id && !linkedMs365Id) {
+      platformWarnings.push('Microsoft 365 was not asked, because the account on record is not an account id');
+    }
     if (linkedMs365Id) {
       try {
         await microsoftGraphService.initialize(organizationId);
@@ -2545,6 +2558,7 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
     return ok(res, person);
   } catch (error: any) {
     logger.error('Failed to update user', { error: error.message });
+    if (error instanceof AccountLinkTakenError) return fail(res, 409, error.linkCode, error.message);
     // A reporting line that would loop is the caller's mistake, not a 500.
     if (error instanceof PersonWriteError && error.code === 'reports_to_loop') {
       return badRequest(res, error.message);
@@ -2706,6 +2720,7 @@ router.delete('/users/:person_id', requirePermission('people:delete'), guardTarg
       }
       let orphans = await orgPolicyService.checkNoOrphans(organizationId, userId);
       if (!orphans.ok && reassignInput) {
+        if (await refusedReassignment(req, res, organizationId, userId, reassignInput)) return;
         try {
           reassigned = await orgPolicyService.reassignDirectReports(organizationId, userId, reassignInput);
         } catch (e: any) {
@@ -2728,7 +2743,11 @@ router.delete('/users/:person_id', requirePermission('people:delete'), guardTarg
       'SELECT google_workspace_id FROM person_directory WHERE id = $1',
       [userId]
     );
-    const googleWorkspaceId = userInfo.rows[0]?.google_workspace_id;
+    const onRecord = userInfo.rows[0]?.google_workspace_id;
+    const googleWorkspaceId = asGoogleAccountId(onRecord);
+    if (onRecord && !googleWorkspaceId && req.body?.google_action !== 'keep') {
+      return fail(res, 409, 'not_linked', `${NOT_AN_ACCOUNT_ID} Nothing was changed. To delete the person in Helios only, choose to keep the Google account.`);
+    }
 
     // What happens in Google: the admin's choice, else the organisation's default.
     // Saved settings that cannot be read in full name no default: Google is kept as it is.
@@ -2840,20 +2859,25 @@ export async function applyStatusToPlatforms(
   const action = status === 'suspended' ? 'suspend' : 'restore';
 
   if (user.google_workspace_id) {
-    const r = status === 'suspended'
-      ? await googleWorkspaceService.suspendUser(organizationId, user.google_workspace_id)
-      : await googleWorkspaceService.restoreUser(organizationId, user.google_workspace_id);
+    const googleId = asGoogleAccountId(user.google_workspace_id);
+    const r = !googleId ? { success: false, error: NOT_AN_ACCOUNT_ID }
+      : status === 'suspended'
+        ? await googleWorkspaceService.suspendUser(organizationId, googleId)
+        : await googleWorkspaceService.restoreUser(organizationId, googleId);
     platforms.push({ platform: 'google', action, success: r.success, error: r.error });
   }
 
   if (user.microsoft_365_id) {
     try {
+      const microsoftId = asMicrosoftAccountId(user.microsoft_365_id);
       const initialized = await microsoftGraphService.initialize(organizationId);
       if (!initialized) {
         platforms.push({ platform: 'microsoft', action, success: false, error: 'Microsoft 365 is not configured' });
+      } else if (!microsoftId) {
+        platforms.push({ platform: 'microsoft', action, success: false, error: NOT_AN_ACCOUNT_ID });
       } else {
-        if (status === 'suspended') await microsoftGraphService.disableUser(user.microsoft_365_id);
-        else await microsoftGraphService.enableUser(user.microsoft_365_id);
+        if (status === 'suspended') await microsoftGraphService.disableUser(microsoftId);
+        else await microsoftGraphService.enableUser(microsoftId);
         platforms.push({ platform: 'microsoft', action, success: true });
       }
     } catch (e: any) {
@@ -2955,6 +2979,7 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
       }
       let orphans = await orgPolicyService.checkNoOrphans(organizationId, userId);
       if (!orphans.ok && reassignInput) {
+        if (await refusedReassignment(req, res, organizationId, userId, reassignInput)) return;
         try {
           reassigned = await orgPolicyService.reassignDirectReports(organizationId, userId, reassignInput);
         } catch (e: any) {
@@ -3089,7 +3114,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
 
     if (userResult.rows.length === 0) return notFound(res, 'User not found');
 
-    const user = userResult.rows[0];
+    const user = { ...userResult.rows[0], google_workspace_id: asGoogleAccountId(userResult.rows[0].google_workspace_id) as string | null };
 
     // Recorded before anything changes (here or in Google); refused when it cannot be.
     const audit = await beginAudit(req, {
@@ -3158,11 +3183,14 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
               'The Google account that now uses this address is linked to another person in Helios. Nothing was changed.',
               { days_since_deleted: daysSinceDeleted, past_window: false });
           }
-          await unlinkPlatformAccount(userId, 'google_workspace');
-          await upsertPlatformAccount({
-            organization_id: organizationId, source: 'google_workspace',
-            external_id: String(live.googleId), person_id: userId, email: user.email,
+          // Checked like any newly linked account (lib/account-link.ts). Its
+          // address is this person's: that is how it was found.
+          const answer = await checkAccountLink({
+            organizationId, actorAccountId: req.user!.userId, source: 'google_workspace', value: live.googleId,
+            personId: userId, personEmail: user.email, confirmedEmail: user.email, replacesLink: true,
           });
+          if (answer.ok === false) return fail(res, answer.status, answer.code, answer.message, answer.details);
+          await db.inTransaction(() => storeAccountLink(organizationId, userId, answer.link));
           user.google_workspace_id = live.googleId;
         }
         heliosOnly = { suspended: live.suspended, relinked };
@@ -3747,6 +3775,76 @@ router.post('/admins/demote/:person_id', requirePermission('roles:write'), guard
 });
 
 /**
+ * The person someone's Google data is handed to: in this organization, one the
+ * caller may act on, with a linked Google Workspace account. Null when the
+ * request was answered.
+ */
+async function transferReceiver(
+  req: Request, res: Response, organizationId: string, named: unknown,
+): Promise<{ id: string; email: string; googleId: GoogleAccountId } | null> {
+  const found = await db.query(
+    `SELECT id, email, google_workspace_id FROM person_directory
+      WHERE (id::text = lower($1) OR lower(email) = lower($1)) AND organization_id = $2 AND deleted_at IS NULL`,
+    [String(named).trim(), organizationId],
+  );
+  const receiver = found.rows[0];
+  if (!receiver) {
+    notFound(res, 'The person to transfer to was not found in this organization.');
+    return null;
+  }
+  const decision = await checkTarget(req.user!.userId, receiver.id);
+  if (!decision.ok) {
+    refuseTarget(res, decision);
+    return null;
+  }
+  const googleId = asGoogleAccountId(receiver.google_workspace_id);
+  if (!googleId) {
+    badRequest(res, 'The person to transfer to is not linked to a Google Workspace account.');
+    return null;
+  }
+  return { id: receiver.id, email: receiver.email, googleId };
+}
+
+/**
+ * Moving a manager's reports changes each report and names their new manager:
+ * the target rule applies to all of them, and a new manager is a person in
+ * this organization. True when the request was refused.
+ */
+async function refusedReassignment(
+  req: Request, res: Response, organizationId: string, managerId: string, input: ReassignInput,
+): Promise<boolean> {
+  const reports: string[] = input.mode === 'all_to_one'
+    ? (await db.query(
+      'SELECT id FROM people WHERE reports_to_id = $1 AND organization_id = $2 AND deleted_at IS NULL',
+      [managerId, organizationId],
+    )).rows.map((r: { id: string }) => r.id)
+    : input.assignments.map((a) => String(a?.report_id ?? '')).filter(Boolean);
+  for (const report of reports) {
+    const decision = await checkTarget(req.user!.userId, report);
+    if (!decision.ok && decision.status !== 404) {
+      refuseTarget(res, decision);
+      return true;
+    }
+  }
+  const managers = input.mode === 'all_to_one' ? [input.target_manager_id] : input.assignments.map((a) => a?.new_manager_id);
+  for (const manager of new Set(managers.filter(Boolean).map(String))) {
+    const found = isUuid(manager) && (await db.query(
+      'SELECT 1 FROM people WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL', [manager, organizationId],
+    )).rows.length > 0;
+    if (!found) {
+      notFound(res, 'The new manager was not found in this organization.');
+      return true;
+    }
+    const decision = await checkTarget(req.user!.userId, manager);
+    if (!decision.ok) {
+      refuseTarget(res, decision);
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * POST /api/v1/organization/users/:person_id/block
  * Block user account (security lockout while maintaining delegation capability)
  */
@@ -3781,10 +3879,30 @@ router.post('/users/:person_id/block', requirePermission('accounts:write'), guar
       return badRequest(res, 'Cannot block local-only user. Use suspend instead.');
     }
 
+    // Who receives the person's files is settled before anything changes.
+    const transferring = !!(dataTransfer?.enabled && dataTransfer?.transfer_to && dataTransfer?.items);
+    const receiver = transferring ? await transferReceiver(req, res, organizationId, dataTransfer.transfer_to) : null;
+    if (transferring && !receiver) return;
+
+    // The account to act on, as Google has it now. The admin Helios connects
+    // with is refused, as a suspend refuses it. When Google cannot say which
+    // account this is, no Google step runs; the block in Helios still does.
+    const googleId = asGoogleAccountId(user.google_workspace_id);
+    const answer = googleId
+      ? await googleWorkspaceService.readAccount(organizationId, googleId, 'block')
+      : { ok: false as const, code: 'lookup_failed' as const, message: NOT_AN_ACCOUNT_ID };
+    if (answer.ok === false && answer.code === 'protected_admin') {
+      return fail(res, 409, 'protected_admin', `${answer.message} Nothing was changed.`);
+    }
+    const account = answer.ok === false ? null : answer.account;
+    if (answer.ok === false) {
+      logger.warn('Block: the Google account could not be read; no Google step was run', { userId, code: answer.code });
+    }
+
     // Google steps run in this process through the Google proxy, as the
     // administrator making this request (same guards, scopes and audit).
     const google = googleAsCaller(req);
-    const userPath = `admin/directory/v1/users/${encodeURIComponent(user.email)}`;
+    const userPath = `admin/directory/v1/users/${account?.id}`;
     const failedSteps: string[] = [];
 
     // Execute block operations
@@ -3800,9 +3918,9 @@ router.post('/users/:person_id/block', requirePermission('accounts:write'), guar
       groups_not_removed: [] as string[]
     };
 
-    const step = async (name: string, run: () => Promise<boolean>): Promise<boolean> => {
+    const step = async (name: string, run: (account: GoogleAccount) => Promise<boolean>): Promise<boolean> => {
       try {
-        const ok = await run();
+        const ok = !!account && await run(account);
         if (!ok) failedSteps.push(name);
         return ok;
       } catch (error: any) {
@@ -3854,36 +3972,36 @@ router.post('/users/:person_id/block', requirePermission('accounts:write'), guar
 
     // 5. Set up delegation if requested
     if (delegateTo) {
-      blockResult.delegation_enabled = await step('delegation_enabled', async () =>
-        succeeded(await google('POST', `gmail/v1/users/${encodeURIComponent(user.email)}/settings/delegates`, { delegateEmail: delegateTo })));
+      blockResult.delegation_enabled = await step('delegation_enabled', async ({ primaryEmail }) =>
+        succeeded(await google('POST', `gmail/v1/users/${encodeURIComponent(primaryEmail)}/settings/delegates`, { delegateEmail: delegateTo })));
     }
 
     // 6. Set up email forwarding if requested
     if (emailForwarding?.enabled && emailForwarding?.forward_to) {
       const { createHiddenForwardingGroup } = await import('../services/email-forwarding.service.js');
-      blockResult.email_forwarding_enabled = await step('email_forwarding_enabled', async () =>
-        (await createHiddenForwardingGroup(user, emailForwarding, google, organizationId)).success);
+      blockResult.email_forwarding_enabled = await step('email_forwarding_enabled', async ({ primaryEmail }) =>
+        (await createHiddenForwardingGroup({ ...user, email: primaryEmail }, emailForwarding, google, organizationId)).success);
     }
 
     // 7. Transfer data if requested
-    if (dataTransfer?.enabled && dataTransfer?.transfer_to && dataTransfer?.items) {
+    if (receiver) {
       const { initiateDataTransfer } = await import('../services/data-transfer.service.js');
-      blockResult.data_transfer_initiated = await step('data_transfer_initiated', async () =>
-        (await initiateDataTransfer(user, dataTransfer, google)).success);
+      blockResult.data_transfer_initiated = await step('data_transfer_initiated', async ({ id }) =>
+        (await initiateDataTransfer({ from: id, to: receiver.googleId, items: dataTransfer.items }, google)).success);
     }
 
     // 7.5. Remove the user from every Google group. A list that could not be
     // read, or a group the user could not be removed from, fails the step and
     // is named: neither may pass as "no groups".
-    await step('groups_removed', async () => {
+    await step('groups_removed', async ({ id }) => {
       const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
-      const userGroupsResult = await googleWorkspaceService.getUserGroups(organizationId, user.google_workspace_id);
+      const userGroupsResult = await googleWorkspaceService.getUserGroups(organizationId, id);
       if (!userGroupsResult.success) {
         logger.warn('Could not list the user\'s groups during block', { userEmail: user.email, error: userGroupsResult.error });
         return false;
       }
       for (const group of userGroupsResult.data as Array<{ id: string; email?: string }>) {
-        const removeResult = await googleWorkspaceService.removeUserFromGroup(organizationId, user.email, group.id);
+        const removeResult = await googleWorkspaceService.removeUserFromGroup(organizationId, id, group.id);
         if (removeResult.success) {
           blockResult.groups_removed++;
         } else {
@@ -3994,7 +4112,7 @@ router.post('/users/:person_id/block', requirePermission('accounts:write'), guar
  *             properties:
  *               to_person_id:
  *                 type: string
- *                 description: UUID or email of the target user
+ *                 description: UUID or email of the person who receives the data; in this organization, with a linked Google Workspace account
  *               applications:
  *                 type: array
  *                 items:
@@ -4039,32 +4157,19 @@ router.post('/users/:person_id/transfer', requirePermission('data_transfers:writ
 
     const sourceUser = sourceResult.rows[0];
 
-    // Get target user (by UUID or email)
-    let targetEmail: string;
-    let targetPersonId: string | null = null;
-    const targetResult = await db.query(
-      'SELECT id, email FROM person_directory WHERE (id::text = $1 OR LOWER(email) = LOWER($1)) AND organization_id = $2',
-      [toPersonId, organizationId]
-    );
+    const sourceGoogleId = asGoogleAccountId(sourceUser.google_workspace_id);
+    if (!sourceGoogleId) return badRequest(res, 'This person is not linked to a Google Workspace account.');
+    const receiver = await transferReceiver(req, res, organizationId, toPersonId);
+    if (!receiver) return;
 
-    if (targetResult.rows.length > 0) {
-      targetEmail = targetResult.rows[0].email;
-      targetPersonId = targetResult.rows[0].id;
-    } else {
-      // Assume it's an email if not found by UUID
-      targetEmail = toPersonId;
-    }
-
-    // Recorded before the transfer starts; refused when it cannot be. The
-    // receiving person is kept by id (an outside address only when there is no person).
+    // Recorded before the transfer starts; refused when it cannot be.
     const audit = await beginAudit(req, {
       action: 'data_transfer.create',
       targetType: 'person',
       targetId: userId,
       targetIdentifier: sourceUser.email,
       changesBefore: {
-        to_person_id: targetPersonId,
-        ...(targetPersonId ? {} : { to_address: targetEmail }),
+        to_person_id: receiver.id,
         applications,
       },
     });
@@ -4074,12 +4179,7 @@ router.post('/users/:person_id/transfer', requirePermission('data_transfers:writ
     // Initiate transfer via Google Admin API
     const { initiateDataTransfer } = await import('../services/data-transfer.service.js');
     const transferResult = await initiateDataTransfer(
-      sourceUser,
-      {
-        enabled: true,
-        transfer_to: targetEmail,
-        items: applications
-      },
+      { from: sourceGoogleId, to: receiver.googleId, items: applications },
       googleAsCaller(req)
     );
 
@@ -4092,10 +4192,10 @@ router.post('/users/:person_id/transfer', requirePermission('data_transfers:writ
     return ok(res, {
       transfer_id: transferResult.transferId,
       source_email: sourceUser.email,
-      target_email: targetEmail,
+      target_email: receiver.email,
       applications,
       status: 'initiated',
-      message: `Data transfer initiated from ${sourceUser.email} to ${targetEmail}`
+      message: `Data transfer initiated from ${sourceUser.email} to ${receiver.email}`
     });
   } catch (error: any) {
     logger.error('Error initiating data transfer', { error: error.message });
@@ -4178,29 +4278,15 @@ router.post('/users/:person_id/reassign-reports', requirePermission('people:writ
       return badRequest(res, 'assignments array is required for individual mode');
     }
 
-    // The target rule for each person whose manager changes.
-    const reports = await db.query(
-      'SELECT id FROM people WHERE reports_to_id = $1 AND organization_id = $2 AND deleted_at IS NULL',
-      [userId, organizationId],
-    );
-    const moving: string[] = mode === 'all_to_one'
-      ? reports.rows.map((r: { id: string }) => r.id)
-      : (assignments as Array<{ report_id?: string }>).map((a) => String(a?.report_id ?? '')).filter(Boolean);
-    for (const reportId of moving) {
-      const d = await checkTarget(req.user!.userId, reportId);
-      if (!d.ok && d.status !== 404) return refuseTarget(res, d);
-    }
+    const input: ReassignInput = mode === 'all_to_one' ? { mode, target_manager_id: targetManagerId } : { mode, assignments };
+    if (await refusedReassignment(req, res, organizationId, userId, input)) return;
 
     // Get current direct reports
     let reassignedCount = 0;
     let results: any[] = [];
     let totalReports = 0;
     try {
-      const r = await orgPolicyService.reassignDirectReports(
-        organizationId,
-        userId,
-        mode === 'all_to_one' ? { mode: 'all_to_one', target_manager_id: targetManagerId } : { mode: 'individual', assignments }
-      );
+      const r = await orgPolicyService.reassignDirectReports(organizationId, userId, input);
       reassignedCount = r.reassigned_count;
       results = r.results;
       totalReports = r.total_reports;
@@ -4612,7 +4698,7 @@ router.post('/users/:person_id/email-settings', requirePermission('mail_forwardi
  * Google Workspace licence for ONE user: read, assign/switch, remove.
  * Reaches Google first; the local inventory is a cache that the next sync refreshes.
  */
-async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organizationId: string; email: string } | null> {
+async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organizationId: string; email: string; googleAddress: string } | null> {
   const organizationId = req.user?.organizationId;
   if (!organizationId) { unauthorized(res, 'Organization ID not found'); return null; }
   const { person_id: userId } = req.params;
@@ -4622,14 +4708,19 @@ async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organ
   );
   if (r.rows.length === 0) { notFound(res, 'User not found'); return null; }
   if (!r.rows[0].google_workspace_id) { badRequest(res, 'User is not bound to Google Workspace'); return null; }
-  return { organizationId, email: r.rows[0].email }; // snake-case-allow organizationId: read by the three licence routes, not sent
+  const googleId = asGoogleAccountId(r.rows[0].google_workspace_id);
+  if (!googleId) { fail(res, 409, 'not_linked', NOT_AN_ACCOUNT_ID); return null; }
+  // Google's licence calls take the account's primary address, not its id.
+  const answer = await googleWorkspaceService.readAccount(organizationId, googleId);
+  if (answer.ok === false) { fail(res, 502, 'upstream_error', answer.message); return null; }
+  return { organizationId, email: r.rows[0].email, googleAddress: answer.account.primaryEmail }; // snake-case-allow organizationId: read by the three licence routes, not sent
 }
 
 router.get('/users/:person_id/google-license', requirePermission('platform_licenses:read'), async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
-    const result = await googleWorkspaceService.getUserGoogleLicenses(u.organizationId, u.email);
+    const result = await googleWorkspaceService.getUserGoogleLicenses(u.organizationId, u.googleAddress);
     if (!result.success) {
       logger.warn('Google licence not read', { userId: req.params.person_id, error: result.error });
       return fail(res, 502, 'upstream_error', 'Could not read the licence from Google Workspace');
@@ -4648,7 +4739,7 @@ router.put('/users/:person_id/google-license', requirePermission('platform_licen
     const skuId = String(req.body?.sku_id || '').trim();
     const productId = String(req.body?.product_id || productOfSku(skuId) || GOOGLE_WORKSPACE_PRODUCT).trim();
     if (!skuId) return badRequest(res, 'sku_id is required');
-    const result = await googleWorkspaceService.assignGoogleLicense(u.organizationId, u.email, skuId, productId);
+    const result = await googleWorkspaceService.assignGoogleLicense(u.organizationId, u.googleAddress, skuId, productId);
     if (!result.success) {
       const refusal = explainLicenceRefusal('assign', result.error, result.googleStatus);
       return fail(res, refusal.status, refusal.reason, refusal.message, { google_status: refusal.googleStatus ?? null });
@@ -4670,7 +4761,7 @@ router.delete('/users/:person_id/google-license', requirePermission('platform_li
     const skuId = String(req.query.sku_id || req.body?.sku_id || '').trim();
     const productId = String(req.query.product_id || req.body?.product_id || productOfSku(skuId) || GOOGLE_WORKSPACE_PRODUCT).trim();
     if (!skuId) return badRequest(res, 'sku_id is required');
-    const result = await googleWorkspaceService.removeGoogleLicense(u.organizationId, u.email, skuId, productId);
+    const result = await googleWorkspaceService.removeGoogleLicense(u.organizationId, u.googleAddress, skuId, productId);
     if (!result.success) {
       const refusal = explainLicenceRefusal('remove', result.error, result.googleStatus);
       return fail(res, refusal.status, refusal.reason, refusal.message, { google_status: refusal.googleStatus ?? null });

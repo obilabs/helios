@@ -1,6 +1,6 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { isMicrosoftGuest } from '../lib/microsoft-graph-user.js';
+import { isMicrosoftGuest, microsoftProxyAddresses } from '../lib/microsoft-graph-user.js';
 import { linkDirectoryAccount } from '../lib/directory-link.js';
 
 /**
@@ -26,7 +26,7 @@ export class UserSyncService {
    */
   async reconcileMicrosoftUsersToOrgUsers(
     organizationId: string,
-  ): Promise<{ linked: number; created: number }> {
+  ): Promise<{ linked: number; created: number; not_linked: string[] }> {
     const msUsers = await db.query(
       `SELECT ms_id, upn, email, given_name, surname, job_title_name, department,
               mobile_phone, is_account_enabled, is_admin, assigned_licenses, raw_data
@@ -36,6 +36,8 @@ export class UserSyncService {
 
     let linked = 0;
     let created = 0;
+    // Accounts whose addresses belong to more than one person.
+    const notLinked: string[] = [];
 
     await db.inTransaction(async () => {
       for (const u of msUsers.rows) {
@@ -52,6 +54,7 @@ export class UserSyncService {
           externalId: u.ms_id,
           // The platform account carries the sign-in name (UPN); the person keeps the mailbox address.
           email,
+          otherAddresses: [u.upn, ...microsoftProxyAddresses(u.raw_data)],
           platformEmail: u.upn || null,
           createFields: {
             first_name: u.given_name || null,
@@ -66,6 +69,7 @@ export class UserSyncService {
           // A disabled Microsoft account suspends only a person Microsoft alone holds.
           platformState: (person) => (person?.has_google ? undefined : (u.is_account_enabled === false ? 'suspended' : 'active')),
         });
+        if (result.skipped === 'several_people') notLinked.push(email);
         if (result.created) created++;
         else if (result.personId) linked++;
       }
@@ -81,8 +85,9 @@ export class UserSyncService {
       organizationId,
       linked,
       created,
+      notLinked: notLinked.length,
     });
-    return { linked, created };
+    return { linked, created, not_linked: notLinked };
   }
 }
 

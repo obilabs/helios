@@ -10,6 +10,7 @@ import { db } from '../database/connection.js';
 import { upsertExternalGroup, syncGroupMembers, deleteGroup, peopleByEmail, googleMemberRole } from '../lib/group-members.js';
 import { encodeServiceAccountKey, decodeServiceAccountKey } from './gw-credentials.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
+import { readGoogleAccount, type GoogleAccountAnswer as GoogleAccountRead, type GoogleAccountId } from '../lib/vendor-account.js';
 import {
   DELEGATION_SCOPES,
   DELEGATION_SCOPE_DETAILS,
@@ -98,6 +99,9 @@ export interface WorkspaceUser {
   managerEmail?: string;
   /** Google reports the account as a Workspace guest (lib/google-classification.ts). */
   isGuestUser?: boolean;
+  /** The account's other addresses. */
+  aliases?: string[];
+  nonEditableAliases?: string[];
 }
 
 /** Google's profile fields under the names WorkspaceUser gives them. */
@@ -722,6 +726,9 @@ export class GoogleWorkspaceService {
         ...googleProfile(user),
         // Carried through so the sync can record a Workspace guest; absent is not a guest.
         isGuestUser: user.isGuestUser === true,
+        // Kept with the synced copy: the target rule and the directory sync know the account by them.
+        ...(user.aliases?.length ? { aliases: user.aliases } : {}),
+        ...(user.nonEditableAliases?.length ? { nonEditableAliases: user.nonEditableAliases } : {}),
       }));
 
       logger.info('Retrieved Google Workspace users via DWD', {
@@ -1608,6 +1615,29 @@ export class GoogleWorkspaceService {
         error: error.message
       };
     }
+  }
+
+  /**
+   * The account with this id, as Google has it now. With `action`, it is also
+   * refused (`protected_admin`) when it is the admin Helios connects with.
+   */
+  async readAccount(
+    organizationId: string, id: GoogleAccountId, action?: string,
+  ): Promise<GoogleAccountRead | { ok: false; code: 'not_configured' | 'protected_admin'; message: string }> {
+    const credentials = await this.getCredentials(organizationId);
+    const adminEmail = credentials && (await this.getAdminEmail(organizationId));
+    if (!credentials || !adminEmail) {
+      return { ok: false, code: 'not_configured', message: 'Google Workspace is not connected.' };
+    }
+    const directory = this.createAdminClient(credentials, adminEmail);
+    const answer = await readGoogleAccount(directory, id);
+    if (!answer.ok || !action) return answer;
+    try {
+      await assertNotProtectedAdmin(directory, answer.account.id, adminEmail, action);
+    } catch (error: any) {
+      return { ok: false, code: error?.unverified ? 'lookup_failed' : 'protected_admin', message: error.message };
+    }
+    return answer;
   }
 
   /**

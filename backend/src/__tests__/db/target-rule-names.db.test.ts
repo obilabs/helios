@@ -274,11 +274,14 @@ run('An identifier that names more than one person (real database)', () => {
     });
 
     it('linking someone else\'s Microsoft account, its id in capitals', async () => {
-      const relink = (id: string, to: Person) => guard.checkPlatformRelink(admin.id, org, 'microsoft_365', id.toUpperCase(), to.id);
-      expect(await relink(owner.microsoft, member)).toMatchObject({ ok: false, code: 'owner_only' });
-      expect(await relink(admin.microsoft, member)).toMatchObject({ ok: false, code: 'own_account' });
-      expect(await relink(member.microsoft, { ...member, id: member.id.toUpperCase() })).toEqual({ ok: true });
-      expect(await relink(randomUUID(), member)).toEqual({ ok: true });
+      const { checkAccountLink } = await import('../../lib/account-link.js');
+      const relink = (id: string) => checkAccountLink({
+        organizationId: org, actorAccountId: admin.id, source: 'microsoft_365', value: id.toUpperCase(),
+        personId: member.id, personEmail: null,
+      });
+      expect(await relink(owner.microsoft)).toMatchObject({ ok: false, code: 'owner_only' });
+      expect(await relink(admin.microsoft)).toMatchObject({ ok: false, code: 'own_account' });
+      expect(await relink(member.microsoft)).toEqual({ ok: true, link: { source: 'microsoft_365', externalId: member.microsoft } });
     });
 
     it('a route still knows the caller\'s own account', async () => {

@@ -309,36 +309,6 @@ export function guardKnownTarget(
 }
 
 /**
- * Linking an outside account (Google Workspace, Microsoft 365) that today
- * belongs to another person moves it, and with it that person's sign-in
- * through it. The target rule applies to that other person too. Answers ok
- * when the outside account is new, unlinked, or already this person's.
- */
-export async function checkPlatformRelink(
-  actorAccountId: string, organizationId: string, source: 'google_workspace' | 'microsoft_365',
-  externalId: string, personId: string | null, q: Queryable = db,
-): Promise<TargetDecision> {
-  const r = await q.query(
-    `SELECT person_id FROM platform_accounts
-      WHERE organization_id = $1 AND source = $2 AND person_id IS NOT NULL
-        AND lower(external_id) IN (lower($3), $4::text)`,
-    [organizationId, source, String(externalId), storedId(String(externalId))],
-  );
-  const holders = new Set<string>(r.rows.map((row: { person_id: string }) => row.person_id));
-  if (personId) holders.delete(personId);
-  for (const holder of holders) {
-    // The caller's own outside account stays the caller's: moving it to
-    // someone else would move the caller's sign-in with it.
-    if (holder === actorAccountId) {
-      return { ok: false, status: 403, code: 'own_account', error: 'Your own linked account cannot be moved to someone else.' };
-    }
-    const d = await checkTarget(actorAccountId, holder, {}, q);
-    if (!d.ok) return { ...d, status: d.status === 404 ? 409 : d.status };
-  }
-  return { ok: true };
-}
-
-/**
  * The account a proxied call is made for: the signed-in caller, or for an
  * API key the account that made the key (null when nobody did).
  */

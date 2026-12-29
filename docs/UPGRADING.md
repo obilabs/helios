@@ -143,6 +143,49 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A linked Google Workspace or Microsoft 365 account is looked up before it
+  is saved.** Run a directory sync after the upgrade: Helios then also knows
+  each account by its aliases and proxy addresses.
+  - `google_workspace_id` and `microsoft_365_id` on `POST` and
+    `PUT /organization/users` take the platform's own id (a number at Google, an
+    object id at Microsoft); anything else is 400. Helios asks the platform for
+    that account: 404 `account_not_found` when it has none, 409
+    `not_configured` when it is not connected, 502 when it does not answer.
+    Nothing is saved then.
+  - An account that belongs to, or has an address of, someone you may not change
+    is refused (403), as is your own for someone else. So is the admin account
+    Helios connects to Google with (409 `protected_admin`), and an account
+    someone else is linked to (409 `account_linked_elsewhere`). A person who has
+    another account there is 409 `already_linked`.
+  - When the account's address is not the person's, or it also has an address of
+    another person in Helios, the reply is 409 `account_confirmation_required`
+    and names the account. Send the request again with that address in
+    `confirm_google_workspace_email` or `confirm_microsoft_365_email`.
+  - `null`, or the id the person already has, changes nothing and asks nothing.
+    The permissions are the same: `admin:full` to set it on an existing person,
+    `people:write` and `passwords:write` to create one. One request cannot both
+    give an id and ask for a new account there.
+  - Administrators can link an account from a person's Connections tab.
+- **Person routes act on the linked account by its id.** Block, status, delete,
+  restore, data transfer, Google licences and group members use the linked
+  account, not the address Helios has on file. Where Google takes only an
+  address, Helios reads the account's primary address first.
+  - `POST /organization/users/{id}/block` refuses the admin account Helios
+    connects with (409 `protected_admin`) and changes nothing. When Google does
+    not answer for the account, the person is blocked in Helios and the Google
+    steps are listed as failed.
+  - `to_person_id` of `POST /organization/users/{id}/transfer`, and
+    `data_transfer.transfer_to` of the block, name a person in the organization
+    whom you may change and who has a linked Google account; an outside address
+    is 404. The new manager in `reassign-reports`, and in `reassign_reports` when
+    suspending or deleting, is a person in the organization whom you may change.
+  - `POST /google-workspace/users` checks `person_id` before Google makes the
+    account: 404 when there is no such person, 409 `already_linked` when they
+    have an account.
+- **A directory sync leaves an account alone when its addresses belong to two
+  people.** The reply of
+  `POST /google-workspace/sync-now` lists such accounts in `not_linked`, and
+  Settings shows them; link each one from the person's Connections tab.
 - **An identifier that names more than one person is checked against each of
   them.** An address can be one person's in Helios and also an alias, sign-in
   name or proxy address of someone else's Google Workspace or Microsoft 365

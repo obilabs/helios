@@ -234,7 +234,7 @@ describe('organization router guards', () => {
       "const mayChangeGroups = sessionHolds(req.user, 'groups:write');",
     ];
     for (const line of kept) expect([line, source.includes(line)]).toEqual([line, true]);
-    // checkTarget / checkPlatformRelink refusals: field difference, create,
+    // checkTarget refusals: field difference, create,
     // update (twice), status, role and reassign-reports.
     expect(source.split('if (!d.ok) return refuseTarget(res, d);').length - 1).toBe(4);
     expect(source.split('if (!d.ok && d.status !== 404) return refuseTarget(res, d);').length - 1).toBe(2);

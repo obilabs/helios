@@ -7,6 +7,7 @@ import { logger } from '../utils/logger.js';
 import { queueService, BulkOperationJobData } from './queue.service.js';
 import { bulkOperationEvents, type BulkOperationProgressEvent } from '../websocket/bulk-operations.gateway.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
+import { googleGroupMember } from '../lib/google-group-member.js';
 import { endSessions } from '../lib/session-gate.js';
 import { createPerson, updatePerson, setPlatformState, type PersonFields } from '../lib/person-store.js';
 import { suspendAccount } from '../lib/accounts.js';
@@ -661,8 +662,10 @@ export class BulkOperationsService {
     const googleGroup = group.external_source === 'google_workspace' && !!group.external_id;
     let googleWorkspace = 'not linked';
     if (googleGroup) {
+      const member = await googleGroupMember(organizationId, user, actor!, 'add');
+      if (member.ok === false) throw new Error(`${user.email}: ${member.error} Nothing was changed.`);
       const pushed = await googleWorkspaceService.addUserToGroup(
-        organizationId, user.email, group.external_id!, role.toUpperCase() as 'OWNER' | 'MANAGER' | 'MEMBER');
+        organizationId, member.name, group.external_id!, role.toUpperCase() as 'OWNER' | 'MANAGER' | 'MEMBER');
       if (!pushed.success) {
         throw googleRefused(`the change for ${user.email}`, pushed.error);
       }
@@ -706,7 +709,9 @@ export class BulkOperationsService {
 
     let googleWorkspace = 'not linked';
     if (group.external_source === 'google_workspace' && group.external_id && member.rows[0].membership_source === 'synced') {
-      const pushed = await googleWorkspaceService.removeUserFromGroup(organizationId, user.email, group.external_id);
+      const named = await googleGroupMember(organizationId, user, actor!, 'remove');
+      if (named.ok === false) throw new Error(`${user.email}: ${named.error} Nothing was changed.`);
+      const pushed = await googleWorkspaceService.removeUserFromGroup(organizationId, named.name, group.external_id);
       if (!pushed.success) {
         throw googleRefused(`the change for ${user.email}`, pushed.error);
       }
