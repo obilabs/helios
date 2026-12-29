@@ -732,9 +732,6 @@ describe('UserOffboardingService', () => {
         // Mock users update for suspension
         mockUsersUpdate.mockResolvedValue({});
 
-        // Mock Helios user status update
-        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
-
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
         expect(result.stepsCompleted).toContain('suspend_account');

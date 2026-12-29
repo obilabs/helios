@@ -29,8 +29,8 @@ describe('account ids', () => {
     'a Microsoft id is a GUID: %p', (value, expected) => expect(asMicrosoftAccountId(value)).toBe(expected));
 
   it('an address is not a key, for the compiler', () => {
-    const google = (_key: GoogleAccountId) => undefined;
-    const microsoft = (_key: MicrosoftAccountId) => undefined;
+    const google = (_key: GoogleAccountId): void => {};
+    const microsoft = (_key: MicrosoftAccountId): void => {};
     const address: string = 'ann@acme.example';
     // @ts-expect-error an address is not a Google account id
     google(address);
