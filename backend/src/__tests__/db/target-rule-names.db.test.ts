@@ -278,13 +278,21 @@ run('An identifier that names more than one person (real database)', () => {
     }
   });
 
-  it('people an address names equally come in a fixed order', async () => {
-    for (let i = 0; i < 8; i++) {
-      const pair = [await linkedPerson(`twin-a${i}`), await linkedPerson(`twin-b${i}`)];
-      const address = `team-${i}@${domain}`;
-      await db.query(`UPDATE gw_synced_users SET raw_data = $2 WHERE id = ANY($1::uuid[])`, [pair.map((p) => p.googleRow), JSON.stringify({ aliases: [address] })]);
-      const ids = (await guard.targetFacts(admin.id, address)).map((p) => p.personId);
-      expect(ids).toEqual(pair.map((p) => p.id).sort());
+  it('people an address names equally come in a fixed order, however the database finds them', async () => {
+    const client = await db.getClient();
+    // Grouped by hash, as in a large organization, rows come out in no order.
+    await client.query('SET enable_sort = off; SET jit = off');
+    try {
+      for (let i = 0; i < 8; i++) {
+        const pair = [await linkedPerson(`twin-a${i}`), await linkedPerson(`twin-b${i}`)];
+        const address = `team-${i}@${domain}`;
+        await db.query(`UPDATE gw_synced_users SET raw_data = $2 WHERE id = ANY($1::uuid[])`, [pair.map((p) => p.googleRow), JSON.stringify({ aliases: [address] })]);
+        const ids = (await guard.targetFacts(admin.id, address, client)).map((p) => p.personId);
+        expect(ids).toEqual(pair.map((p) => p.id).sort());
+      }
+    } finally {
+      await client.query('RESET enable_sort; RESET jit');
+      client.release();
     }
   });
 
@@ -358,12 +366,17 @@ run('An identifier that names more than one person (real database)', () => {
       expect(await relink(randomUUID(), member)).toEqual({ ok: true });
     });
 
-    it.each([[0, 1], [1, 0]])('linking a Microsoft account two people hold, its id written two ways: the rule is asked about both (%i, %i)', async (first, second) => {
+    // Whichever of the two the database finds first.
+    it.each([
+      ['the owner first, in capitals', true, true], ['the owner first', true, false],
+      ['the owner second, in capitals', false, true], ['the owner second', false, false],
+    ])('linking a Microsoft account two people hold, its id written two ways, asks the rule about both: %s', async (_what, ownerFirst, ownerCapitals) => {
       const shared = randomUUID();
-      const holders: Array<[Person, string]> = [[await person('holds'), shared], [await person('holds-too'), shared.toUpperCase()]];
+      const [ownersId, othersId] = ownerCapitals ? [shared.toUpperCase(), shared] : [shared, shared.toUpperCase()];
+      const holders: Array<[Person, string]> = [[await person('holds-owner'), ownersId], [await person('holds'), othersId]];
       const { setBuiltInRole } = await import('../../lib/role-store.js');
-      await setBuiltInRole(holders[1][0].id, 'owner', owner.id);
-      for (const [p, id] of [holders[first], holders[second]]) await link(p, 'microsoft_365', id, p.email);
+      await setBuiltInRole(holders[0][0].id, 'owner', owner.id);
+      for (const [p, id] of ownerFirst ? holders : [...holders].reverse()) await link(p, 'microsoft_365', id, p.email);
       const to = await person('takes');
       for (const id of [shared, shared.toUpperCase()]) {
         expect(await guard.checkPlatformRelink(admin.id, org, 'microsoft_365', id, to.id)).toMatchObject({ ok: false, code: 'owner_only' });
