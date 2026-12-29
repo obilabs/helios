@@ -85,10 +85,15 @@ function storedId(text: string): string | null {
  * address, then their outside account; a person who is there before one who
  * was deleted).
  *
+ * The people named are collected first and only those are looked at, and the
+ * administrators are found through their roles: the work, and what the planner
+ * expects of it, grows in step with the organization
+ * (target-rule-cost.db.test.ts).
+ *
  * $1 the actor's account, $2 the identifier, $3 the same as a stored id when
  * it is one (storedId). Addresses and ids are compared without regard to case.
  */
-const FACTS_SQL = `
+export const FACTS_SQL = `
   WITH org AS (SELECT organization_id AS id FROM accounts WHERE id = $1),
   platform_match AS (
     SELECT pa.person_id, 1 AS rank
@@ -116,32 +121,35 @@ const FACTS_SQL = `
             OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(
                  CASE WHEN jsonb_typeof(m.raw_data->'proxyAddresses') = 'array' THEN m.raw_data->'proxyAddresses' ELSE '[]'::jsonb END
                ) AS address WHERE lower(regexp_replace(address, '^smtp:', '', 'i')) = lower($2)))),
+  named AS (
+    SELECT p.id AS person_id, NULL::int AS rank FROM people p
+     WHERE p.organization_id = (SELECT id FROM org) AND (p.id = $3::text::uuid OR lower(p.email) = lower($2))
+    UNION ALL
+    SELECT a.person_id, NULL FROM accounts a WHERE lower(a.email) = lower($2)
+    UNION ALL
+    SELECT person_id, rank FROM platform_match),
   target AS (
-    SELECT p.id AS person_id, a.id AS account_id,
-           row_number() OVER (
-             ORDER BY COALESCE(p.id = $3::text::uuid, false) DESC,
-                      COALESCE(lower(p.email) = lower($2) OR lower(a.email) = lower($2), false) DESC,
-                      (SELECT min(rank) FROM platform_match pm WHERE pm.person_id = p.id) NULLS LAST,
-                      p.deleted_at NULLS FIRST) AS place
-      FROM people p
-      LEFT JOIN accounts a ON a.person_id = p.id
-     WHERE p.organization_id = (SELECT id FROM org)
-       AND (p.id = $3::text::uuid OR lower(p.email) = lower($2) OR lower(a.email) = lower($2)
-            OR p.id IN (SELECT person_id FROM platform_match))),
+    SELECT p.id AS person_id, a.id AS account_id, p.deleted_at, n.rank,
+           COALESCE(p.id = $3::text::uuid, false) AS by_id,
+           COALESCE(lower(p.email) = lower($2) OR lower(a.email) = lower($2), false) AS by_address
+      FROM (SELECT person_id, min(rank) AS rank FROM named GROUP BY person_id) n
+      JOIN people p ON p.id = n.person_id AND p.organization_id = (SELECT id FROM org)
+      LEFT JOIN accounts a ON a.person_id = p.id),
   live_admins AS (
-    SELECT a.id, core_account_holds_owner(a.id) AS owner
+    SELECT array_agg(a.id) AS ids, array_agg(a.id) FILTER (WHERE core_account_holds_owner(a.id)) AS owner_ids
       FROM accounts a JOIN people p ON p.id = a.person_id
      WHERE a.organization_id = (SELECT id FROM org)
        AND a.status = 'active' AND p.deleted_at IS NULL
-       AND core_account_holds_admin(a.id))
+       AND a.id IN (SELECT ar.account_id FROM roles r JOIN account_roles ar ON ar.role_id = r.id
+                     WHERE core_role_is_administrative(r.id)))
   SELECT t.person_id,
          core_may_act_on_person($1, t.person_id) AS may_act,
          COALESCE(core_account_holds_owner(t.account_id), false) AS target_is_owner,
          COALESCE(core_account_holds_admin(t.account_id), false) AS target_is_admin,
-         NOT EXISTS (SELECT 1 FROM live_admins l WHERE l.owner AND l.id IS DISTINCT FROM t.account_id) AS no_other_owner,
-         NOT EXISTS (SELECT 1 FROM live_admins l WHERE l.id IS DISTINCT FROM t.account_id) AS no_other_admin
+         COALESCE((SELECT owner_ids FROM live_admins), '{}') <@ ARRAY[t.account_id] AS no_other_owner,
+         COALESCE((SELECT ids FROM live_admins), '{}') <@ ARRAY[t.account_id] AS no_other_admin
     FROM target t
-   ORDER BY t.place`;
+   ORDER BY t.by_id DESC, t.by_address DESC, t.rank NULLS LAST, t.deleted_at NULLS FIRST`;
 
 /**
  * The facts about acting, as `actorAccountId`, on each person `target` names
@@ -167,27 +175,24 @@ export async function targetFacts(actorAccountId: string, target: string, q: Que
   });
 }
 
+/** Said when the refusal is about someone other than the person named most directly. It does not say who. */
+const SHARED_ADDRESS = 'This address also belongs to someone else, and this cannot be done to them. Name the person by their id.';
+
 /**
  * The decision for these people (pure): allowed only when the action is
  * allowed on every one of them, else the strictest refusal any of them gives.
  */
 export function decideTarget(people: TargetFacts[], options: TargetOptions = {}): TargetDecision {
   if (people.length === 0) return { ok: false, status: 404, error: 'User not found', code: 'not_found' };
-  const refused = people.filter((p) => !p.mayAct);
-  if (refused.some((p) => p.targetIsOwner)) {
-    return { ok: false, status: 403, code: 'owner_only', error: 'Only an owner can change an owner.' };
-  }
-  if (refused.some((p) => p.targetIsAdmin)) {
-    return { ok: false, status: 403, code: 'admin_only', error: 'Only an owner or admin can change an administrator.' };
-  }
-  if (refused.length > 0) {
-    return { ok: false, status: 403, code: 'target_refused', error: 'You cannot change this person.' };
-  }
-  if (options.removesAccess && people.some((p) => p.targetIsLastOwner)) {
-    return { ok: false, status: 409, code: 'last_owner', error: 'This is the last owner. Make someone else an owner first.' };
-  }
-  if (options.removesAccess && people.some((p) => p.targetIsLastAdmin)) {
-    return { ok: false, status: 409, code: 'last_admin', error: 'This is the last administrator. Make someone else an administrator first.' };
+  const reasons: Array<[(p: TargetFacts) => boolean, number, string, string]> = [
+    [(p) => !p.mayAct && p.targetIsOwner, 403, 'owner_only', 'Only an owner can change an owner.'],
+    [(p) => !p.mayAct && p.targetIsAdmin, 403, 'admin_only', 'Only an owner or admin can change an administrator.'],
+    [(p) => !p.mayAct, 403, 'target_refused', 'You cannot change this person.'],
+    [(p) => !!options.removesAccess && p.targetIsLastOwner, 409, 'last_owner', 'This is the last owner. Make someone else an owner first.'],
+    [(p) => !!options.removesAccess && p.targetIsLastAdmin, 409, 'last_admin', 'This is the last administrator. Make someone else an administrator first.'],
+  ];
+  for (const [applies, status, code, error] of reasons) {
+    if (people.some(applies)) return { ok: false, status, code, error: applies(people[0]) ? error : SHARED_ADDRESS };
   }
   return { ok: true };
 }
