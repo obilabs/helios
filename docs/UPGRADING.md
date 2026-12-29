@@ -173,8 +173,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 - **An offboarding step that was only partly done is reported as failed**: an app
   whose access could not be revoked, a calendar event that could not be
   cancelled or declined, or a snapshot without the group memberships or the
-  licence list. The run then answers 207. An install without the Licences
-  permission in Google sees the last one on every offboarding.
+  licence list. The run then answers 207. An install that did not give Helios
+  the optional Licences permission in Google is not failed for it: the snapshot
+  is done, and the log and `errors` say that licences were not recorded.
 - A scheduled offboarding is not tried again when only the linked account is
   missing at Google, when only the snapshot is incomplete, or when the
   offboarding policy cannot be used.

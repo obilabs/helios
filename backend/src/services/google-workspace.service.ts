@@ -4358,19 +4358,29 @@ export class GoogleWorkspaceService {
 
   /**
    * Google licences held by one user, across the catalogue's products
-   * (config/google-license-skus.ts). Read live from Google.
+   * (config/google-license-skus.ts). Read live from Google. As in
+   * getLicenseInventory, the Workspace product must be read, and an add-on
+   * product Google did not answer for is named in `unreadProducts`.
    */
   async getUserGoogleLicenses(
     organizationId: string,
     userEmail: string
-  ): Promise<{ success: boolean; licenses?: Array<{ product_id: string; sku_id: string; sku_name: string }>; error?: string }> {
+  ): Promise<{
+    success: boolean;
+    licenses?: Array<{ product_id: string; sku_id: string; sku_name: string }>;
+    unreadProducts?: string[];
+    refusal?: GoogleRefusal | null;
+    error?: string;
+  }> {
     const found: Array<{ product_id: string; sku_id: string; sku_name: string }> = [];
+    const unreadProducts: string[] = [];
     const wanted = userEmail.toLowerCase();
     for (const { productId } of GOOGLE_LICENSE_PRODUCTS) {
       const r = await this.listLicenseAssignments(organizationId, productId);
       if (!r.success) {
-        if (productId === GOOGLE_WORKSPACE_PRODUCT) return { success: false, error: r.error };
-        continue; // an add-on product this customer does not have
+        if (productId === GOOGLE_WORKSPACE_PRODUCT) return { success: false, refusal: r.refusal, error: r.error };
+        unreadProducts.push(productId);
+        continue;
       }
       for (const a of r.assignments || []) {
         if (String(a.userId || '').toLowerCase() === wanted) {
@@ -4378,7 +4388,7 @@ export class GoogleWorkspaceService {
         }
       }
     }
-    return { success: true, licenses: found };
+    return { success: true, licenses: found, unreadProducts };
   }
 
   /** Assign (or switch to) a SKU for a user. Same-product switch uses licenseAssignments.update. */

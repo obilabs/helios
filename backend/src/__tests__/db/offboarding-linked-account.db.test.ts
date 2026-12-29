@@ -31,7 +31,14 @@ const directory = new Map<string, GoogleUser>();
 /** Keys (ids or addresses) Google cannot answer for. */
 const unanswered = new Set<string>();
 /** Google methods that answer with an error, by method: the status, and for which call when not every one. */
-const failing = new Map<string, { code: number; only?: (args: any) => boolean }>();
+const failing = new Map<string, { code: number; error?: Error; only?: (args: any) => boolean }>();
+/** Google's answer to a token exchange for a permission nobody authorised. */
+const notAuthorised = (): Error => Object.assign(new Error('unauthorized_client: Client is unauthorized to retrieve access tokens using this method, or client not authorized for any of the scopes requested.'), {
+  code: 401, response: { status: 401, data: { error: 'unauthorized_client', error_description: 'Client is unauthorized to retrieve access tokens using this method, or client not authorized for any of the scopes requested.' } },
+});
+/** Google's answer to a call it got, with its reason. */
+const refusal = (code: number, reason: string, message: string): Error =>
+  Object.assign(new Error(message), { code, response: { status: code, data: { error: { code, message, errors: [{ reason }] } } } });
 const microsoft = new Set<string>();
 let microsoftConnected = true;
 
@@ -81,7 +88,7 @@ function recorder(subject: string | undefined, path: string[] = []): any {
       const method = path.join('.');
       calls.push({ vendor: 'google', method, args: args[0], ...(subject ? { subject } : {}) });
       const fails = failing.get(method);
-      if (fails && (fails.only?.(args[0]) ?? true)) throw Object.assign(new Error(`stand-in ${fails.code}`), { code: fails.code });
+      if (fails && (fails.only?.(args[0]) ?? true)) throw fails.error ?? Object.assign(new Error(`stand-in ${fails.code}`), { code: fails.code });
       return { data: google[method]?.(args[0]) ?? {} };
     },
   });
@@ -748,14 +755,94 @@ run('The account an offboarding acts on (real database)', () => {
       }
     });
 
-    it('a licence list Google does not give: the snapshot is kept and the step has failed', async () => {
-      failing.set('licenseAssignments.listForProduct', { code: 403 });
+    const LICENCES = 'licenseAssignments.listForProduct';
+    const NO_LICENCES = 'Licences were not recorded, because Helios does not have the Licences permission in Google. A restore from this snapshot would not put them back.';
+    const snapshotsOf = async (p: Person) =>
+      (await db.query('SELECT snapshot FROM user_google_snapshots WHERE organization_id = $1 AND user_id = $2', [org, p.id])).rows
+        // The stand-in has no signature to read, which a restore does not put back.
+        .map(({ snapshot }: any) => ({ ...snapshot, partial: snapshot.partial.filter((part: string) => part !== 'signature') }));
+    const snapshotRow = async (p: Person) => (await logOf(p)).filter((row: any) => row.action_step === 'snapshot_account');
+
+    it.each([
+      ['the token exchange', notAuthorised()],
+      ['the call', refusal(403, 'insufficientPermissions', 'Request had insufficient authentication scopes.')],
+    ])('no Licences permission (%s says so): the snapshot is done, with a note that it has no licences', async (_where, error) => {
+      failing.set(LICENCES, { code: 0, error });
       const leaver = await person('leaver');
       const res = await run(leaver, { reset_password: true });
+      expect([res.status, res.body.data?.succeeded, res.body.data?.steps_failed, res.body.data?.errors])
+        .toEqual([200, true, [], [`Snapshot: ${NO_LICENCES}`]]);
+      expect(res.body.data.steps_completed).toEqual(expect.arrayContaining(['snapshot_account', 'reset_password']));
+      expect(await snapshotRow(leaver)).toEqual([expect.objectContaining({ status: 'success', step_description: NO_LICENCES, error_message: null })]);
+      expect(await snapshotsOf(leaver)).toEqual([expect.objectContaining({ licenses: [], partial: ['licenses'], groups: [expect.objectContaining({ id: 'group-1' })] })]);
+    });
+
+    it.each([
+      ['the administrator may not read licences', refusal(403, 'forbidden', 'Not Authorized to access this resource/api'), 'Google refused it for the connected administrator account'],
+      ['the API is off', refusal(403, 'accessNotConfigured', 'Enterprise License Manager API has not been used in project 1'), 'the Enterprise License Manager API is turned off in your Google Cloud project'],
+      ['too many requests', refusal(429, 'rateLimitExceeded', 'Rate Limit Exceeded'), 'Google is limiting requests at the moment'],
+      ['an error', refusal(503, 'backendError', 'Backend Error'), 'Google could not give it'],
+      ['no answer in time', Object.assign(new Error('network timeout'), { code: 'ETIMEDOUT' }), 'Google could not give it'],
+      ['the key is not accepted', Object.assign(new Error('invalid_grant: Invalid JWT Signature.'), { code: 400, response: { status: 400, data: { error: 'invalid_grant' } } }), 'Google could not give it'],
+      ['a 403 without a reason', undefined, 'Google refused it for the connected administrator account'],
+    ])('a licence list that could not be read (%s): the snapshot is kept and the step has failed', async (_why, error, reason) => {
+      failing.set(LICENCES, { code: 403, error });
+      const leaver = await person('leaver');
+      const res = await run(leaver, { reset_password: true });
+      const message = `The snapshot was taken without the licence list (${reason}). A restore from it would not put it back.`;
       expect([res.status, res.body.data?.steps_failed, res.body.data?.errors])
-        .toEqual([207, ['snapshot_account'], [expect.stringMatching(/^Snapshot not complete: The snapshot was taken without the licence list/)]]);
+        .toEqual([207, ['snapshot_account'], [`Snapshot not complete: ${message}`]]);
       expect(res.body.data.steps_completed).toContain('reset_password');
-      expect((await db.query('SELECT count(*)::int AS n FROM user_google_snapshots WHERE organization_id = $1 AND user_id = $2', [org, leaver.id])).rows[0].n).toBe(1);
+      expect(await snapshotRow(leaver)).toEqual([expect.objectContaining({ status: 'failed', error_message: message })]);
+      expect(await snapshotsOf(leaver)).toEqual([expect.objectContaining({ licenses: [], partial: ['licenses'] })]);
+    });
+
+    it('the licences of one product could not be read: the ones read are kept and the step has failed', async () => {
+      const list = google[LICENCES];
+      const leaver = await person('leaver');
+      google[LICENCES] = ({ productId }) => (productId === 'Google-Apps' ? { items: [{ productId, skuId: '1010020025', userId: leaver.email }] } : {});
+      failing.set(LICENCES, { code: 503, only: (a) => a.productId === 'Google-Vault' });
+      try {
+        const res = await run(leaver, {});
+        expect([res.status, res.body.data?.steps_failed, res.body.data?.errors])
+          .toEqual([207, ['snapshot_account'], ['Snapshot not complete: The snapshot was taken without the licences of Google Vault (Google did not list them). A restore from it would not put them back.']]);
+        expect(await snapshotsOf(leaver)).toEqual([expect.objectContaining({ licenses: [expect.objectContaining({ sku_id: '1010020025' })], partial: ['licenses'] })]);
+      } finally {
+        google[LICENCES] = list;
+      }
+    });
+
+    it('the group memberships are not optional: unread, for any reason, the step has failed', async () => {
+      failing.set('groups.list', { code: 0, error: notAuthorised() });
+      failing.set(LICENCES, { code: 0, error: notAuthorised() });
+      const leaver = await person('leaver');
+      const res = await run(leaver, {});
+      expect([res.status, res.body.data?.steps_failed, res.body.data?.errors]).toEqual([207, ['snapshot_account'], [
+        'Snapshot not complete: The snapshot was taken without the group memberships (Google could not give them). A restore from it would not put them back.',
+        `Snapshot: ${NO_LICENCES}`,
+      ]]);
+      expect(await snapshotsOf(leaver)).toEqual([expect.objectContaining({ partial: ['groups', 'licenses'] })]);
+    });
+
+    // The first call of each step that needs a permission an admin can leave out.
+    it.each([
+      ['transfers.insert', 'transfer_drive_files', () => ({ drive_action: 'transfer_manager' })],
+      ['users.settings.forwardingAddresses.create', 'setup_email_forwarding', () => ({ email_action: 'forward_manager', email_delegate_enabled: false })],
+      ['users.settings.delegates.create', 'setup_mailbox_delegation', () => ({ email_action: 'forward_manager' })],
+      ['users.settings.sendAs.update', 'remove_signature', () => ({ remove_signature: true })],
+      ['users.settings.updateVacation', 'set_auto_reply', () => ({ email_action: 'auto_reply', email_auto_reply_message: 'Gone' })],
+      ['events.list', 'cancel_future_events', () => ({ cancel_future_events: true })],
+      ['tokens.list', 'revoke_oauth_tokens', () => ({ revoke_oauth_tokens: true })],
+      ['users.signOut', 'sign_out_devices', () => ({ sign_out_all_devices: true })],
+      ['matters.create', 'preserve_vault', () => ({ preserve_with_vault: true })],
+    ])('a step that was asked for and lacks its permission (%s) has failed: %s', async (method, step, config) => {
+      failing.set(method, { code: 0, error: notAuthorised() });
+      const leaver = await person('leaver');
+      const res = await run(leaver, { manager_email: manager.email, ...config() });
+      expect([res.status, res.body.data?.steps_failed]).toEqual([207, [step]]);
+      expect(res.body.data.steps_completed).not.toContain(step);
+      expect(res.body.data.errors).toEqual([expect.stringMatching(/^Failed to .*(unauthorized_client|Gmail did not accept the signature)/)]);
+      expect((await logOf(leaver)).filter((row: any) => row.action_step === step)).toEqual([expect.objectContaining({ status: 'failed' })]);
     });
   });
 
@@ -860,6 +947,15 @@ run('The account an offboarding acts on (real database)', () => {
       const { id } = await scheduledBy('admin', leaver);
       await processDue();
       expect(await action(id)).toMatchObject({ status: 'pending', retry_count: 1, next_retry_at: expect.any(Date) });
+    });
+
+    it('without the Licences permission it is done, not failed', async () => {
+      failing.set('licenseAssignments.listForProduct', { code: 0, error: notAuthorised() });
+      const leaver = await person('leaver');
+      const { id } = await scheduledBy('admin', leaver);
+      await processDue();
+      expect(await action(id)).toMatchObject({ status: 'completed', next_retry_at: null });
+      expect(await statusOf(leaver)).toBe('suspended');
     });
 
     it('only the snapshot is not complete: not repeated, for a second one would read a changed account', async () => {

@@ -13,7 +13,8 @@ import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { logger } from '../utils/logger.js';
 import { orgPolicyService } from './org-policy.service.js';
-import { userSnapshotService } from './user-snapshot.service.js';
+import { userSnapshotService, type LicensesUnread } from './user-snapshot.service.js';
+import { GOOGLE_LICENSE_PRODUCTS } from '../config/google-license-skus.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { activityTracker } from './activity-tracker.service.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
@@ -98,11 +99,30 @@ const NO_MICROSOFT_CONNECTION =
   'This person has a linked Microsoft 365 account, but Helios has no working connection to Microsoft 365, so nothing was done in Microsoft.';
 const KEPT_IN_HELIOS =
   'The person was not deleted in Helios: Helios deletes a person together with their Google Workspace account. Delete them in Helios once you know no account is left.';
-/** The parts of a snapshot a restore puts back. The mail settings and the signature are kept for reading only. */
-const UNREAD_SECTIONS = [
-  { section: 'groups', name: 'the group memberships' },
-  { section: 'licenses', name: 'the licence list (it needs the Licences permission in Google)' },
-];
+/** The Licences permission is optional: a snapshot without it is complete for this install, and says what it lacks. */
+const NO_LICENCES_PERMISSION =
+  'Licences were not recorded, because Helios does not have the Licences permission in Google. A restore from this snapshot would not put them back.';
+/**
+ * What a snapshot should have had and Google did not give, of the parts a
+ * restore puts back. The mail settings and the signature are kept for reading only.
+ */
+function missingFromSnapshot(partial: string[], licenses: LicensesUnread | undefined): { what: string; plural: boolean }[] {
+  const missing: { what: string; plural: boolean }[] = [];
+  if (partial.includes('groups')) missing.push({ what: 'the group memberships (Google could not give them)', plural: true });
+  if (licenses?.products.length) {
+    const names = GOOGLE_LICENSE_PRODUCTS.filter((p) => licenses.products.includes(p.productId)).map((p) => p.name);
+    missing.push({ what: `the licences of ${names.join(', ')} (Google did not list them)`, plural: true });
+  } else if (licenses && licenses.refusal !== 'permission') {
+    const why = {
+      api_disabled: 'the Enterprise License Manager API is turned off in your Google Cloud project',
+      rate_limited: 'Google is limiting requests at the moment',
+      refused: 'Google refused it for the connected administrator account',
+      failed: 'Google could not give it',
+    }[licenses.refusal ?? 'failed'];
+    missing.push({ what: `the licence list (${why})`, plural: false });
+  }
+  return missing;
+}
 /** The reason on the suspend and delete steps of a person whose only account is a Microsoft 365 one. */
 const MICROSOFT_ONLY = 'User has no Google Workspace account (Microsoft 365 only); handled by m365_offboard';
 
@@ -584,11 +604,13 @@ class UserOffboardingService {
             reason: 'offboard',
             takenBy: options.triggeredByUserId || null,
           });
-          const unread = snap.success ? UNREAD_SECTIONS.filter((s) => snap.snapshot?.snapshot?.partial?.includes(s.section)) : [];
-          if (unread.length > 0) {
+          const missing = snap.success ? missingFromSnapshot(snap.snapshot?.snapshot?.partial ?? [], snap.licensesUnread) : [];
+          const note = snap.licensesUnread?.refusal === 'permission' ? NO_LICENCES_PERMISSION : undefined;
+          if (missing.length > 0) {
             // Stored, but a restore from it would leave these out. Taking it
             // again after the run would read an account already changed.
-            const message = `The snapshot was taken without ${unread.map((s) => s.name).join(' and ')}: Google did not give ${unread.length > 1 ? 'them' : 'it'}. A restore from it would not put ${unread.length > 1 ? 'them' : 'it'} back.`;
+            const them = missing.length > 1 || missing[0].plural ? 'them' : 'it';
+            const message = `The snapshot was taken without ${missing.map((m) => m.what).join(' and ')}. A restore from it would not put ${them} back.`;
             result.errors.push(`Snapshot not complete: ${message}`);
             await lifecycleLogService.logFailure(organizationId, 'offboard', 'snapshot_account', message, {
               ...logOptions, stepOrder, durationMs: Date.now() - snapStart,
@@ -598,7 +620,7 @@ class UserOffboardingService {
             snapshotIncomplete = true;
           } else if (snap.success) {
             await lifecycleLogService.logSuccess(organizationId, 'offboard', 'snapshot_account', {
-              ...logOptions, stepOrder, durationMs: Date.now() - snapStart,
+              ...logOptions, stepOrder, durationMs: Date.now() - snapStart, stepDescription: note,
               details: { snapshot_id: snap.snapshot?.id, partial: snap.snapshot?.snapshot?.partial || [] },
             });
             result.stepsCompleted.push('snapshot_account');
@@ -609,6 +631,7 @@ class UserOffboardingService {
             });
             result.stepsFailed.push('snapshot_account');
           }
+          if (note) result.errors.push(`Snapshot: ${note}`);
         } catch (error: any) {
           result.errors.push(`Snapshot not taken: ${error.message}`);
           await lifecycleLogService.logFailure(organizationId, 'offboard', 'snapshot_account', error, {
