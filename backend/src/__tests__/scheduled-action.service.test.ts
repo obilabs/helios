@@ -9,7 +9,13 @@ import { targetRuleAllowsAll } from './helpers/target-rule.js';
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: {
-    query: mockQuery,
+    // Whoever scheduled an action may still sign in and holds everything.
+    // (The check itself: db/offboarding-linked-account.db.test.ts.)
+    query: async (text: string, params?: any[]) => (
+      String(text).includes('helios_account_permissions')
+        ? { rows: [{ account_status: 'active', person_deleted_at: null, permissions: ['admin:full'] }] }
+        : mockQuery(text, params)
+    ),
   },
 }));
 
@@ -706,6 +712,7 @@ describe('ScheduledActionService', () => {
           target_email: 'newuser@obilabs.dev',
           target_first_name: 'New',
           target_last_name: 'User',
+          created_by: 'admin-user-id',
           action_type: 'onboard',
           action_config: { send_welcome_email: true },
           config_overrides: {},
@@ -758,6 +765,7 @@ describe('ScheduledActionService', () => {
           target_email: 'newuser@obilabs.dev',
           target_first_name: 'New',
           target_last_name: 'User',
+          created_by: 'admin-user-id',
           action_type: 'onboard',
           action_config: {},
           config_overrides: {},

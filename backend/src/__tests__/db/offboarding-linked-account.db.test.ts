@@ -347,9 +347,10 @@ run('The account an offboarding acts on (real database)', () => {
       expect(await statusOf(leaver)).toBe('suspended');
     });
 
-    it('a stored link that is not a Google id is no link', async () => {
-      const leaver = await person('leaver', { google: false });
-      await link(leaver, 'google_workspace', manager.email);
+    it.each(['that is not a Google id', 'of an account since deleted'])('a stored link %s is no link', async (what) => {
+      const leaver = await person('leaver', { google: what !== 'that is not a Google id' });
+      if (what === 'that is not a Google id') await link(leaver, 'google_workspace', manager.email);
+      else await db.query(`UPDATE platform_accounts SET platform_state = 'deleted' WHERE person_id = $1`, [leaver.id]);
       const res = await offboard(admin, { person_id: leaver.id, template_id: templateId });
       expect([res.status, calls]).toEqual([200, []]);
       expect(res.body.data.errors).toEqual([expect.stringMatching(/No Google Workspace account is linked/)]);
@@ -527,7 +528,7 @@ run('The account an offboarding acts on (real database)', () => {
       expect(await statusOf(leaver)).toBe('suspended');
     });
 
-    it('a scheduled onboarding asks for its permissions too', async () => {
+    it.each(['a member', 'suspended'])('a scheduled onboarding asks for its permissions too: its scheduler is %s by then', async (now) => {
       const { setBuiltInRole } = await import('../../lib/role-store.js');
       const { who } = await scheduledBy('admin', await person('leaver'));
       await processDue();
@@ -535,7 +536,8 @@ run('The account an offboarding acts on (real database)', () => {
       const email = `starter-${++made}@${domain}`;
       const res = await request(app).post('/r/onboard').set(as(who)).send({ email, first_name: 'New', last_name: 'Starter', scheduled_for: later() });
       expect(res.status).toBe(201);
-      await setBuiltInRole(who.id, 'member', owner.id);
+      if (now === 'suspended') await db.query(`UPDATE accounts SET status = 'suspended' WHERE id = $1`, [who.id]);
+      else await setBuiltInRole(who.id, 'member', owner.id);
       await makeDue(res.body.data.id);
       await processDue();
       expect(calls).toEqual([]);
