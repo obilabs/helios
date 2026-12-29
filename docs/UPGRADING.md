@@ -178,7 +178,6 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - A row's `error`, here and in `GET /bulk/status/{id}`, no longer repeats
     Google's or the database's own words: they are in the server log. When
     Google took a change that Helios could not save, the row says so.
-    changes Helios only.
 - **The AI model server's address is checked when Helios connects.** Addresses
   on this machine and on your own network keep working, over http and https.
   - The name in the address is looked up when the settings are saved and again
