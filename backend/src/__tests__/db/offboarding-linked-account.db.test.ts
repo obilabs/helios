@@ -31,6 +31,7 @@ const directory = new Map<string, GoogleUser>();
 /** Keys (ids or addresses) Google cannot answer for. */
 const unanswered = new Set<string>();
 const microsoft = new Set<string>();
+let microsoftConnected = true;
 
 const findUser = (key: string): GoogleUser | undefined => {
   const k = String(key).toLowerCase();
@@ -93,7 +94,7 @@ const graph = (method: string, answer: (id: string) => unknown = () => undefined
 };
 jest.unstable_mockModule('../../services/microsoft-graph.service.js', () => ({
   microsoftGraphService: {
-    initialize: async () => true,
+    initialize: async () => microsoftConnected,
     getUser: graph('getUser', (id) => (microsoft.has(id) ? { id } : null)),
     disableUser: graph('disableUser'),
     getUserLicenses: graph('getUserLicenses', () => [{ skuId: 'sku-1' }]),
@@ -194,6 +195,12 @@ run('The account an offboarding acts on (real database)', () => {
     'set_auto_reply', 'cancel_future_events', 'remove_from_groups', 'add_to_offboarded_group', 'revoke_oauth_tokens',
     'sign_out_devices', 'reset_password', 'move_to_org_unit', 'suspend_account', 'preserve_vault', 'delete_account',
   ];
+  const NO_LINK = 'No Google Workspace account is linked to this person in Helios, so nothing was done in Google. Run a sync and try again if they have one.';
+  const GONE = 'The Google Workspace account Helios has on record for this person no longer exists in Google, so nothing was done in Google. Run a sync.';
+  /** The line of the reply that names each step asked for and not done. */
+  const notDone = (reason: string, steps = EVERY_GOOGLE_STEP.filter((s) => s !== 'snapshot_account')) => `${reason} Not done: ${steps.join(', ')}.`;
+  const KEPT = expect.stringMatching(/^The person was not deleted in Helios/);
+  const isKept = async (p: Person) => (await db.query('SELECT deleted_at FROM people WHERE id = $1', [p.id])).rows[0]?.deleted_at === null;
   const everything = () => ({ ...EVERYTHING, manager_email: manager.email });
 
   beforeAll(async () => {
@@ -233,7 +240,7 @@ run('The account an offboarding acts on (real database)', () => {
     processDue = () => scheduledActionService.processPendingActions(50);
   });
 
-  beforeEach(() => { calls = []; unanswered.clear(); });
+  beforeEach(() => { calls = []; unanswered.clear(); microsoftConnected = true; });
 
   afterAll(async () => {
     await db.query(`UPDATE scheduled_user_actions SET status = 'cancelled' WHERE status = 'pending' AND organization_id = $1`, [org]);
@@ -332,19 +339,33 @@ run('The account an offboarding acts on (real database)', () => {
       directory.set('800000000000000000001', { id: '800000000000000000001', primaryEmail: leaver.email, aliases: [] });
       const res = await offboard(admin, { person_id: leaver.id, template_id: templateId, config_overrides: everything() });
       expect(calls).toEqual([]);
-      expect([res.status, res.body.data?.steps_failed]).toEqual([200, []]);
-      expect(res.body.data.steps_skipped).toEqual(expect.arrayContaining(EVERY_GOOGLE_STEP));
-      expect(res.body.data.errors).toEqual([expect.stringMatching(/No Google Workspace account is linked to this person/)]);
+      expect([res.status, res.body.data?.succeeded, res.body.data?.steps_failed]).toEqual([207, false, []]);
+      expect(res.body.data.steps_skipped).toEqual(expect.arrayContaining([...EVERY_GOOGLE_STEP, 'delete_helios_account']));
+      expect(res.body.data.errors).toEqual([notDone(NO_LINK), KEPT]);
       const log = await logOf(leaver);
       for (const step of EVERY_GOOGLE_STEP) {
         expect(log.filter((l: any) => l.action_step === step)).toEqual([
-          { action_step: step, status: 'skipped', error_message: null, step_description: res.body.data.errors[0] },
+          { action_step: step, status: 'skipped', error_message: null, step_description: NO_LINK },
         ]);
       }
       expect(log.find((l: any) => l.action_step === 'm365_offboard')).toMatchObject({ status: 'skipped', step_description: expect.stringMatching(/No Microsoft 365 account/) });
       // Their Helios account does not depend on Google.
       expect(res.body.data.steps_completed).toEqual(['validate_config', 'suspend_helios_account', 'send_notifications', 'finalize']);
-      expect(await statusOf(leaver)).toBe('suspended');
+      expect(log.find((l: any) => l.action_step === 'delete_helios_account')).toMatchObject({ status: 'skipped', step_description: KEPT });
+      expect([await statusOf(leaver), await isKept(leaver)]).toEqual(['suspended', true]);
+    });
+
+    it('no linked account: "delete now" alone is not a success, and the person is kept', async () => {
+      const leaver = await person('leaver', { google: false });
+      const res = await offboard(admin, { config: { person_email: leaver.email, account_action: 'keep_active', delete_account: true, delete_immediately: true } });
+      expect([res.status, res.body.data?.succeeded, res.body.data?.errors]).toEqual([207, false, [notDone(NO_LINK, ['delete_account']), KEPT]]);
+      expect([await statusOf(leaver), await isKept(leaver)]).toEqual(['active', true]);
+    });
+
+    it('no linked account, and nothing asked for in Google: a success', async () => {
+      const leaver = await person('leaver', { google: false });
+      const res = await offboard(admin, { config: { person_email: leaver.email, account_action: 'keep_active' } });
+      expect([res.status, res.body.data?.succeeded, res.body.data?.errors]).toEqual([200, true, []]);
     });
 
     it.each(['that is not a Google id', 'of an account since deleted'])('a stored link %s is no link', async (what) => {
@@ -352,8 +373,8 @@ run('The account an offboarding acts on (real database)', () => {
       if (what === 'that is not a Google id') await link(leaver, 'google_workspace', manager.email);
       else await db.query(`UPDATE platform_accounts SET platform_state = 'deleted' WHERE person_id = $1`, [leaver.id]);
       const res = await offboard(admin, { person_id: leaver.id, template_id: templateId });
-      expect([res.status, calls]).toEqual([200, []]);
-      expect(res.body.data.errors).toEqual([expect.stringMatching(/No Google Workspace account is linked/)]);
+      expect([res.status, calls]).toEqual([207, []]);
+      expect(res.body.data.errors).toEqual([expect.stringContaining(NO_LINK)]);
     });
 
     it('the linked account is gone at Google: nothing is changed there, and the run says so', async () => {
@@ -365,10 +386,10 @@ run('The account an offboarding acts on (real database)', () => {
       expect(calls.map((c) => [c.method, c.args])).toEqual([['users.get', { userKey: leaver.googleId, projection: 'basic' }]]);
       expect([res.status, res.body.data?.steps_failed]).toEqual([207, ['resolve_account']]);
       expect(res.body.data.steps_skipped).toEqual(expect.arrayContaining(EVERY_GOOGLE_STEP));
-      expect(res.body.data.errors).toEqual([expect.stringMatching(/no longer exists in Google/)]);
+      expect(res.body.data.errors).toEqual([notDone(GONE), KEPT]);
       const log = await logOf(leaver);
-      expect(log.find((l: any) => l.action_step === 'resolve_account')).toMatchObject({ status: 'failed', error_message: res.body.data.errors[0] });
-      expect(log.find((l: any) => l.action_step === 'suspend_account')).toMatchObject({ status: 'skipped', step_description: res.body.data.errors[0] });
+      expect(log.find((l: any) => l.action_step === 'resolve_account')).toMatchObject({ status: 'failed', error_message: GONE });
+      expect(log.find((l: any) => l.action_step === 'suspend_account')).toMatchObject({ status: 'skipped', step_description: GONE });
       expect(await statusOf(leaver)).toBe('suspended');
       expect(await googleStateOf(leaver)).toBe('active');
     });
@@ -455,6 +476,44 @@ run('The account an offboarding acts on (real database)', () => {
       expect(await statusOf(leaver)).toBe('suspended');
     });
 
+    it('the only linked account: the steps asked for in Google are named as not done', async () => {
+      const leaver = await person('leaver', { google: false, microsoft: true });
+      const res = await offboard(admin, { person_id: leaver.id, template_id: templateId });
+      expect(graphCalls()).toContainEqual(['disableUser', leaver.microsoftId]);
+      // Suspending is done by m365_offboard, so it is not among them.
+      expect([res.status, res.body.data?.succeeded, res.body.data?.errors]).toEqual([207, false,
+        [notDone(NO_LINK, ['remove_from_groups', 'revoke_oauth_tokens', 'sign_out_devices', 'reset_password'])]]);
+    });
+
+    it('the only linked account, "delete now": deleted at Microsoft, and the reply says the person is kept in Helios', async () => {
+      const leaver = await person('leaver', { google: false, microsoft: true });
+      const res = await offboard(admin, { config: { person_email: leaver.email, delete_account: true, delete_immediately: true } });
+      expect(graphCalls()).toContainEqual(['deleteUser', leaver.microsoftId]);
+      expect([res.status, res.body.data?.succeeded, res.body.data?.errors]).toEqual([207, false, [KEPT]]);
+      expect(await isKept(leaver)).toBe(true);
+    });
+
+    it('Helios has no working connection to Microsoft: skipped with the reason, and not a success', async () => {
+      microsoftConnected = false;
+      const leaver = await person('leaver', { microsoft: true });
+      const res = await offboard(admin, { person_id: leaver.id, template_id: templateId });
+      const reason = 'This person has a linked Microsoft 365 account, but Helios has no working connection to Microsoft 365, so nothing was done in Microsoft.';
+      expect(graphCalls()).toEqual([]);
+      expect([res.status, res.body.data?.succeeded, res.body.data?.steps_failed, res.body.data?.errors])
+        .toEqual([207, false, [], [`${reason} Not done: m365_offboard.`]]);
+      expect(res.body.data.steps_completed).toContain('suspend_account');
+      expect((await logOf(leaver)).filter((l: any) => l.action_step === 'm365_offboard'))
+        .toEqual([{ action_step: 'm365_offboard', status: 'skipped', error_message: null, step_description: reason }]);
+    });
+
+    it('no working connection, and nothing asked for in Microsoft: skipped with the reason, a success', async () => {
+      microsoftConnected = false;
+      const leaver = await person('leaver', { microsoft: true });
+      const res = await offboard(admin, { config: { person_email: leaver.email, account_action: 'keep_active' } });
+      expect([res.status, res.body.data?.errors]).toEqual([200, []]);
+      expect((await logOf(leaver)).filter((l: any) => l.action_step === 'm365_offboard')).toHaveLength(1);
+    });
+
     it('the linked account is gone at Microsoft: nothing is sent, the step fails with the reason, Google is still done', async () => {
       const leaver = await person('leaver', { microsoft: true });
       microsoft.delete(leaver.microsoftId);
@@ -526,6 +585,15 @@ run('The account an offboarding acts on (real database)', () => {
       expect((await action(id)).status).toBe('completed');
       expect(calls.filter((c) => c.method === 'users.update').every((c) => c.args.userKey === leaver.googleId)).toBe(true);
       expect(await statusOf(leaver)).toBe('suspended');
+    });
+
+    it.each(['no linked account', 'a linked account that is gone'])('its person has %s: fails with what was not done, and is not repeated', async (what) => {
+      const leaver = await person('leaver', { google: what !== 'no linked account' });
+      directory.delete(leaver.googleId);
+      const { id } = await scheduledBy('admin', leaver);
+      await processDue();
+      const row = await action(id);
+      expect(row).toMatchObject({ status: 'failed', retry_count: 0, next_retry_at: null, error_message: expect.stringMatching(/Not done: .*suspend_account/) });
     });
 
     it.each(['a member', 'suspended'])('a scheduled onboarding asks for its permissions too: its scheduler is %s by then', async (now) => {

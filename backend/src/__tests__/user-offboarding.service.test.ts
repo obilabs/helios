@@ -1753,7 +1753,7 @@ describe('UserOffboardingService', () => {
       expect(result.success).toBe(false);
       expect(result.stepsFailed).toEqual(['resolve_account']);
       expect(result.stepsSkipped).toContain('remove_from_groups');
-      expect(result.errors).toEqual(['Google Workspace is not configured, so nothing was done in Google.']);
+      expect(result.errors).toEqual(['Google Workspace is not configured, so nothing was done in Google. Not done: remove_from_groups.']);
       expect(mockGroupsList).not.toHaveBeenCalled();
     });
   });

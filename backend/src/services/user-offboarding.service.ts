@@ -66,6 +66,12 @@ interface OffboardingResult {
   stepsCompleted: string[];
   stepsFailed: string[];
   stepsSkipped: string[];
+  /**
+   * A step that was asked for was not done, because there is no account or no
+   * connection to do it with. The run is then not a success, though no step
+   * failed; `errors` says which steps and why.
+   */
+  notDone?: boolean;
 }
 
 /**
@@ -85,6 +91,10 @@ const NO_GOOGLE_ACCOUNT =
   'No Google Workspace account is linked to this person in Helios, so nothing was done in Google. Run a sync and try again if they have one.';
 const NO_MICROSOFT_ACCOUNT =
   'No Microsoft 365 account is linked to this person in Helios, so nothing was done in Microsoft. Run a sync and try again if they have one.';
+const NO_MICROSOFT_CONNECTION =
+  'This person has a linked Microsoft 365 account, but Helios has no working connection to Microsoft 365, so nothing was done in Microsoft.';
+const KEPT_IN_HELIOS =
+  'The person was not deleted in Helios: Helios deletes a person together with their Google Workspace account. Delete them in Helios once you know no account is left.';
 /** The reason on the suspend and delete steps of a person whose only account is a Microsoft 365 one. */
 const MICROSOFT_ONLY = 'User has no Google Workspace account (Microsoft 365 only); handled by m365_offboard';
 
@@ -499,26 +509,29 @@ class UserOffboardingService {
       const microsoftId = await microsoftAccountIdOf(organizationId, config.person_id);
       const microsoftOnly = !google && !!microsoftId;
 
-      // A Google step the settings ask for, with no account to do it on: said
-      // once in the reply (`noteGoogleReason`) and on the step's own log row.
+      // A step the settings ask for, with nothing to do it on: its own log row
+      // says why, and the reply names it, since `stepsSkipped` also holds the
+      // steps nobody asked for.
       const googleReason = googleSide.reason ?? '';
-      let googleReasonNoted = false;
-      const noteGoogleReason = () => {
-        if (!googleReasonNoted) result.errors.push(googleReason);
-        googleReasonNoted = true;
-      };
-      const googleStepNotDone = async (step: string, reason = googleReason) => {
+      const googleNotDone: string[] = [];
+      const skipWithReason = async (step: string, reason: string) => {
         stepOrder++;
         await lifecycleLogService.logSkipped(organizationId, 'offboard', step, reason, { ...logOptions, stepOrder });
         result.stepsSkipped.push(step);
-        if (reason === googleReason) noteGoogleReason();
       };
+      const googleStepNotDone = async (step: string) => {
+        await skipWithReason(step, googleReason);
+        googleNotDone.push(step);
+        result.notDone = true;
+      };
+      // Suspend and delete: for a Microsoft 365 only person, m365_offboard does them.
+      const accountStepWithoutGoogle = (step: string) =>
+        (microsoftOnly && !googleSide.failed ? skipWithReason(step, MICROSOFT_ONLY) : googleStepNotDone(step));
       if (googleSide.failed) {
         await lifecycleLogService.logFailure(organizationId, 'offboard', 'resolve_account', googleReason, {
           ...logOptions, stepOrder, durationMs: 0,
         });
         result.stepsFailed.push('resolve_account');
-        noteGoogleReason();
       }
 
       // Step 1b: Snapshot the Google account BEFORE anything changes, so a
@@ -556,11 +569,8 @@ class UserOffboardingService {
           result.stepsFailed.push('snapshot_account');
         }
       } else {
-        // Taken for every run, not asked for by a setting: the row says why
-        // there is none, the reply says it only for a step that was asked for.
-        stepOrder++;
-        await lifecycleLogService.logSkipped(organizationId, 'offboard', 'snapshot_account', googleReason, { ...logOptions, stepOrder });
-        result.stepsSkipped.push('snapshot_account');
+        // Taken for every run, not asked for by a setting: only its row says why there is none.
+        await skipWithReason('snapshot_account', googleReason);
       }
 
       // Step 2: Transfer Drive files
@@ -1127,7 +1137,7 @@ class UserOffboardingService {
 
       // Step 9: Suspend account (if immediate)
       if (config.account_action === 'suspend_immediately' && !google) {
-        await googleStepNotDone('suspend_account', microsoftOnly && !googleSide.failed ? MICROSOFT_ONLY : googleReason);
+        await accountStepWithoutGoogle('suspend_account');
         // The Helios account does not depend on the Google one.
         stepOrder++;
         const heliosStart = Date.now();
@@ -1185,20 +1195,28 @@ class UserOffboardingService {
         stepOrder++;
         const msStart = Date.now();
         try {
+          const willDelete = config.delete_account && !!config.delete_immediately;
+          const removesLicense = !willDelete && (config.license_action === 'remove_immediately' ||
+              (config.license_action === 'remove_on_suspension' && config.account_action === 'suspend_immediately'));
+          const microsoftWanted = willDelete || removesLicense || config.account_action === 'suspend_immediately';
+          const skipMicrosoft = async (reason: string) => {
+            await lifecycleLogService.logSkipped(organizationId, 'offboard', 'm365_offboard', reason, { ...logOptions, stepOrder });
+            result.stepsSkipped.push('m365_offboard');
+          };
           const initialized = microsoftId ? await microsoftGraphService.initialize(organizationId) : false;
           if (!microsoftId && !google) {
             // Neither platform has an account for them: the log says so for both.
-            await lifecycleLogService.logSkipped(organizationId, 'offboard', 'm365_offboard', NO_MICROSOFT_ACCOUNT, { ...logOptions, stepOrder });
+            await skipMicrosoft(NO_MICROSOFT_ACCOUNT);
+          } else if (!microsoftId) {
             result.stepsSkipped.push('m365_offboard');
-          } else if (!microsoftId || !initialized) {
-            result.stepsSkipped.push('m365_offboard');
-          } else {
-            const willDelete = config.delete_account && !!config.delete_immediately;
-            const removesLicense = !willDelete && (config.license_action === 'remove_immediately' ||
-                (config.license_action === 'remove_on_suspension' && config.account_action === 'suspend_immediately'));
-            if (willDelete || removesLicense || config.account_action === 'suspend_immediately') {
-              await this.checkMicrosoftAccount(microsoftId);
+          } else if (!initialized) {
+            await skipMicrosoft(NO_MICROSOFT_CONNECTION);
+            if (microsoftWanted) {
+              result.errors.push(`${NO_MICROSOFT_CONNECTION} Not done: m365_offboard.`);
+              result.notDone = true;
             }
+          } else {
+            if (microsoftWanted) await this.checkMicrosoftAccount(microsoftId);
             // Each sub-op is independent: a redundant license-removal failure
             // (e.g. a group-inherited SKU Graph refuses to strip) must NOT block
             // the requested account delete, which is the operation of record.
@@ -1311,7 +1329,10 @@ class UserOffboardingService {
       //     (now + delete_after_days) in the audit log; a scheduler performs the
       //     actual deletion later. Nothing is deleted inline.
       if (config.delete_account && config.delete_immediately && !google) {
-        await googleStepNotDone('delete_account', microsoftOnly && !googleSide.failed ? MICROSOFT_ONLY : googleReason);
+        await accountStepWithoutGoogle('delete_account');
+        await skipWithReason('delete_helios_account', KEPT_IN_HELIOS);
+        result.errors.push(KEPT_IN_HELIOS);
+        result.notDone = true;
       } else if (config.delete_account) {
         stepOrder++;
         const deleteStart = Date.now();
@@ -1401,6 +1422,11 @@ class UserOffboardingService {
         }
       }
 
+      // The reason first, then every step it kept from being done.
+      if (googleNotDone.length || googleSide.failed) {
+        result.errors.unshift(googleNotDone.length ? `${googleReason} Not done: ${googleNotDone.join(', ')}.` : googleReason);
+      }
+
       // Step 11: Finalize
       stepOrder++;
       await lifecycleLogService.logSuccess(
@@ -1419,7 +1445,7 @@ class UserOffboardingService {
       );
       result.stepsCompleted.push('finalize');
 
-      result.success = result.stepsFailed.length === 0;
+      result.success = result.stepsFailed.length === 0 && !result.notDone;
 
     } catch (error: any) {
       logger.error('Offboarding failed', {

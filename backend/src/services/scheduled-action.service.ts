@@ -38,16 +38,22 @@ interface ExecOutcome {
   success: boolean;
   error?: string;
   refused?: boolean;
+  /** Not a success, and not worth doing again: it is not retried. */
+  final?: boolean;
   notDone?: string[];
 }
 
 /**
  * An onboarding or offboarding run's result as an outcome: a failed run's
  * messages are its error, as before; a successful run's are what it left
- * undone.
+ * undone. A run that only lacked an account or a connection is not repeated:
+ * what it could do is done, and the rest needs someone to act first.
  */
-function runOutcome(result: { success: boolean; errors: string[] }): ExecOutcome {
-  if (!result.success) return { success: false, error: result.errors.length > 0 ? result.errors.join('; ') : undefined };
+function runOutcome(result: { success: boolean; errors: string[]; stepsFailed: string[]; notDone?: boolean }): ExecOutcome {
+  if (!result.success) {
+    const final = !!result.notDone && result.stepsFailed.every((step) => step === 'resolve_account');
+    return { success: false, final, error: result.errors.length > 0 ? result.errors.join('; ') : undefined };
+  }
   return { success: true, notDone: result.errors };
 }
 
@@ -569,7 +575,7 @@ class ScheduledActionService {
       await this.recordRefusal(action, execResult.error ?? 'Refused');
       return;
     }
-    if (action.retry_count < action.max_retries) {
+    if (!execResult.final && action.retry_count < action.max_retries) {
       await this.scheduleRetry(action);
     } else {
       await this.updateStatus(action.id, 'failed', execResult.error);

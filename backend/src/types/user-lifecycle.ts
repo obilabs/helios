@@ -781,6 +781,7 @@ export const OFFBOARDING_STEPS = [
   'release_address',
   'suspend_account',
   'suspend_helios_account',
+  'delete_helios_account',
   'schedule_deletion',
   'send_notifications',
   'finalize',
