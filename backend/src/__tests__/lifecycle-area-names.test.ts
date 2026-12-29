@@ -281,7 +281,7 @@ const ONBOARD_CONFIG = [
   ...ONBOARDING_FIELDS.filter((f) => !['default_job_title', 'default_manager_id', 'is_active', 'is_default'].includes(f)),
 ];
 const OFFBOARD_CONFIG = [
-  'person_id', 'person_email', 'platform_hint', 'manager_email', 'last_day', 'email_forward_address', 'delegate_email', 'cancel_future_events', 'offboarded_group_email',
+  'person_id', 'person_email', 'manager_email', 'last_day', 'email_forward_address', 'delegate_email', 'cancel_future_events', 'offboarded_group_email',
   'org_unit_path', 'preserve_with_vault', 'vault_matter_name', 'delete_immediately',
   ...Object.keys(OFFBOARDING_VALUES).filter((f) => !['drive_delete_after_days', 'calendar_transfer_to_manager', 'wipe_requires_confirmation', 'is_active', 'is_default'].includes(f)),
 ];

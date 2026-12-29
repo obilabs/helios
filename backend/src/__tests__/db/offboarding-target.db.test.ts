@@ -24,13 +24,18 @@ const workspaceAdmin = `workspace-admin@${domain}`;
 /** Every Google call, in order: the method, what it was given, and as whom. */
 let calls: Array<{ method: string; args: unknown; subject?: string }> = [];
 
-/** A client whose every method records the call and answers with nothing in it. */
+/** The Google accounts there are: id -> primary address. */
+const googleAccounts = new Map<string, string>();
+
+/** A client whose every method records the call; only `users.get` answers with something in it. */
 function recorder(subject: string | undefined, path: string[] = []): any {
   return new Proxy((): undefined => undefined, {
     get: (_t, key): any => (typeof key === 'symbol' || key === 'then' ? undefined : recorder(subject, [...path, key])),
     apply: (_t, _self, args) => {
       calls.push({ method: path.join('.'), args: args[0], ...(subject ? { subject } : {}) });
-      return Promise.resolve({ data: {} });
+      const key = path.join('.') === 'users.get' ? args[0].userKey : null;
+      const found = [...googleAccounts].find(([id, primaryEmail]) => key === id || key === primaryEmail);
+      return Promise.resolve({ data: found ? { id: found[0], primaryEmail: found[1] } : {} });
     },
   });
 }
@@ -58,7 +63,7 @@ jest.unstable_mockModule('../../lib/auth.js', () => ({
 const { db } = await import('../../database/connection.js');
 
 run('The person an offboarding acts on (real database)', () => {
-  interface Person { id: string; email: string }
+  interface Person { id: string; email: string; googleId: string }
   let owner: Person;
   let secondOwner: Person;
   let admin: Person;
@@ -72,6 +77,8 @@ run('The person an offboarding acts on (real database)', () => {
   async function person(name: string, organizationId = org): Promise<Person> {
     const id = randomUUID();
     const email = `${name}-${++made}@${domain}`;
+    const googleId = `1${String(Date.now()).slice(-9)}${String(made).padStart(11, '0')}`;
+    googleAccounts.set(googleId, email);
     await db.query(
       `INSERT INTO people (id, organization_id, person_type, first_name, last_name, email)
        VALUES ($1, $2, 'staff', $3, 'Test', $4)`,
@@ -82,9 +89,9 @@ run('The person an offboarding acts on (real database)', () => {
     await db.query(
       `INSERT INTO platform_accounts (organization_id, person_id, source, external_id, email)
        VALUES ($1, $2, 'google_workspace', $3, $4)`,
-      [organizationId, id, `g-${id}`, email],
+      [organizationId, id, googleId, email],
     );
-    return { id, email };
+    return { id, email, googleId };
   }
 
   const as = (who: Person) => ({ Cookie: `session=${who.id}` });
@@ -99,7 +106,7 @@ run('The person an offboarding acts on (real database)', () => {
 
   /** The people Google was told about, the workspace's own admin aside. */
   const named = () => {
-    const found = JSON.stringify(calls).match(new RegExp(`[a-z0-9.-]+@${domain.replace('.', '\\.')}|g-[0-9a-f-]{36}`, 'g')) ?? [];
+    const found = JSON.stringify(calls).match(new RegExp(`[a-z0-9.-]+@${domain.replace('.', '\\.')}|\\b1\\d{20}\\b`, 'g')) ?? [];
     return [...new Set(found)].filter((a) => a !== workspaceAdmin).sort();
   };
 
@@ -127,6 +134,7 @@ run('The person an offboarding acts on (real database)', () => {
       `INSERT INTO gw_credentials (organization_id, service_account_key, admin_email, domain) VALUES ($1, $2, $3, $4)`,
       [org, JSON.stringify({ client_email: `robot@${domain}`, private_key: 'stand-in' }), workspaceAdmin, domain],
     );
+    googleAccounts.set('900000000000000000001', workspaceAdmin);
     owner = await person('owner');
     await bootstrapOwner(owner.id, org);
     secondOwner = await person('second-owner');
@@ -154,8 +162,10 @@ run('The person an offboarding acts on (real database)', () => {
     app.use(express.json());
     app.use('/r', router);
     const { scheduledActionService } = await import('../../services/scheduled-action.service.js');
-    // The scheduler runs every organization's due actions: leave it only ours.
-    await db.query(`UPDATE scheduled_user_actions SET status = 'cancelled' WHERE status = 'pending' AND organization_id <> $1`, [org]);
+    // The scheduler runs every organization's due actions, and the database is
+    // shared with other suites: here it sees only this organization's.
+    const pending = scheduledActionService.getPendingActions.bind(scheduledActionService);
+    jest.spyOn(scheduledActionService, 'getPendingActions').mockImplementation((_all, limit) => pending(org, limit));
     processDue = () => scheduledActionService.processPendingActions(50);
   });
 
@@ -241,21 +251,24 @@ run('The person an offboarding acts on (real database)', () => {
       .map((c) => [c.method, (c.args as any)?.userKey])
       .filter(([, key]) => key);
     const ordinaryCalls = (p: Person) => [
-      ['users.get', `g-${p.id}`],
-      ['groups.list', `g-${p.id}`],
-      ['groups.list', p.email],
-      ['tokens.list', p.email],
-      ['users.signOut', p.email],
-      ['users.update', p.email],
-      ['users.update', p.email],
+      // Their account, the admin Helios connects with, then the snapshot.
+      ['users.get', p.googleId],
+      ['users.get', workspaceAdmin],
+      ['users.get', p.googleId],
+      ['groups.list', p.googleId],
+      ['groups.list', p.googleId],
+      ['tokens.list', p.googleId],
+      ['users.signOut', p.googleId],
+      ['users.update', p.googleId],
+      ['users.update', p.googleId],
     ];
 
-    it('an ordinary person: the calls it always made, all naming them', async () => {
+    it('an ordinary person: every call names their linked account', async () => {
       const ordinary = await person('ordinary');
       const res = await offboard(admin, { person_id: ordinary.id, template_id: templateId });
       expect([res.status, res.body.data?.errors]).toEqual([200, []]);
       expect(accountCalls()).toEqual(ordinaryCalls(ordinary));
-      expect(named()).toEqual([ordinary.email, `g-${ordinary.id}`].sort());
+      expect(named()).toEqual([ordinary.email, ordinary.googleId].sort());
       expect(await Promise.all([statusOf(ordinary), googleStateOf(ordinary)])).toEqual(['suspended', 'suspended']);
     });
 
@@ -275,11 +288,11 @@ run('The person an offboarding acts on (real database)', () => {
       const alias = `alias-${ordinary.email}`;
       await db.query(
         `INSERT INTO gw_synced_users (organization_id, google_id, email, raw_data) VALUES ($1, $2, $3, $4)`,
-        [org, `g-${ordinary.id}`, ordinary.email, JSON.stringify({ aliases: [alias] })],
+        [org, ordinary.googleId, ordinary.email, JSON.stringify({ aliases: [alias] })],
       );
       const res = await offboard(admin, { config: { person_email: alias } });
       expect([res.status, res.body.data?.errors]).toEqual([200, []]);
-      expect(named()).toEqual([alias, `g-${ordinary.id}`].sort());
+      expect(named()).toEqual([ordinary.email, ordinary.googleId].sort());
       expect(await statusOf(ordinary)).toBe('suspended');
     });
 
