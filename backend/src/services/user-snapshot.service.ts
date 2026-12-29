@@ -20,11 +20,11 @@ export type SnapshotReason = 'offboard' | 'suspend' | 'delete' | 'manual';
 export interface UserSnapshotBody {
   profile: Record<string, any>;
   groups: Array<{ id?: string; email: string; name?: string }>;
-  licenses: Array<{ productId: string; skuId: string; skuName?: string }>;
+  licenses: Array<{ product_id: string; sku_id: string; sku_name?: string }>;
   mail: {
-    forwarding?: { enabled: boolean; emailAddress?: string; disposition?: string };
+    forwarding?: { enabled: boolean; email_address?: string; disposition?: string };
     vacation?: { enabled: boolean; subject?: string; message?: string };
-    delegates?: Array<{ email: string; verificationStatus?: string }>;
+    delegates?: Array<{ email: string; verification_status?: string }>;
   };
   signature: string | null;
   partial: string[];
@@ -145,7 +145,7 @@ export class UserSnapshotService {
                 'groups', jsonb_array_length(COALESCE(snapshot->'groups', '[]'::jsonb)),
                 'licenses', jsonb_array_length(COALESCE(snapshot->'licenses', '[]'::jsonb)),
                 'partial', COALESCE(snapshot->'partial', '[]'::jsonb),
-                'orgUnitPath', snapshot->'profile'->>'orgUnitPath'
+                'org_unit_path', snapshot->'profile'->>'orgUnitPath'
               ) AS snapshot
          FROM user_google_snapshots
         WHERE organization_id = $1 AND user_id = $2
@@ -205,13 +205,17 @@ export class UserSnapshotService {
 
     let licensesRestored = 0;
     for (const l of body.licenses || []) {
+      if (!l.sku_id) {
+        failures.push('a licence this snapshot does not name (it was taken by an older build)');
+        continue;
+      }
       try {
-        const a = await googleWorkspaceService.assignGoogleLicense(organizationId, email, l.skuId, l.productId);
+        const a = await googleWorkspaceService.assignGoogleLicense(organizationId, email, l.sku_id, l.product_id);
         // Tenants with auto-licensing already hold the licence by the time we ask.
         if (a.success || /already has a license/i.test(String(a.error || ''))) licensesRestored++;
-        else failures.push(`licence ${l.skuId}: ${a.error || 'refused'}`);
+        else failures.push(`licence ${l.sku_id}: ${a.error || 'refused'}`);
       } catch (e: any) {
-        failures.push(`licence ${l.skuId}: ${e?.message || e}`);
+        failures.push(`licence ${l.sku_id}: ${e?.message || e}`);
       }
     }
 

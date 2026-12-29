@@ -306,12 +306,12 @@ describe('sign-in and self-service routes: core reply shapes', () => {
 
   it('setup link: the person, nothing else', async () => {
     const res = await send('post', `${A}/verify-setup-token`, undefined, { token: TOKEN });
-    expect(res.body).toEqual({ data: { email: 'new@example.com', firstName: 'New', lastName: 'Person' } });
+    expect(res.body).toEqual({ data: { email: 'new@example.com', first_name: 'New', last_name: 'Person' } });
   });
 
   it('setup password: no token, no password and no session in the reply', async () => {
     const res = await send('post', `${A}/setup-password`, undefined, { token: TOKEN, password: NEW });
-    expect(res.body).toEqual({ data: { googlePasswordSet: false, message: 'Password set successfully' } });
+    expect(res.body).toEqual({ data: { google_password_set: false, message: 'Password set successfully' } });
     expect(res.headers['set-cookie']).toBeUndefined();
     expect(markTokenAsUsed).toHaveBeenCalledWith(TOKEN);
   });

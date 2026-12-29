@@ -84,7 +84,7 @@ describe('changedProfileFields (save body)', () => {
 
   it('sends the organisational unit under its own name when it changes', () => {
     expect(changedProfileFields(PERSON, { ...PERSON, organizationalUnit: '/Staff/Sales' })).toEqual({
-      organizationalUnit: '/Staff/Sales',
+      organizational_unit: '/Staff/Sales',
     });
   });
 

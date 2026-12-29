@@ -2964,7 +2964,7 @@ export class GoogleWorkspaceService {
   async listGmailDelegates(
     organizationId: string,
     userEmail: string
-  ): Promise<{ success: boolean; delegates?: Array<{ email: string; verificationStatus: string }>; error?: string }> {
+  ): Promise<{ success: boolean; delegates?: Array<{ email: string; verification_status: string }>; error?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);
       if (!credentials) {
@@ -2981,7 +2981,7 @@ export class GoogleWorkspaceService {
 
       const delegates = (response.data.delegates || []).map((d: any) => ({
         email: d.delegateEmail,
-        verificationStatus: d.verificationStatus
+        verification_status: d.verificationStatus
       }));
 
       return { success: true, delegates };
@@ -3003,9 +3003,9 @@ export class GoogleWorkspaceService {
   ): Promise<{
     success: boolean;
     settings?: {
-      forwarding: { enabled: boolean; emailAddress?: string; disposition?: string };
+      forwarding: { enabled: boolean; email_address?: string; disposition?: string };
       vacation: { enabled: boolean; subject?: string; message?: string };
-      delegateCount: number;
+      delegate_count: number;
     };
     error?: string;
   }> {
@@ -3039,7 +3039,7 @@ export class GoogleWorkspaceService {
         settings: {
           forwarding: {
             enabled: forwardingResponse.data.enabled || false,
-            emailAddress: forwardingResponse.data.emailAddress || undefined,
+            email_address: forwardingResponse.data.emailAddress || undefined,
             disposition: forwardingResponse.data.disposition || undefined
           },
           vacation: {
@@ -3047,7 +3047,7 @@ export class GoogleWorkspaceService {
             subject: vacationResponse.data.responseSubject || undefined,
             message: vacationResponse.data.responseBodyPlainText || undefined
           },
-          delegateCount: (delegatesResponse.data.delegates || []).length
+          delegate_count: (delegatesResponse.data.delegates || []).length
         }
       };
     } catch (error: any) {
@@ -4372,8 +4372,8 @@ export class GoogleWorkspaceService {
   async getUserGoogleLicenses(
     organizationId: string,
     userEmail: string
-  ): Promise<{ success: boolean; licenses?: Array<{ productId: string; skuId: string; skuName: string }>; error?: string }> {
-    const found: Array<{ productId: string; skuId: string; skuName: string }> = [];
+  ): Promise<{ success: boolean; licenses?: Array<{ product_id: string; sku_id: string; sku_name: string }>; error?: string }> {
+    const found: Array<{ product_id: string; sku_id: string; sku_name: string }> = [];
     const wanted = userEmail.toLowerCase();
     for (const { productId } of GOOGLE_LICENSE_PRODUCTS) {
       const r = await this.listLicenseAssignments(organizationId, productId);
@@ -4383,7 +4383,7 @@ export class GoogleWorkspaceService {
       }
       for (const a of r.assignments || []) {
         if (String(a.userId || '').toLowerCase() === wanted) {
-          found.push({ productId: a.productId || productId, skuId: a.skuId, skuName: skuName(a.skuId, a.skuName) });
+          found.push({ product_id: a.productId || productId, sku_id: a.skuId, sku_name: skuName(a.skuId, a.skuName) });
         }
       }
     }
@@ -4402,16 +4402,16 @@ export class GoogleWorkspaceService {
       if (!licensing) return { success: false, error: 'Failed to create Licensing client' };
       const current = await this.getUserGoogleLicenses(organizationId, userEmail);
       if (!current.success) return { success: false, error: current.error };
-      const inProduct = (current.licenses || []).find(l => l.productId === productId);
-      if (inProduct && inProduct.skuId === skuId) return { success: true, action: 'unchanged' };
+      const inProduct = (current.licenses || []).find(l => l.product_id === productId);
+      if (inProduct && inProduct.sku_id === skuId) return { success: true, action: 'unchanged' };
       if (inProduct) {
         await licensing.licenseAssignments.update({
           productId,
-          skuId: inProduct.skuId,
+          skuId: inProduct.sku_id,
           userId: userEmail,
           requestBody: { skuId }
         });
-        logger.info('Google licence switched', { userEmail, from: inProduct.skuId, to: skuId });
+        logger.info('Google licence switched', { userEmail, from: inProduct.sku_id, to: skuId });
         return { success: true, action: 'switched' };
       }
       await licensing.licenseAssignments.insert({ productId, skuId, requestBody: { userId: userEmail } });

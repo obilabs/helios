@@ -44,7 +44,7 @@ function people(rows: Array<{ n: number; personType: 'staff' | 'contact'; guest:
     [USERS]: (call: FakeCall) => page(select(call).map((r) => item(r.n, r.personType))),
     [DETAILS]: (call: FakeCall) => page(select(call).map((r) => details(r.n, { has_guest_account: r.guest, ...r.extra }))),
     'GET /api/v1/organization/users/google-only': page([]),
-    'GET /api/v1/organization/sync-settings': ok({ deletionDefault: 'delete' }),
+    'GET /api/v1/organization/sync-settings': ok({ deletion_default: 'delete' }),
   };
 }
 
@@ -84,5 +84,27 @@ describe('Users tabs', () => {
     expect(await screen.findByText('pat1@example.com')).toBeInTheDocument();
     expect(screen.queryByText('pat2@example.com')).not.toBeInTheDocument();
     expect(api.calls.filter((c) => c.key === USERS).every((c) => c.url.includes('person_type=staff'))).toBe(true);
+  });
+});
+
+describe('deleting from the list', () => {
+  const GOOGLE = [{ n: 1, personType: 'staff' as const, guest: false, extra: { google_workspace_id: 'g-1', platforms: ['google_workspace'] } }];
+  const NEEDS_SAVING = { interval_seconds: null, auto_sync_enabled: null, deletion_default: null, field_ownership: null, needs_saving: true };
+  it.each([
+    ['keeping the Google account while the sync settings need saving again', NEEDS_SAVING, /^Leave the Google account active/],
+    ['the saved default otherwise', { deletion_default: 'suspend', needs_saving: false }, /^Suspend in Google/],
+  ])('preselects %s, for one person and for several', async (_what, settings, chosen) => {
+    fakeApi({ ...people(GOOGLE), 'GET /api/v1/organization/sync-settings': ok(settings) });
+    const { user } = renderPage(<UserTable organizationId="org-1" tab="staff" />, { permissions: ['admin:full'] });
+    await screen.findByText('pat1@example.com');
+    await user.click(document.querySelector('.btn-ellipsis') as HTMLElement);
+    await user.click(await screen.findByRole('button', { name: 'Delete...' }));
+    expect(await screen.findByRole('radio', { name: chosen })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    const boxes = screen.getAllByRole('checkbox');
+    await user.click(boxes[boxes.length - 1]);
+    await user.click(await screen.findByRole('button', { name: /^Delete/ }));
+    expect(await screen.findByRole('radio', { name: chosen })).toBeChecked();
   });
 });

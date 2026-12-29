@@ -2,9 +2,9 @@
  * Mail delegation acts as the mailbox, so the mailbox must be in one of this
  * workspace's verified domains, and an added delegate must be too.
  *
- *   POST   /organization/delegations             { mailbox, delegateEmail }
- *   DELETE /organization/delegations             { mailbox, delegateEmail }
- *   POST   /organization/users/:id/email-settings { addDelegates }
+ *   POST   /organization/delegations             { mailbox, delegate_email }
+ *   DELETE /organization/delegations             { mailbox, delegate_email }
+ *   POST   /organization/users/:id/email-settings { add_delegates }
  *
  * The real organization router, mail-delegation lib and Google Workspace
  * service run. The database, the session, the audit log and Google are
@@ -125,7 +125,7 @@ const gmailSubjects = () => minted.filter((s) => s !== STORED_ADMIN);
 
 describe('POST /organization/delegations', () => {
   it('refuses a mailbox outside the workspace: 403, no token for it, Google not asked', async () => {
-    const res = await add({ mailbox: OUTSIDE_BOX, delegateEmail: PAT });
+    const res = await add({ mailbox: OUTSIDE_BOX, delegate_email: PAT });
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('impersonation_refused');
     expect(minted).not.toContain(OUTSIDE_BOX);
@@ -139,7 +139,7 @@ describe('POST /organization/delegations', () => {
       at('ceo', 'sub', 'example', 'com'),
       `${at('ceo', ORG_DOMAIN)}.`,
     ]) {
-      const res = await add({ mailbox, delegateEmail: PAT });
+      const res = await add({ mailbox, delegate_email: PAT });
       expect(res.status).toBe(403);
       expect(minted).not.toContain(mailbox);
     }
@@ -147,7 +147,7 @@ describe('POST /organization/delegations', () => {
   });
 
   it('refuses a delegate outside the workspace: 400, Google not asked', async () => {
-    const res = await add({ mailbox: SHARED, delegateEmail: OUTSIDE_DELEGATE });
+    const res = await add({ mailbox: SHARED, delegate_email: OUTSIDE_DELEGATE });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('delegate_outside_workspace');
     expect(gmailSubjects()).toEqual([]);
@@ -155,15 +155,15 @@ describe('POST /organization/delegations', () => {
   });
 
   it('adds a delegate to a mailbox in the workspace, acting as that mailbox', async () => {
-    const res = await add({ mailbox: SHARED, delegateEmail: PAT });
+    const res = await add({ mailbox: SHARED, delegate_email: PAT });
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ mailbox: SHARED, delegateEmail: PAT });
+    expect(res.body.data).toEqual({ mailbox: SHARED, delegate_email: PAT });
     expect(gmailSubjects()).toEqual([SHARED]);
     expect(delegatesCreate).toHaveBeenCalledTimes(1);
   });
 
   it('a mailbox on another verified domain of the workspace is allowed', async () => {
-    const res = await add({ mailbox: ALIAS_BOX, delegateEmail: PAT });
+    const res = await add({ mailbox: ALIAS_BOX, delegate_email: PAT });
     expect(res.status).toBe(200);
     expect(gmailSubjects()).toEqual([ALIAS_BOX]);
   });
@@ -172,14 +172,14 @@ describe('POST /organization/delegations', () => {
     domainsList.mockResolvedValue({
       data: { domains: [{ domainName: ORG_DOMAIN, verified: true }, { domainName: ALIAS_DOMAIN, verified: false }] },
     });
-    const res = await add({ mailbox: ALIAS_BOX, delegateEmail: PAT });
+    const res = await add({ mailbox: ALIAS_BOX, delegate_email: PAT });
     expect(res.status).toBe(403);
     expect(minted).not.toContain(ALIAS_BOX);
   });
 
   it('with nothing stored: 409 not_configured and no token', async () => {
     stored = null;
-    const res = await add({ mailbox: SHARED, delegateEmail: PAT });
+    const res = await add({ mailbox: SHARED, delegate_email: PAT });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('not_configured');
     expect(minted).toEqual([]);
@@ -188,7 +188,7 @@ describe('POST /organization/delegations', () => {
 
 describe('DELETE /organization/delegations', () => {
   it('refuses a mailbox outside the workspace: 403, no token for it', async () => {
-    const res = await remove({ mailbox: OUTSIDE_BOX, delegateEmail: PAT });
+    const res = await remove({ mailbox: OUTSIDE_BOX, delegate_email: PAT });
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('impersonation_refused');
     expect(minted).not.toContain(OUTSIDE_BOX);
@@ -196,20 +196,20 @@ describe('DELETE /organization/delegations', () => {
   });
 
   it('removes any delegate from a mailbox in the workspace (taking access away is not checked)', async () => {
-    const res = await remove({ mailbox: SHARED, delegateEmail: OUTSIDE_DELEGATE });
+    const res = await remove({ mailbox: SHARED, delegate_email: OUTSIDE_DELEGATE });
     expect(res.status).toBe(200);
     expect(gmailSubjects()).toEqual([SHARED]);
     expect(delegatesDelete).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('POST /organization/users/:id/email-settings addDelegates', () => {
+describe('POST /organization/users/:id/email-settings add_delegates', () => {
   it('a delegate outside the workspace is reported as failed and Google is not asked for it', async () => {
     const res = await request(app())
       .post(`/api/v1/organization/users/${PERSON_ID}/email-settings`)
-      .send({ addDelegates: [OUTSIDE_DELEGATE, at('sam', ORG_DOMAIN)] });
+      .send({ add_delegates: [OUTSIDE_DELEGATE, at('sam', ORG_DOMAIN)] });
     expect(res.status).toBe(200);
-    const added = res.body.data.results.delegatesAdded;
+    const added = res.body.data.results.delegates_added;
     expect(added).toEqual([
       expect.objectContaining({ email: OUTSIDE_DELEGATE, success: false }),
       expect.objectContaining({ email: at('sam', ORG_DOMAIN), success: true }),

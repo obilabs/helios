@@ -6,8 +6,8 @@
  * reads the row reads the same name, so the number on screen is the count and
  * never a silent 0 or "undefined".
  *
- * The replies themselves keep their field (`userCount`); only the name inside
- * Helios changed.
+ * The sync status replies with the same name; an org unit keeps `userCount` until
+ * its own route is converted.
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
@@ -64,7 +64,7 @@ beforeEach(() => {
 });
 
 describe('platform_account_count', () => {
-  it('GET /organization/sync-status reads the synced-account counts into userCount', async () => {
+  it('GET /organization/sync-status reads the synced-account counts', async () => {
     mockQuery.mockImplementation(async (text) => {
       if (/FROM organization_modules om/.test(text)) {
         return { rows: [{ last_sync_at: null, sync_status: 'completed', sync_error: null, platform_account_count: '12' }] };
@@ -76,8 +76,8 @@ describe('platform_account_count', () => {
     });
     const res = await request(app()).get('/api/v1/organization/sync-status');
     expect(res.status).toBe(200);
-    expect(res.body.data.google.userCount).toBe(12);
-    expect(res.body.data.microsoft.userCount).toBe(4);
+    expect(res.body.data.google.platform_account_count).toBe(12);
+    expect(res.body.data.microsoft.platform_account_count).toBe(4);
     for (const sql of [sqlOf(/FROM organization_modules om/), sqlOf(/FROM ms_credentials/)]) {
       expect(sql).toMatch(/\bAS platform_account_count\b/);
       expect(sql).not.toMatch(new RegExp(`\\b${OLD}\\b`));

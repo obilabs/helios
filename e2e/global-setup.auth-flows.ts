@@ -23,10 +23,10 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   if (!res.ok) {
     throw new Error(`GET ${baseURL}/api/v1/organization/setup/status returned HTTP ${res.status}`);
   }
-  const body = (await res.json()) as { data?: { isSetupComplete?: boolean } };
-  if (body?.data?.isSetupComplete) {
+  const body = (await res.json()) as { data?: { is_setup_complete?: boolean } };
+  if (body?.data?.is_setup_complete) {
     throw new Error(
-      'After DB reset the app still reports isSetupComplete=true. ' +
+      'After DB reset the app still reports is_setup_complete=true. ' +
         'The setup wizard will not be shown — aborting.',
     );
   }

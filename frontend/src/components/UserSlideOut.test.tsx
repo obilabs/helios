@@ -157,3 +157,30 @@ describe("a person's initial password", () => {
     expect(screen.getByText(/^Created: /)).toHaveTextContent(`Created: ${new Date('2026-12-01T12:00:00Z').toLocaleString()}`);
   });
 });
+
+describe('deleting a person with a Google account', () => {
+  const choice = (name: RegExp) => screen.findByRole('radio', { name });
+  async function open(settings: object) {
+    const api = fakeApi({
+      [`GET ${ORG}/sync-settings`]: ok(settings), 'GET /api/v1/microsoft/status': ok({ isConfigured: false }),
+      [`GET ${ORG}/users/p1/google-license`]: ok({ email: 'pat@example.com', licenses: [] }), [`GET ${ORG}/licenses`]: page([]),
+    });
+    const { user } = renderPage(
+      <UserSlideOut user={{ ...PERSON, googleWorkspaceId: 'g-1' }} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] },
+    );
+    await user.click(screen.getByRole('button', { name: /Danger/ }));
+    await user.click(await screen.findByRole('button', { name: 'Delete User' }));
+    return { api, user };
+  }
+
+  it('preselects keeping the account while the sync settings need saving again', async () => {
+    const { api } = await open({ interval_seconds: null, auto_sync_enabled: null, deletion_default: null, field_ownership: null, needs_saving: true });
+    await vi.waitFor(() => expect(api.called(`GET ${ORG}/sync-settings`)).toBe(true));
+    expect(await choice(/^Leave the Google account active/)).toBeChecked();
+  });
+
+  it('preselects the saved default otherwise', async () => {
+    await open({ deletion_default: 'delete', needs_saving: false });
+    await vi.waitFor(async () => expect(await choice(/^Delete in Google/)).toBeChecked());
+  });
+});

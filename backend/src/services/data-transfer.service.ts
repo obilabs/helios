@@ -7,7 +7,7 @@ import type { GoogleCall } from '../lib/in-process-request.js';
 
 interface DataTransferConfig {
   enabled: boolean;
-  transferTo: string;
+  transfer_to: string;
   items: string[];  // 'drive' and/or 'calendar'
 }
 
@@ -39,7 +39,7 @@ export async function initiateDataTransfer(
 
     const transfer = await google('POST', 'admin/datatransfer/v1/transfers', {
       oldOwnerUserId: user.email,
-      newOwnerUserId: config.transferTo,
+      newOwnerUserId: config.transfer_to,
       applicationDataTransfers
     });
 
@@ -52,7 +52,7 @@ export async function initiateDataTransfer(
 
     logger.info('Data transfer initiated', {
       from: user.email,
-      to: config.transferTo,
+      to: config.transfer_to,
       items: config.items,
       transferId: transferData.id
     });

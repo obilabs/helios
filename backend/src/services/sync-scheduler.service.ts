@@ -4,7 +4,12 @@ import { db } from '../database/connection.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { googleLicenseSyncService } from './google-license-sync.service.js';
 import { OAuthTokenSyncService } from './oauth-token-sync.service.js';
-import { loadSyncSettings } from '../lib/sync-settings.js';
+import {
+  loadSyncSettings,
+  syncSettingsNeedSaving,
+  SyncSettingsNeedSavingError,
+  SYNC_SETTINGS_NEED_SAVING_CODE,
+} from '../lib/sync-settings.js';
 import { microsoftSyncService } from './microsoft-sync.service.js';
 import { fieldDriftService } from './field-drift.service.js';
 import { purposeFromGoogle } from '../lib/account-purpose.js';
@@ -69,11 +74,12 @@ export class SyncSchedulerService {
   async scheduleFromSettings(organizationId: string): Promise<void> {
     this.stopOrganizationSync(organizationId);
     const settings = await loadSyncSettings(organizationId);
-    if (!settings.autoSyncEnabled) {
+    if (settings.needs_saving) return; // logged by the read; the next save schedules it
+    if (!settings.auto_sync_enabled) {
       logger.info('Automatic sync is off for organization', { organizationId });
       return;
     }
-    const seconds = Math.max(this.config.minInterval, Math.min(settings.intervalSeconds, this.config.maxInterval));
+    const seconds = Math.max(this.config.minInterval, Math.min(settings.interval_seconds, this.config.maxInterval));
     const intervalMs = seconds * 1000;
     this.nextSyncAt.set(organizationId, new Date(Date.now() + intervalMs));
     const timeout = setInterval(() => {
@@ -88,6 +94,7 @@ export class SyncSchedulerService {
 
   /** Every connected platform, on one tick. Each is independent: one failing does not stop the other. */
   private async runScheduledSync(organizationId: string): Promise<void> {
+    if (await syncSettingsNeedSaving(organizationId)) return;
     await this.syncOrganizationData(organizationId).catch((error) =>
       logger.error('Scheduled Google sync failed', { organizationId, error: error?.message }),
     );
@@ -124,9 +131,9 @@ export class SyncSchedulerService {
   }
 
   /** For the header stamp: the schedule as it actually is, not as a setting says it should be. */
-  getSchedule(organizationId: string): { scheduled: boolean; nextSyncAt: string | null } {
+  getSchedule(organizationId: string): { scheduled: boolean; next_sync_at: string | null } {
     const next = this.nextSyncAt.get(organizationId);
-    return { scheduled: this.syncIntervals.has(organizationId), nextSyncAt: next ? next.toISOString() : null };
+    return { scheduled: this.syncIntervals.has(organizationId), next_sync_at: next ? next.toISOString() : null };
   }
 
   /**
@@ -245,9 +252,14 @@ export class SyncSchedulerService {
   }
 
   /**
-   * Sync data for a specific organization
+   * Sync data for a specific organization. Refused before anything is read or
+   * recorded while the sync settings need saving again: they say who owns each
+   * profile field.
    */
   async syncOrganizationData(organizationId: string): Promise<void> {
+    const settings = await loadSyncSettings(organizationId);
+    if (settings.needs_saving) throw new SyncSettingsNeedSavingError();
+    const fieldOwnership = settings.field_ownership;
     try {
       // Get organization info and admin email from credentials
       const orgResult = await db.query(`
@@ -289,7 +301,6 @@ export class SyncSchedulerService {
       }
 
       const users = usersResult.users;
-      const { fieldOwnership } = await loadSyncSettings(organizationId);
       const ownershipTotals = { pulled: 0, drifted: 0, converged: 0 };
 
       // Clear existing synced users for this organization
@@ -370,7 +381,8 @@ export class SyncSchedulerService {
           }
         }
       }
-      logger.info('Field ownership applied', { organizationId, ...ownershipTotals });
+      const closed = await fieldDriftService.closeUnknownFields(organizationId);
+      logger.info('Field ownership applied', { organizationId, ...ownershipTotals, closedUnknownFields: closed });
 
       // Users that no longer exist in Google (deleted in the Admin console, or
       // by another tool) used to stay Active in Helios forever, so they are
@@ -472,9 +484,10 @@ export class SyncSchedulerService {
   }
 
   /**
-   * Manual sync trigger for immediate sync
+   * Manual sync trigger for immediate sync. `code` is set when Helios refused it
+   * (the sync settings need saving again) rather than the platform.
    */
-  async manualSync(organizationId: string): Promise<{ success: boolean; message: string; stats?: any }> {
+  async manualSync(organizationId: string): Promise<{ success: boolean; message: string; code?: string; stats?: any }> {
     try {
       await this.syncOrganizationData(organizationId);
 
@@ -497,6 +510,7 @@ export class SyncSchedulerService {
     } catch (error: any) {
       return {
         success: false,
+        ...(error instanceof SyncSettingsNeedSavingError ? { code: SYNC_SETTINGS_NEED_SAVING_CODE } : {}),
         message: error.message || 'Sync failed'
       };
     }
@@ -504,7 +518,8 @@ export class SyncSchedulerService {
 
   /**
    * People counts per platform. Licences are in `platform_licenses`
-   * (GET /organization/licenses), so nothing here calls Google.
+   * (GET /organization/licenses), so nothing here calls Google. The names are
+   * the reply's own (GET /organization/stats) and those of GET /dashboard/stats.
    */
   async getOrganizationStats(organizationId: string): Promise<any> {
     // Get platform-specific stats instead of merged stats
@@ -534,10 +549,10 @@ export class SyncSchedulerService {
     if (gwCredsResult.rows.length === 0) {
       return {
         connected: false,
-        totalUsers: 0,
-        suspendedUsers: 0,
-        adminUsers: 0,
-        lastSync: null
+        person_count: 0,
+        suspended_count: 0,
+        admin_count: 0,
+        last_synced_at: null
       };
     }
 
@@ -576,10 +591,10 @@ export class SyncSchedulerService {
 
     return {
       connected: true,
-      totalUsers: parseInt(row.total_users) || 0,
-      suspendedUsers: parseInt(row.suspended_users) || 0,
-      adminUsers: parseInt(adminRow.admin_count) || 0,
-      lastSync: syncResult.rows.length > 0 ? syncResult.rows[0].last_sync : null
+      person_count: parseInt(row.total_users) || 0,
+      suspended_count: parseInt(row.suspended_users) || 0,
+      admin_count: parseInt(adminRow.admin_count) || 0,
+      last_synced_at: syncResult.rows.length > 0 ? syncResult.rows[0].last_sync : null
     };
   }
 
@@ -597,10 +612,10 @@ export class SyncSchedulerService {
       if (m365CredsResult.rows.length === 0) {
         return {
           connected: false,
-          totalUsers: 0,
-          disabledUsers: 0,
-          adminUsers: 0,
-          lastSync: null,
+          person_count: 0,
+          suspended_count: 0,
+          admin_count: 0,
+          last_synced_at: null,
           licenses: null
         };
       }
@@ -609,10 +624,10 @@ export class SyncSchedulerService {
       logger.debug('Microsoft 365 credentials table not found or error querying', { error: error.message });
       return {
         connected: false,
-        totalUsers: 0,
-        disabledUsers: 0,
-        adminUsers: 0,
-        lastSync: null,
+        person_count: 0,
+        suspended_count: 0,
+        admin_count: 0,
+        last_synced_at: null,
         licenses: null
       };
     }
@@ -641,10 +656,10 @@ export class SyncSchedulerService {
 
     return {
       connected: true,
-      totalUsers: parseInt(row.total_users) || 0,
-      disabledUsers: parseInt(row.disabled_users) || 0,
-      adminUsers: parseInt(row.admin_users) || 0,
-      lastSync: syncResult.rows.length > 0 ? syncResult.rows[0].last_sync : null,
+      person_count: parseInt(row.total_users) || 0,
+      suspended_count: parseInt(row.disabled_users) || 0,
+      admin_count: parseInt(row.admin_users) || 0,
+      last_synced_at: syncResult.rows.length > 0 ? syncResult.rows[0].last_sync : null,
       licenses: null // TODO: Get from Microsoft Graph subscribedSkus API
     };
   }
@@ -667,8 +682,8 @@ export class SyncSchedulerService {
     const row = result.rows[0];
 
     return {
-      totalUsers: parseInt(row.total_users) || 0,
-      activeUsers: parseInt(row.active_users) || 0
+      person_count: parseInt(row.total_users) || 0,
+      active_count: parseInt(row.active_users) || 0
     };
   }
 

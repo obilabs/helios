@@ -159,7 +159,7 @@ export function normalizeUserStatus(user: any): string {
 async function fetchAllUsersForCounts(tab: PeopleTab): Promise<{ users: User[]; statusCounts: StatusCounts; departments: string[] }> {
   const params = new URLSearchParams({
     ...peopleTabQuery(tab),
-    includeDeleted: 'true',
+    include_deleted: 'true',
   });
   const withGoogleOnly = tab === 'staff';
   const [people, googleOnly] = await Promise.all([
@@ -214,7 +214,7 @@ export interface DeleteUserResult {
 
 async function deleteUser(userId: string, googleAction?: GoogleDeleteAction): Promise<DeleteUserResult> {
   // A Google refusal is an error and changes nothing; otherwise Google did what was asked.
-  await deletePerson(userId, googleAction ? { googleAction } : {});
+  await deletePerson(userId, googleAction ? { google_action: googleAction } : {});
   const notices = (await loadNotices(userId, 'delete')).map((n) => n.message);
   return { google: googleAction ? { action: googleAction, ok: true } : null, notices };
 }
@@ -352,7 +352,7 @@ export type BulkDeleteOutcome =
 
 /**
  * The organisation's deletion default (Settings > Advanced), preselected in every
- * delete dialog. Falls back to 'delete', the product default.
+ * delete dialog. 'keep' until the server has named one.
  */
 export function useDeletionDefault(): GoogleDeleteAction {
   const { data } = useQuery({
@@ -362,5 +362,5 @@ export function useDeletionDefault(): GoogleDeleteAction {
     },
     staleTime: 60_000,
   });
-  return data ?? 'delete';
+  return data ?? 'keep';
 }

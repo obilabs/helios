@@ -122,7 +122,7 @@ run('Organization and settings routes on core reply shapes (real database)', () 
 
   it('setup: status is { data }, and a second setup is a 409 error reply', async () => {
     const status = await request(app).get(`${BASE}/setup/status`);
-    expect(status.body).toEqual({ data: expect.objectContaining({ hasOrganization: true }) });
+    expect(status.body).toEqual({ data: expect.objectContaining({ has_organization: true }) });
     const again = await request(app).post(`${BASE}/setup`).send({});
     expect([again.status, code(again.body)]).toEqual([409, 'conflict']);
   });
@@ -139,7 +139,7 @@ run('Organization and settings routes on core reply shapes (real database)', () 
     const limits = await request(app).put(`${BASE}/license-limits`).set(as(ids.owner)).send({ google: 25, microsoft: '' });
     expect(limits.body).toEqual({ data: { google: 25, microsoft: null } });
 
-    const bad = await request(app).put(`${BASE}/sync-settings`).set(as(ids.owner)).send({ intervalSeconds: 'often' });
+    const bad = await request(app).put(`${BASE}/sync-settings`).set(as(ids.owner)).send({ interval_seconds: 'often' });
     expect([bad.status, code(bad.body)]).toEqual([400, 'invalid_request']);
 
     const keep = await request(app).post(`${BASE}/field-drift/${randomUUID()}/resolve`).set(as(ids.owner)).send({ keep: 'nobody' });

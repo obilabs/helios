@@ -15,21 +15,38 @@ export function loadOrganization(): Promise<Organization> {
 
 export type DeletionDefault = 'keep' | 'suspend' | 'delete';
 
+/** Which system wins for each profile field the sync compares. */
+export type FieldOwnership = Record<
+  'job_title' | 'department' | 'manager' | 'mobile_phone' | 'work_phone' | 'location', // vocabulary-allow: job_title is the ownership field's own name
+  'google' | 'helios'
+>;
+
 export interface SyncSettings {
-  intervalSeconds: number;
-  autoSyncEnabled: boolean;
-  deletionDefault: DeletionDefault;
-  fieldOwnership?: Record<string, string>;
+  interval_seconds: number;
+  auto_sync_enabled: boolean;
+  deletion_default: DeletionDefault;
+  field_ownership?: Partial<FieldOwnership>;
 }
 
-export function loadSyncSettings(): Promise<SyncSettings> {
-  return api<SyncSettings>(`${ORGANIZATION_BASE}/sync-settings`);
+/**
+ * What the server answers. While `needs_saving` is true the stored settings could
+ * not be read in full: every setting is null and only a save of all of them is taken.
+ */
+export type SyncSettingsReply =
+  | (SyncSettings & { needs_saving: false })
+  | ({ [K in keyof Required<SyncSettings>]: null } & { needs_saving: true });
+
+export function loadSyncSettings(): Promise<SyncSettingsReply> {
+  return api<SyncSettingsReply>(`${ORGANIZATION_BASE}/sync-settings`);
 }
 
-/** The deletion default of saved sync settings, or 'delete' (the product default). */
-export function deletionDefaultOf(settings: Partial<SyncSettings> | null | undefined): DeletionDefault {
-  const v = settings?.deletionDefault;
-  return v === 'keep' || v === 'suspend' || v === 'delete' ? v : 'delete';
+/**
+ * The deletion default the server answered. When it answered none (the settings need
+ * saving again, or could not be loaded) nothing is assumed: 'keep' changes nothing in Google.
+ */
+export function deletionDefaultOf(settings: { deletion_default?: DeletionDefault | null } | null | undefined): DeletionDefault {
+  const v = settings?.deletion_default;
+  return v === 'keep' || v === 'suspend' || v === 'delete' ? v : 'keep';
 }
 
 export interface LicenseLimits {
@@ -41,9 +58,15 @@ export function loadLicenseLimits(): Promise<LicenseLimits> {
   return api<LicenseLimits>(`${ORGANIZATION_BASE}/license-limits`);
 }
 
+/** What adding or removing a mail delegate sends. */
+export interface DelegationChange {
+  mailbox: string;
+  delegate_email: string;
+}
+
 export interface DelegationList {
-  delegations: Array<{ mailbox: string; delegates: Array<{ email: string; verificationStatus: string }> }>;
-  mailboxesChecked: number;
+  delegations: Array<{ mailbox: string; delegates: Array<{ email: string; verification_status: string }> }>;
+  mailboxes_checked: number;
   errors?: unknown[];
 }
 

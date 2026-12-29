@@ -143,6 +143,96 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The organization routes and the setup link use snake_case field names**:
+  first-run setup, sync settings, people, licences, mail and delegation.
+  Permissions do not change. A request that still uses an old name is refused
+  with 400 and the new name in the message. Paths are under
+  `/api/v1/organization`.
+  - `POST /setup` takes `setup_token` (or the header, as before),
+    `organization_name`, `organization_domain`, `admin_email`,
+    `admin_password`, `admin_first_name` and `admin_last_name`, and answers
+    `signed_in`. `GET /setup/status` answers `is_setup_complete`,
+    `has_organization` and `has_admin`.
+  - `GET /users` and `/users/details` take `include_deleted`.
+    `/users/stats` answers `by_role` and `by_employee_type`.
+  - Creating and changing a person: `first_name`, `last_name`,
+    `organizational_unit`, `employee_id`, `start_date`, `end_date`,
+    `work_phone_extension`, `preferred_language`, `google_workspace_id`,
+    `microsoft_365_id`, `github_username`, `slack_user_id`,
+    `jumpcloud_user_id` and `associate_id`; creating also
+    takes `alternate_email`, `password_setup_method`, `expiry_hours`,
+    `create_in_google`, `create_in_microsoft`, `change_password_at_next_login`,
+    `license_id` and `secondary_emails`; changing also takes `is_active` and
+    `account_purpose`.
+  - Deleting a person and `PATCH /users/{person_id}/status`: `google_action`
+    and `reassign_reports`, which holds `target_manager_id` or `assignments` of
+    `report_id` and `new_manager_id`; `/users/{person_id}/reassign-reports`
+    takes the same and answers `total_reports` and `reassigned_count`. The
+    status reply has `person_id` and `is_active`. A restore answers
+    `snapshot_id`, `taken_at` and `google_workspace_id` when the Google account
+    was made again, and a refusal has `days_since_deleted` and `past_window`.
+  - `/users/{person_id}/block` takes `delegate_to`, `email_forwarding` (with
+    `forward_to` and `auto_reply`) and `data_transfer` (with `transfer_to`).
+    Its reply, and the step names in `failed_steps`, are snake_case too.
+  - `/users/{person_id}/transfer` takes `to_person_id` (it was `toUserId`) and
+    answers `transfer_id`, `source_email` and `target_email`.
+  - `/users/{person_id}/email-settings` takes `add_delegates`,
+    `remove_delegates`, `forward_to`, `restrict_to_contacts` and
+    `restrict_to_domain`; it answers `person_id`, `delegate_count`,
+    `max_delegates`, `email_address` and `verification_status`. `/delegations`
+    takes `delegate_email` and answers `mailboxes_checked`.
+  - `/users/{person_id}/google-license` takes `sku_id` and `product_id` and
+    answers them with `sku_name`. `/users/{person_id}/reset-password` answers
+    `email_state`. The activity and group lists of a person are snake_case.
+  - `/sync-status` answers `last_sync`, `platform_account_count` (it was
+    `userCount`), `server_time` and, under `schedule`, `interval_seconds`,
+    `auto_sync_enabled` and `next_sync_at`.
+  - `/sync-settings` takes and answers `interval_seconds`,
+    `auto_sync_enabled`, `deletion_default` and `field_ownership`, whose fields
+    are now `job_title`, `mobile_phone` and `work_phone` beside `department`,
+    `manager` and `location`. <!-- vocabulary-allow: the ownership field's own name -->
+    `/field-drift` answers `person_id`, `first_name`,
+    `last_name`, `helios_value`, `platform_value`, `detected_at` and
+    `last_seen_at`.
+  - `/auth/verify-setup-token` answers `first_name` and `last_name`;
+    `/auth/setup-password` answers `google_password_set`. The sign-in library's
+    own routes (`/api/auth/*`) do not change.
+  - `GET /stats` (and
+    `/api/v1/google-workspace/organization-stats/{organizationId}`) answers the
+    names of `GET /api/v1/dashboard/stats`: `person_count` (it was
+    `totalUsers`), `suspended_count` (`suspendedUsers`, and `disabledUsers` for
+    Microsoft 365), `admin_count` (`adminUsers`), `last_synced_at` (`lastSync`)
+    and, under `helios`, `active_count` (`activeUsers`).
+  - **Save the sync settings again after upgrading** (Settings > Advanced), if
+    they were ever saved. They are stored under the new names, and a stored set
+    that does not hold exactly the known settings is not used. Until it is
+    saved again:
+    - nothing syncs. A manual sync (`/api/v1/google-workspace/sync-now`,
+      `/api/v1/modules/google-workspace/sync`, `/api/v1/microsoft/sync`)
+      answers 409 `sync_settings_need_saving`, and connecting or enabling
+      Google Workspace answers `syncTriggered: false`;
+    - deleting a person keeps their Google account, unless the request names a
+      `google_action`;
+    - `/sync-settings`, and `schedule` in `/sync-status`, answer
+      `needs_saving: true` with every setting null (it is `false` otherwise);
+    - `PUT /sync-settings` takes only a complete set, with an owner for each of
+      the six fields. A partial one is refused with 400 and what is missing.
+
+    The Advanced page says so and asks for each setting; the log names what
+    could not be read. An organization that never saved these settings keeps
+    the defaults.
+  - Field differences recorded under an old field name are closed by the next
+    Google sync.
+  - A snapshot of a Google account taken by an earlier build has its licences
+    under the old names. Restoring a person from it makes the account and its
+    group memberships again, but not the licence, and the restore notice says
+    so. Assign the licence by hand.
+  - The CSV file of Add User has the columns of the bulk upload: `email`,
+    `first_name`, `last_name`, `role`, `department` and `job_title_name`. A
+    file with an old column name is refused with the new name.
+  - The assistant (MCP) tools made from these routes take the same new argument
+    names, also for what was in the path (`person_id`). The tool names do not
+    change.
 - **An offboarding names one person.** `POST /api/v1/lifecycle/offboard` reads
   `person_id`, and `person_id`, `person_email` and `email` inside `config` and
   `config_overrides`: all that are sent must be the same person, or the answer

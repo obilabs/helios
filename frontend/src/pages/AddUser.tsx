@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Upload, UserPlus, Users, FileSpreadsheet, Trash2, AlertCircle, CheckCircle, X, User, Mail, Key, Save, Loader, Plus } from 'lucide-react';
 import { api, messageOf } from '../config/api';
-import { createPersonWithOutcome, isPartiallyApplied, loadPeople, loadPerson, updatePerson } from '../lib/people';
+import { createPersonWithOutcome, isPartiallyApplied, loadPeople, loadPerson, updatePerson, type PersonCreateBody } from '../lib/people';
+import { ADD_USER_CSV_COLUMNS, ADD_USER_CSV_TEMPLATE, parseAddUserCsv } from '../lib/addUserCsv';
 import { CREATABLE_ROLES, ADMIN_ROLE_HINT, roleOptionsFor } from '../lib/userRoles';
 import './AddUser.css';
 import { loadDepartments, loadJobTitles, loadLocations } from '../lib/directoryLists';
@@ -371,13 +372,13 @@ export function AddUser() {
         try {
           const outcome = await createPersonWithOutcome({
             email: user.email,
-            firstName: user.firstName,
-            lastName: user.lastName,
+            first_name: user.firstName,
+            last_name: user.lastName,
             role: user.role,
             department: user.department || null,
             job_title_name: user.job_title_name || null,
-            passwordSetupMethod: 'email_link',
-            alternateEmail: user.email, // Use same email as alternate for now
+            password_setup_method: 'email_link',
+            alternate_email: user.email, // Use same email as alternate for now
           });
           if (outcome.kind === 'created') {
             successCount++;
@@ -419,62 +420,17 @@ export function AddUser() {
   // ===== CSV IMPORT FUNCTIONS =====
 
   const parseCSV = (content: string): BulkUserRow[] => {
-    const lines = content.split('\n').filter(line => line.trim());
-    if (lines.length < 2) {
-      throw new Error('CSV must have at least a header row and one data row');
-    }
-
-    const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
-
-    // Check for alternate header names
-    const hasEmail = headers.includes('email') || headers.includes('email_address');
-    const hasFirstName = headers.includes('firstname') || headers.includes('first_name') || headers.includes('given_name');
-    const hasLastName = headers.includes('lastname') || headers.includes('last_name') || headers.includes('family_name');
-
-    if (!hasEmail || !hasFirstName || !hasLastName) {
-      throw new Error(`CSV must include email, firstName, and lastName columns. Found headers: ${headers.join(', ')}`);
-    }
-
-    // The job title column is job_title_name (or position). The names it had
-    // before are refused, as the bulk upload refuses them: a column that is
-    // not read would leave every job title blank.
-    const oldTitle = headers.find(h => ['jobtitle', 'job_title', 'jobtitleid', 'title', 'job title'].includes(h)); // vocabulary-allow: the old columns, refused
-    if (oldTitle) {
-      throw new Error(`The column "${oldTitle}" is no longer read. Name the job title column job_title_name.`);
-    }
-
-    const getColumnValue = (row: string[], header: string, alternates: string[] = []): string => {
-      const allHeaders = [header, ...alternates];
-      for (const h of allHeaders) {
-        const index = headers.indexOf(h.toLowerCase());
-        if (index !== -1 && row[index]) {
-          return row[index].trim().replace(/^["']|["']$/g, '');
-        }
-      }
-      return '';
-    };
-
-    const users: BulkUserRow[] = [];
-    for (let i = 1; i < lines.length; i++) {
-      const values = lines[i].split(',');
-      if (values.length < headers.length) continue;
-
-      const row: BulkUserRow = {
-        id: generateId(),
-        email: getColumnValue(values, 'email', ['email_address']),
-        firstName: getColumnValue(values, 'firstname', ['first_name', 'given_name']),
-        lastName: getColumnValue(values, 'lastname', ['last_name', 'family_name']),
-        role: getColumnValue(values, 'role') || 'user',
-        department: getColumnValue(values, 'department', ['dept']),
-        job_title_name: getColumnValue(values, 'job_title_name', ['position']),
-        isValid: false,
-        errors: []
-      };
-
-      users.push(validateBulkRow(row));
-    }
-
-    return users;
+    return parseAddUserCsv(content).map((row) => validateBulkRow({
+      id: generateId(),
+      email: row.email,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      role: row.role,
+      department: row.department,
+      job_title_name: row.job_title_name,
+      isValid: false,
+      errors: [],
+    }));
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -510,8 +466,7 @@ export function AddUser() {
   };
 
   const downloadCSVTemplate = () => {
-    const template = 'email,firstName,lastName,role,department,job_title_name\njohn.doe@example.com,John,Doe,user,Engineering,Software Engineer\njane.smith@example.com,Jane,Smith,manager,Sales,Sales Manager';
-    const blob = new Blob([template], { type: 'text/csv' });
+    const blob = new Blob([ADD_USER_CSV_TEMPLATE], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -542,51 +497,51 @@ export function AddUser() {
         }
       }
 
-      const requestBody: any = {
+      const requestBody: PersonCreateBody = {
         email: formData.email,
-        firstName: formData.firstName,
-        lastName: formData.lastName,
+        first_name: formData.firstName,
+        last_name: formData.lastName,
         role: formData.role,
 
         // Extended profile fields
         job_title_name: formData.job_title_name,
         department: formData.department,
-        organizationalUnit: formData.organizationalUnit,
+        organizational_unit: formData.organizationalUnit,
         location: formData.location,
         reports_to_id: formData.reportingManager || null,
         mobile_phone: formData.mobile_phone,
         work_phone: formData.work_phone,
 
         // Platform integration fields
-        githubUsername: formData.customFields.githubId,
-        slackUserId: formData.customFields.slackId,
-        jumpcloudUserId: formData.customFields.jumpcloudId,
-        associateId: formData.customFields.associateId,
+        github_username: formData.customFields.githubId,
+        slack_user_id: formData.customFields.slackId,
+        jumpcloud_user_id: formData.customFields.jumpcloudId,
+        associate_id: formData.customFields.associateId,
         employment_type_name: formData.customFields.employmentType,
 
         // Secondary emails and groups (will handle separately)
-        secondaryEmails: formData.secondaryEmails,
+        secondary_emails: formData.secondaryEmails,
         groups: formData.groups,
       };
 
       // Only include password setup fields for new users
       if (!isEditMode) {
-        requestBody.passwordSetupMethod = passwordMethod;
+        requestBody.password_setup_method = passwordMethod;
 
         if (passwordMethod === 'admin_set') {
           requestBody.password = formData.password;
         } else {
-          requestBody.alternateEmail = formData.alternateEmail;
-          requestBody.expiryHours = parseInt(formData.expiryHours);
+          requestBody.alternate_email = formData.alternateEmail;
+          requestBody.expiry_hours = parseInt(formData.expiryHours);
         }
 
         // Provider options
-        requestBody.createInGoogle = createInGoogle && googleEnabled;
-        requestBody.createInMicrosoft = createInMicrosoft && microsoftEnabled;
+        requestBody.create_in_google = createInGoogle && googleEnabled;
+        requestBody.create_in_microsoft = createInMicrosoft && microsoftEnabled;
 
         // License assignment
         if (selectedLicenseId) {
-          requestBody.licenseId = selectedLicenseId;
+          requestBody.license_id = selectedLicenseId;
         }
       }
 
@@ -1317,7 +1272,7 @@ export function AddUser() {
         >
           <Upload size={48} />
           <p>Click to upload or drag and drop</p>
-          <p className="hint">CSV file with columns: email, firstName, lastName, role, department, job_title_name</p>
+          <p className="hint">CSV file with columns: {ADD_USER_CSV_COLUMNS.map((c) => c.name).join(', ')}</p>
         </div>
       </div>
 

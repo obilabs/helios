@@ -5,6 +5,7 @@ import { fromGraphLicense, fromGraphUser, type GraphLicense, type GraphUser } fr
 import { microsoftGraphService, MicrosoftGroup } from './microsoft-graph.service.js';
 import crypto from 'crypto';
 import { userSyncService } from './user-sync.service.js';
+import { syncSettingsNeedSaving, SYNC_SETTINGS_NEED_SAVING } from '../lib/sync-settings.js';
 import { replaceReportedLicenses, ReportedLicense } from '../lib/platform-licenses.js';
 
 /** One Graph subscribedSku as Helios stores it, under Helios's name for the SKU. */
@@ -18,7 +19,8 @@ export function reportedMicrosoftLicense(sku: GraphLicense): ReportedLicense {
  */
 class MicrosoftSyncService {
   /**
-   * Sync all data from Microsoft 365
+   * Sync all data from Microsoft 365. Refused before anything is read or recorded
+   * while the sync settings need saving again.
    */
   async syncAll(organizationId: string): Promise<{
     success: boolean;
@@ -31,6 +33,10 @@ class MicrosoftSyncService {
     };
   }> {
     try {
+      if (await syncSettingsNeedSaving(organizationId)) {
+        return { success: false, message: SYNC_SETTINGS_NEED_SAVING };
+      }
+
       // Initialize the Graph service
       const initialized = await microsoftGraphService.initialize(organizationId);
       if (!initialized) {

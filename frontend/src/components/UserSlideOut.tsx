@@ -10,6 +10,7 @@ import { GROUPS_LIST_PATH } from '../config/apiPaths';
 import {
   assignGoogleLicense, changeUserRole, changeUserStatus, loadEmailSettings, loadGoogleLicenses,
   loadUserActivity, loadUserGroups, removeGoogleLicense as removeUserGoogleLicense, saveEmailSettings, sendPasswordReset,
+  type EmailSettingsChange, type GoogleLicence, type PersonActivity,
 } from '../lib/userActions';
 import { deletionDefaultOf, loadSyncSettings } from '../lib/organizationSettings';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -81,7 +82,7 @@ interface EmailDelegate {
 
 interface ForwardingSettings {
   enabled: boolean;
-  emailAddress?: string;
+  email_address?: string;
   disposition?: 'leaveInInbox' | 'archive' | 'trash' | 'markRead';
 }
 
@@ -99,7 +100,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const setupPaused = setupLeft > 0;
   const [loading, setLoading] = useState(false);
   const [groups, setGroups] = useState<any[]>([]);
-  const [activityLog, setActivityLog] = useState<any[]>([]);
+  const [activityLog, setActivityLog] = useState<PersonActivity[]>([]);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const deletionDefault = useDeletionDefault();
   const [googleAction, setGoogleAction] = useState<GoogleDeleteAction>(deletionDefault);
@@ -107,7 +108,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   // Preselect the organization's saved default (Advanced settings), which nothing read before.
   useEffect(() => {
     loadSyncSettings()
-      .then((settings) => { if (settings?.deletionDefault) setGoogleAction(deletionDefaultOf(settings)); })
+      .then((settings) => { if (settings?.deletion_default) setGoogleAction(deletionDefaultOf(settings)); })
       .catch(() => undefined);
   }, []);
   const [isEditing, setIsEditing] = useState(false);
@@ -160,12 +161,12 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const [delegateCandidates, setDelegateCandidates] = useState<Array<{ id: string; email: string; name: string }>>([]);
   const [delegateToRemove, setDelegateToRemove] = useState<string | null>(null);
   // Google Workspace licence (Settings tab)
-  const [gLicenses, setGLicenses] = useState<Array<{ productId: string; skuId: string; skuName: string }> | null>(null);
+  const [gLicenses, setGLicenses] = useState<GoogleLicence[] | null>(null);
   const [gInventory, setGInventory] = useState<Array<{ skuId: string; displayName: string }>>([]);
   const [gSkuChoice, setGSkuChoice] = useState('');
   const [gBusy, setGBusy] = useState(false);
   const [gLicenseError, setGLicenseError] = useState<string | null>(null);
-  const [gLicenseToRemove, setGLicenseToRemove] = useState<{ productId: string; skuId: string; skuName: string } | null>(null);
+  const [gLicenseToRemove, setGLicenseToRemove] = useState<GoogleLicence | null>(null);
 
   const fetchGoogleLicense = async () => {
     if (!user.googleWorkspaceId) return;
@@ -203,7 +204,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     }
   };
 
-  const removeGoogleLicense = async (lic: { productId: string; skuId: string }) => {
+  const removeGoogleLicense = async (lic: GoogleLicence) => {
     setGBusy(true);
     try {
       await removeUserGoogleLicense(user.id, lic);
@@ -374,9 +375,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       try {
         const settings = await loadEmailSettings(user.id);
         setEmailDelegates(
-          (settings.delegates || []).map((d: any) => ({
-            delegateEmail: d.email || d.delegateEmail,
-            verificationStatus: d.verificationStatus,
+          (settings.delegates || []).map((d) => ({
+            delegateEmail: d.email,
+            verificationStatus: d.verification_status,
           }))
         );
         setForwardingSettings((settings.forwarding as ForwardingSettings) || null);
@@ -434,7 +435,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   };
 
   /** POST the typed email-settings payload and surface per-item failures. */
-  const postEmailSettings = (payload: Record<string, unknown>) => saveEmailSettings(user.id, payload);
+  const postEmailSettings = (payload: EmailSettingsChange) => saveEmailSettings(user.id, payload);
 
   const handleAddDelegate = async () => {
     const delegate = newDelegateEmail.trim();
@@ -442,8 +443,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
     setAddingDelegate(true);
     try {
-      const results = await postEmailSettings({ addDelegates: [delegate] });
-      const outcome = results.delegatesAdded?.[0];
+      const results = await postEmailSettings({ add_delegates: [delegate] });
+      const outcome = results.delegates_added?.[0];
       if (outcome && !outcome.success) {
         throw new Error(errorText(outcome.error, 'Google rejected the delegate'));
       }
@@ -460,8 +461,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const handleRemoveDelegate = async (delegateEmail: string) => {
     setRemovingDelegate(delegateEmail);
     try {
-      const results = await postEmailSettings({ removeDelegates: [delegateEmail] });
-      const outcome = results.delegatesRemoved?.[0];
+      const results = await postEmailSettings({ remove_delegates: [delegateEmail] });
+      const outcome = results.delegates_removed?.[0];
       if (outcome && !outcome.success) {
         throw new Error(errorText(outcome.error, 'Google rejected the removal'));
       }
@@ -484,7 +485,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     setSavingForwarding(true);
     try {
       const results = await postEmailSettings({
-        forwarding: { enabled: true, forwardTo: target, disposition: forwardingDisposition },
+        forwarding: { enabled: true, forward_to: target, disposition: forwardingDisposition },
       });
       if (results.forwarding && !results.forwarding.success) {
         throw new Error(errorText(results.forwarding.error, 'Google rejected the forwarding change'));
@@ -524,7 +525,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         // meant any save pushed Helios's values back over newer ones in Google:
         // proven 2026-09-11, a phone edit reverted a job title changed in the
         // Google Admin console.
-        await updatePerson(user.id, changedProfileFields(user, editedUser) as Record<string, unknown>);
+        await updatePerson(user.id, changedProfileFields(user, editedUser));
         showSuccess('User updated successfully');
       } catch (e) {
         // A platform refusal: saved in Helios only. Show it as a warning, not as success.
@@ -577,7 +578,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     setResetLoading(true);
     try {
       const outcome = await sendPasswordReset(user.id);
-      if (outcome?.emailState === 'queued') {
+      if (outcome?.email_state === 'queued') {
         // Not sent yet: the outgoing queue keeps trying (Settings > Email).
         showWarning(outcome.message || 'The reset link has not been sent yet.');
       } else {
@@ -661,7 +662,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const confirmDelete = async () => {
     try {
       const action = user.googleWorkspaceId ? googleAction : undefined;
-      await deletePerson(user.id, action ? { googleAction: action } : {});
+      await deletePerson(user.id, action ? { google_action: action } : {});
       const notices = await loadNotices(user.id, 'delete');
       showSuccess([
         action ? `${user.email} deleted in Helios and ${describeGoogleResult(action)}.` : `${user.email} deleted in Helios.`,
@@ -1285,7 +1286,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                           <CheckCircle size={16} className="success-icon" />
                           <div>
                             <strong>Forwarding enabled</strong>
-                            <p>Emails are being forwarded to: <strong>{forwardingSettings.emailAddress}</strong></p>
+                            <p>Emails are being forwarded to: <strong>{forwardingSettings.email_address}</strong></p>
                             <p className="forwarding-disposition">
                               After forwarding: {
                                 forwardingSettings.disposition === 'leaveInInbox' ? 'Keep in inbox' :
@@ -1868,13 +1869,13 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                         <span className="activity-time">
                           {new Date(activity.timestamp).toLocaleString()}
                         </span>
-                        {(activity.actorEmail || activity.actorName) && (
+                        {(activity.actor_email || activity.actor_name) && (
                           <p className="activity-actor">
-                            by {activity.actorName || `${activity.actorFirstName || ''} ${activity.actorLastName || ''}`.trim() || activity.actorEmail}
+                            by {activity.actor_name || `${activity.actor_first_name || ''} ${activity.actor_last_name || ''}`.trim() || activity.actor_email}
                           </p>
                         )}
-                        {activity.ipAddress && (
-                          <span className="activity-ip">IP: {activity.ipAddress}</span>
+                        {activity.ip_address && (
+                          <span className="activity-ip">IP: {activity.ip_address}</span>
                         )}
                       </div>
                     </div>
@@ -1951,8 +1952,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                     ) : (
                       <div className="license-list">
                         {gLicenses.map((lic) => (
-                          <div key={`${lic.productId}-${lic.skuId}`} className="license-row" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                            <span>{lic.skuName} <small style={{ color: '#6b7280' }}>({lic.skuId})</small></span>
+                          <div key={`${lic.product_id}-${lic.sku_id}`} className="license-row" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                            <span>{lic.sku_name} <small style={{ color: '#6b7280' }}>({lic.sku_id})</small></span>
                             <button className="btn-secondary" disabled={gBusy} onClick={() => setGLicenseToRemove(lic)}>Remove</button>
                           </div>
                         ))}
@@ -2334,7 +2335,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       <ConfirmDialog
         isOpen={gLicenseToRemove !== null}
         title="Remove Google licence"
-        message={gLicenseToRemove ? `Remove ${gLicenseToRemove.skuName} from ${user.email}? Google may restrict the mailbox and Drive once no licence is assigned.` : ''}
+        message={gLicenseToRemove ? `Remove ${gLicenseToRemove.sku_name} from ${user.email}? Google may restrict the mailbox and Drive once no licence is assigned.` : ''}
         confirmText="Remove licence"
         variant="danger"
         onConfirm={async () => { const l = gLicenseToRemove; setGLicenseToRemove(null); if (l) await removeGoogleLicense(l); }}

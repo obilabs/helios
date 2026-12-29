@@ -129,20 +129,20 @@ describe('SetupTokenStore', () => {
   });
 
   it('reads the presented token from the header first, then the body', () => {
-    expect(presentedSetupToken({ [SETUP_TOKEN_HEADER]: 'from-header' }, { setupToken: 'from-body' })).toBe('from-header');
-    expect(presentedSetupToken({}, { setupToken: 'from-body' })).toBe('from-body');
+    expect(presentedSetupToken({ [SETUP_TOKEN_HEADER]: 'from-header' }, { setup_token: 'from-body' })).toBe('from-header');
+    expect(presentedSetupToken({}, { setup_token: 'from-body' })).toBe('from-body');
     expect(presentedSetupToken({}, {})).toBeUndefined();
   });
 });
 
 describe('POST /organization/setup requires the setup token', () => {
   const VALID_BODY = {
-    organizationName: 'Acme',
-    organizationDomain: 'acme.test',
-    adminEmail: 'admin@acme.test',
-    adminPassword: 'correct-horse-battery',
-    adminFirstName: 'Ada',
-    adminLastName: 'Admin',
+    organization_name: 'Acme',
+    organization_domain: 'acme.test',
+    admin_email: 'admin@acme.test',
+    admin_password: 'correct-horse-battery',
+    admin_first_name: 'Ada',
+    admin_last_name: 'Admin',
   };
   let app: Express;
   let orgExists: boolean;
@@ -213,29 +213,29 @@ describe('POST /organization/setup requires the setup token', () => {
   });
 
   it('rejects every token when none is armed (403)', async () => {
-    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: 'guess-guess-guess-guess' });
+    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setup_token: 'guess-guess-guess-guess' });
     expect(res.status).toBe(403);
   });
 
   it('accepts the armed token, then destroys it; the endpoint is closed (409) afterwards', async () => {
     const token = arm();
 
-    const ok = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
+    const ok = await request(app).post('/organization/setup').send({ ...VALID_BODY, setup_token: token });
     expect(ok.status).toBe(200);
-    expect(ok.body.data.signedIn).toBeDefined();
+    expect(ok.body.data.signed_in).toBeDefined();
     expect(setupTokenStore.isActive()).toBe(false);
     expect(existsSync(process.env.HELIOS_SETUP_TOKEN_FILE!)).toBe(false);
 
-    const again = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
+    const again = await request(app).post('/organization/setup').send({ ...VALID_BODY, setup_token: token });
     expect(again.status).toBe(409);
   });
 
   it('makes the organization, person, account, password and owner grant in one transaction', async () => {
     const token = arm();
-    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
+    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setup_token: token });
     expect(res.status).toBe(200);
     expect(res.body.data.admin).toEqual({
-      id: 'user-1', email: VALID_BODY.adminEmail, firstName: 'Ada', lastName: 'Admin', role: 'admin',
+      id: 'user-1', email: VALID_BODY.admin_email, first_name: 'Ada', last_name: 'Admin', role: 'admin',
     });
     expect(transactions).toBe(1);
     const inTx = (needle: string) => statementsInTransaction.filter((t) => t.includes(needle));
@@ -251,7 +251,7 @@ describe('POST /organization/setup requires the setup token', () => {
     expect(inTx('SELECT id FROM organizations LIMIT 1')).toHaveLength(1);
     // The account is made active and verified, for the person just created.
     const account = mockQuery.mock.calls.find(([t]) => String(t).includes('INSERT INTO accounts'));
-    expect(account?.[1]).toEqual(['user-1', 'org-1', VALID_BODY.adminEmail, null, 'active', true, false, null]);
+    expect(account?.[1]).toEqual(['user-1', 'org-1', VALID_BODY.admin_email, null, 'active', true, false, null]);
     // The password is stored hashed, never as typed.
     const password = mockQuery.mock.calls.find(([t]) => String(t).includes('provider_id, provider_account_id, password'));
     expect(String((password?.[1] as unknown[])[1])).toMatch(/^\$2[aby]\$12\$/);
@@ -262,7 +262,7 @@ describe('POST /organization/setup requires the setup token', () => {
   it('with Sign in with Google on, adds Google as a sign-in provider after setup', async () => {
     googleSignInOn = true;
     const token = arm();
-    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
+    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setup_token: token });
     expect(res.status).toBe(200);
     const provider = mockQuery.mock.calls.find(([t]) => String(t).includes('helios_ensure_google_provider'));
     expect(provider?.[1]).toEqual(['org-1']);
@@ -275,17 +275,17 @@ describe('POST /organization/setup requires the setup token', () => {
 
   it('ends signed in by the session cookie, with no access token in the reply', async () => {
     const token = arm();
-    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
+    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setup_token: token });
 
     expect(res.status).toBe(200);
     const cookies = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
     expect(cookies.some((c) => /^helios\.session_token=signed-value;.*HttpOnly/i.test(c))).toBe(true);
     expect(signInEmail).toHaveBeenCalledTimes(1);
     expect(signInEmail.mock.calls[0][0]).toMatchObject({
-      body: { email: VALID_BODY.adminEmail, password: VALID_BODY.adminPassword },
+      body: { email: VALID_BODY.admin_email, password: VALID_BODY.admin_password },
       returnHeaders: true,
     });
-    expect(res.body.data.signedIn).toBe(true);
+    expect(res.body.data.signed_in).toBe(true);
     expect(res.body.data).not.toHaveProperty('token');
     expect(JSON.stringify(res.body)).not.toMatch(/eyJ/);
   });
@@ -293,9 +293,9 @@ describe('POST /organization/setup requires the setup token', () => {
   it('still completes when the first session cannot be started (sign in on the page instead)', async () => {
     signInEmail.mockRejectedValue(new Error('sign-in refused'));
     const token = arm();
-    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
+    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setup_token: token });
     expect(res.status).toBe(200);
-    expect(res.body.data.signedIn).toBe(false);
+    expect(res.body.data.signed_in).toBe(false);
     expect(res.headers['set-cookie'] ?? []).not.toEqual(expect.arrayContaining([expect.stringMatching(/session_token/)]));
   });
 

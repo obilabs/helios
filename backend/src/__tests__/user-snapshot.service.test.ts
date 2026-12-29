@@ -59,8 +59,8 @@ beforeEach(() => {
   });
   gws.getUserRaw.mockResolvedValue({ success: true, user: PROFILE });
   gws.getUserGroups.mockResolvedValue({ success: true, data: [{ id: 'g1', email: 'team@example.com', name: 'Team' }] });
-  gws.getUserGoogleLicenses.mockResolvedValue({ success: true, licenses: [{ productId: 'Google-Apps', skuId: '1010020025', skuName: 'Business Plus' }] });
-  gws.getEmailSettings.mockResolvedValue({ success: true, settings: { forwarding: { enabled: false }, vacation: { enabled: false }, delegateCount: 0 } });
+  gws.getUserGoogleLicenses.mockResolvedValue({ success: true, licenses: [{ product_id: 'Google-Apps', sku_id: '1010020025', sku_name: 'Business Plus' }] });
+  gws.getEmailSettings.mockResolvedValue({ success: true, settings: { forwarding: { enabled: false }, vacation: { enabled: false }, delegate_count: 0 } });
   gws.listGmailDelegates.mockResolvedValue({ success: true, delegates: [] });
   gws.getUserSignature.mockResolvedValue({ success: true, signature: '<p>sig</p>' });
 });
@@ -83,7 +83,7 @@ describe('capture', () => {
     const body = JSON.parse(params[5]);
     expect(body.profile.primaryEmail).toBe('user1@example.com');
     expect(body.groups).toEqual([{ id: 'g1', email: 'team@example.com', name: 'Team' }]);
-    expect(body.licenses[0].skuId).toBe('1010020025');
+    expect(body.licenses[0].sku_id).toBe('1010020025');
     expect(body.signature).toBe('<p>sig</p>');
     expect(body.partial).toEqual(['mail']);
   });
@@ -117,7 +117,7 @@ describe('recreate', () => {
     snapshot: {
       profile: PROFILE,
       groups: [{ email: 'team@example.com' }, { email: 'all@example.com' }],
-      licenses: [{ productId: 'Google-Apps', skuId: '1010020025' }],
+      licenses: [{ product_id: 'Google-Apps', sku_id: '1010020025' }],
       mail: {},
       signature: null as string | null,
       partial: [] as string[],
@@ -132,6 +132,14 @@ describe('recreate', () => {
     gws.createUserFromRecord.mockResolvedValue({ success: true, userId: '2002' });
     gws.addUserToGroup.mockResolvedValue({ success: true });
     gws.assignGoogleLicense.mockResolvedValue({ success: true });
+  });
+
+  it('a licence stored by an older build is reported, not skipped in silence', async () => {
+    const older = { ...row, snapshot: { ...row.snapshot, licenses: [{ productId: 'Google-Apps', skuId: '1010020025' }] } };
+    mockQuery.mockImplementation(async (text: string) => ({ rows: text.startsWith('SELECT * FROM user_google_snapshots WHERE id') ? [older] : [] }));
+    const r = await userSnapshotService.recreate(ORG, 'snap-1', { actorId: 'admin-1' });
+    expect([r.success, r.restored, r.failures]).toEqual([true, { groups: 2, licenses: 0 }, [expect.stringContaining('older build')]]);
+    expect(gws.assignGoogleLicense).not.toHaveBeenCalled();
   });
 
   it('re-creates from the stored profile with a one-time password, then groups and licence', async () => {

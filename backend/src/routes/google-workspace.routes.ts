@@ -8,6 +8,7 @@ import { db } from '../database/connection.js';
 import { AUDIT_REFUSAL, beginAudit } from '../lib/audited-change.js';
 import { addGroupMember, googleMemberRole, peopleByEmail, removeGroupMember, requestActor, requestContext } from '../lib/group-members.js';
 import { syncScheduler } from '../services/sync-scheduler.service.js';
+import { syncSettingsNeedSaving } from '../lib/sync-settings.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { decodeServiceAccountKey } from '../services/gw-credentials.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
@@ -253,7 +254,9 @@ router.post('/setup', requirePermission('admin:full'), [
         logger.error('Failed to start the OAuth token sync', { organizationId, error: err?.message });
       });
 
-      // Trigger initial sync after successful setup (do not wait for it)
+      // Trigger initial sync after successful setup (do not wait for it). It is
+      // refused, and the reply says so, while the sync settings need saving again.
+      const syncTriggered = !(await syncSettingsNeedSaving(organizationId));
       logger.info('Triggering initial sync after Google Workspace setup', { organizationId, domain });
       syncScheduler.manualSync(organizationId).then((syncResult) => {
         if (syncResult.success) {
@@ -286,7 +289,7 @@ router.post('/setup', requirePermission('admin:full'), [
       ok(res, {
         message: result.message,
         delegationInfo: googleWorkspaceService.getDomainWideDelegationInfo(),
-        syncTriggered: true
+        syncTriggered
       });
     } else {
       fail(res, 400, 'setup_failed', result.message || 'The credentials could not be stored.');
@@ -461,6 +464,8 @@ router.post('/sync-now', requirePermission('sync:write'), [
     // A failed sync answered 200 with success:false in the body, so every caller that
     // checked only the status code read it as success (2026-09-13). 502: Helios is
     // fine, the platform upstream refused.
+    // 409: Helios refused it before asking the platform.
+    if (result.code) return fail(res, 409, result.code, result.message);
     if (!result.success) return fail(res, 502, 'sync_failed', result.message || 'Sync failed');
     ok(res, { message: result.message, stats: result.stats ?? null });
   } catch (error: any) {
@@ -1108,11 +1113,12 @@ router.post('/enable', requirePermission('admin:full'), [
     }
 
     const cred = credResult.rows[0];
+    const syncTriggered = !(await syncSettingsNeedSaving(organizationId));
 
     await googleWorkspaceService.markModuleEnabled(
       organizationId,
       { domain: cred.domain, adminEmail: cred.admin_email },
-      'syncing'
+      syncTriggered ? 'syncing' : 'pending'
     );
 
     logger.info('Google Workspace module enabled from stored credentials', { organizationId });
@@ -1122,7 +1128,7 @@ router.post('/enable', requirePermission('admin:full'), [
       logger.error('Re-enable sync error', { organizationId, error: err.message });
     });
 
-    return ok(res, { enabled: true, syncTriggered: true });
+    return ok(res, { enabled: true, syncTriggered });
   } catch (error: any) {
     logger.error('Failed to enable Google Workspace module', { error: error.message });
     return serverError(res, 'Failed to enable Google Workspace module');

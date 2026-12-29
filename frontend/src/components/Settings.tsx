@@ -21,7 +21,7 @@ import { EmailSettings } from './settings/EmailSettings';
 import { EntityLabelSettings } from './settings/EntityLabelSettings';
 import { LicenseLimitsSection } from './LicenseLimitsSection';
 import { useTabPersistence } from '../hooks/useTabPersistence';
-import { Package, Building2, Shield, Lock, Palette, Settings as SettingsIcon, Key, Search as SearchIcon, RefreshCw, BarChart3, Info, MoreVertical, Power, Database, Bot, ToggleLeft, Link, Book, Terminal, Mail } from 'lucide-react';
+import { AlertTriangle, Package, Building2, Shield, Lock, Palette, Settings as SettingsIcon, Key, Search as SearchIcon, RefreshCw, BarChart3, Info, MoreVertical, Power, Database, Bot, ToggleLeft, Link, Book, Terminal, Mail } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { ApiError, authFetch, messageOf } from '../config/api';
 import { disableGoogleWorkspace, enableGoogleWorkspace, googleModuleStatus, syncGoogleNow, testGoogleConnection } from '../lib/googleWorkspaceApi';
@@ -29,6 +29,7 @@ import { microsoftStatus as loadMicrosoftStatus, startMicrosoftSync } from '../l
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
 import { errorText } from '../lib/errorText';
+import type { DeletionDefault, FieldOwnership, SyncSettings, SyncSettingsReply } from '../lib/organizationSettings';
 
 interface SettingsProps {
   organizationName: string;
@@ -66,6 +67,23 @@ const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string; icon: LucideIcon;
   { id: 'advanced', label: 'Advanced', icon: SettingsIcon, flag: 'core.settings' },
 ];
 
+/** The sync settings form. '' and null mean "not chosen", which only happens while they need saving again. */
+interface SyncForm {
+  syncInterval: string;
+  autoSyncEnabled: boolean | null;
+  deletionPolicy: DeletionDefault | '';
+  fieldOwnership: Record<keyof FieldOwnership, 'google' | 'helios' | ''>;
+}
+
+const NOTHING_CHOSEN: SyncForm = {
+  syncInterval: '',
+  autoSyncEnabled: null,
+  deletionPolicy: '',
+  fieldOwnership: { job_title: '', department: '', manager: '', mobile_phone: '', work_phone: '', location: '' }, // vocabulary-allow: job_title is the ownership field's own name
+};
+
+const CHOOSE = <option value="" disabled>Choose...</option>;
+
 export function Settings({ organizationName, domain, organizationId, currentUser, onAIConfigChange }: SettingsProps) {
   const { showSuccess, showError } = useToast();
   const [storedTab, setActiveTab] = useTabPersistence<SettingsTabId | 'integrations' | 'features'>('helios_settings_tab', 'modules');
@@ -94,21 +112,24 @@ export function Settings({ organizationName, domain, organizationId, currentUser
   const [savingOrg, setSavingOrg] = useState(false);
 
   // Sync settings state
-  const DEFAULT_OWNERSHIP: Record<string, 'google' | 'helios'> = {
-    jobTitle: 'google', department: 'google', manager: 'google', mobilePhone: 'google', workPhone: 'google', location: 'google',
+  const DEFAULT_OWNERSHIP: FieldOwnership = {
+    job_title: 'google', department: 'google', manager: 'google', mobile_phone: 'google', work_phone: 'google', location: 'google', // vocabulary-allow: job_title is the ownership field's own name
   };
-  const [syncSettings, setSyncSettings] = useState({
+  const [syncSettings, setSyncSettings] = useState<SyncForm>({
     syncInterval: '900',
     autoSyncEnabled: true,
     deletionPolicy: 'delete',
     fieldOwnership: DEFAULT_OWNERSHIP,
   });
-  const [originalSyncSettings, setOriginalSyncSettings] = useState({
+  const [originalSyncSettings, setOriginalSyncSettings] = useState<SyncForm>({
     syncInterval: '900',
     autoSyncEnabled: true,
     deletionPolicy: 'delete',
     fieldOwnership: DEFAULT_OWNERSHIP,
   });
+  // The stored settings could not be read in full: the form starts empty and
+  // takes a save only when every setting has been chosen.
+  const [syncNeedsSaving, setSyncNeedsSaving] = useState(false);
 
   // Load the SAVED settings. There used to be no load at all, so the page always
   // showed these defaults whatever had been saved.
@@ -118,11 +139,13 @@ export function Settings({ organizationName, domain, organizationId, currentUser
         const res = await authFetch('/api/v1/organization/sync-settings');
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.data) {
-          const loaded = {
-            syncInterval: String(data.data.intervalSeconds),
-            autoSyncEnabled: !!data.data.autoSyncEnabled,
-            deletionPolicy: data.data.deletionDefault,
-            fieldOwnership: { ...DEFAULT_OWNERSHIP, ...(data.data.fieldOwnership || {}) },
+          const saved: SyncSettingsReply = data.data;
+          setSyncNeedsSaving(saved.needs_saving);
+          const loaded: SyncForm = saved.needs_saving ? NOTHING_CHOSEN : {
+            syncInterval: String(saved.interval_seconds),
+            autoSyncEnabled: !!saved.auto_sync_enabled,
+            deletionPolicy: saved.deletion_default,
+            fieldOwnership: { ...DEFAULT_OWNERSHIP, ...(saved.field_ownership || {}) },
           };
           setSyncSettings(loaded);
           setOriginalSyncSettings(loaded);
@@ -134,6 +157,8 @@ export function Settings({ organizationName, domain, organizationId, currentUser
   }, []);
   const [savingSyncSettings, setSavingSyncSettings] = useState(false);
   const syncSettingsChanged = JSON.stringify(syncSettings) !== JSON.stringify(originalSyncSettings);
+  const syncSettingsComplete = syncSettings.syncInterval !== '' && syncSettings.autoSyncEnabled !== null
+    && syncSettings.deletionPolicy !== '' && Object.values(syncSettings.fieldOwnership).every((owner) => owner !== '');
 
 
   const [googleWorkspaceStatus, setGoogleWorkspaceStatus] = useState<ModuleStatus>({
@@ -272,16 +297,17 @@ export function Settings({ organizationName, domain, organizationId, currentUser
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          intervalSeconds: Number(syncSettings.syncInterval),
-          autoSyncEnabled: syncSettings.autoSyncEnabled,
-          deletionDefault: syncSettings.deletionPolicy,
-          fieldOwnership: syncSettings.fieldOwnership,
-        })
+          interval_seconds: Number(syncSettings.syncInterval),
+          auto_sync_enabled: syncSettings.autoSyncEnabled,
+          deletion_default: syncSettings.deletionPolicy,
+          field_ownership: syncSettings.fieldOwnership,
+        } as SyncSettings)
       });
       const data = await response.json().catch(() => ({}));
 
       if (response.ok) {
         setOriginalSyncSettings({ ...syncSettings });
+        setSyncNeedsSaving(false);
         showSuccess('Sync settings saved. The new schedule is already in effect.');
       } else {
         showError(`Failed to save sync settings: ${errorText(data.error, String(response.status))}`);
@@ -990,15 +1016,28 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                   <h3><BarChart3 size={16} style={{ verticalAlign: 'middle', marginRight: '8px' }} />Data Synchronization</h3>
                   <p>Configure how data syncs between Helios and connected platforms</p>
 
+                  {syncNeedsSaving && (
+                    <div role="alert" className="info-box" style={{ marginBottom: '16px' }}>
+                      <AlertTriangle size={16} style={{ verticalAlign: 'middle', marginRight: '8px' }} />
+                      <span>
+                        The sync settings have to be saved again. Helios could not read all of the saved ones, so nothing
+                        syncs, and deleting a person keeps their Google account unless you choose otherwise. Set every
+                        option below, then save.
+                      </span>
+                    </div>
+                  )}
+
                   <div className="sync-settings">
                     <div className="sync-setting-group">
                       <div className="sync-options">
                         <label>Automatic Sync Interval:</label>
                         <select
                           className="form-select"
+                          aria-label="Automatic sync interval"
                           value={syncSettings.syncInterval}
                           onChange={(e) => setSyncSettings(prev => ({ ...prev, syncInterval: e.target.value }))}
                         >
+                          {syncNeedsSaving && CHOOSE}
                           <option value="300">Every 5 minutes</option>
                           <option value="900">Every 15 minutes (Recommended)</option>
                           <option value="1800">Every 30 minutes</option>
@@ -1012,14 +1051,31 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                       </div>
 
                       <div className="sync-options" style={{ marginTop: '16px' }}>
-                        <label className="checkbox-label">
-                          <input
-                            type="checkbox"
-                            checked={syncSettings.autoSyncEnabled}
-                            onChange={(e) => setSyncSettings(prev => ({ ...prev, autoSyncEnabled: e.target.checked }))}
-                          />
-                          <span>Enable automatic synchronization</span>
-                        </label>
+                        {/* A checkbox cannot say "not chosen yet", so a list asks while the settings need saving. */}
+                        {syncNeedsSaving ? (
+                          <>
+                            <label>Automatic synchronization:</label>
+                            <select
+                              className="form-select"
+                              aria-label="Automatic synchronization"
+                              value={syncSettings.autoSyncEnabled === null ? '' : syncSettings.autoSyncEnabled ? 'on' : 'off'}
+                              onChange={(e) => setSyncSettings(prev => ({ ...prev, autoSyncEnabled: e.target.value === 'on' }))}
+                            >
+                              {CHOOSE}
+                              <option value="on">On</option>
+                              <option value="off">Off</option>
+                            </select>
+                          </>
+                        ) : (
+                          <label className="checkbox-label">
+                            <input
+                              type="checkbox"
+                              checked={!!syncSettings.autoSyncEnabled}
+                              onChange={(e) => setSyncSettings(prev => ({ ...prev, autoSyncEnabled: e.target.checked }))}
+                            />
+                            <span>Enable automatic synchronization</span>
+                          </label>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1033,9 +1089,11 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                       <label>Default Action:</label>
                       <select
                         className="form-select"
+                        aria-label="Default action when a user is deleted"
                         value={syncSettings.deletionPolicy}
-                        onChange={(e) => setSyncSettings(prev => ({ ...prev, deletionPolicy: e.target.value }))}
+                        onChange={(e) => setSyncSettings(prev => ({ ...prev, deletionPolicy: e.target.value as DeletionDefault }))}
                       >
+                        {syncNeedsSaving && CHOOSE}
                         <option value="keep">Keep active in Google (no changes)</option>
                         <option value="suspend">Suspend in Google (still billed)</option>
                         <option value="delete">Delete from Google (frees license)</option>
@@ -1060,8 +1118,8 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                     <table className="field-ownership-table" style={{ width: '100%', maxWidth: 460, borderCollapse: 'collapse', fontSize: 13 }}>
                       <tbody>
                         {([
-                          ['jobTitle', 'Job title'], ['department', 'Department'], ['manager', 'Manager'],
-                          ['mobilePhone', 'Mobile phone'], ['workPhone', 'Work phone'], ['location', 'Location'],
+                          ['job_title', 'Job title'], ['department', 'Department'], ['manager', 'Manager'],
+                          ['mobile_phone', 'Mobile phone'], ['work_phone', 'Work phone'], ['location', 'Location'],
                         ] as const).map(([key, label]) => (
                           <tr key={key}>
                             <td style={{ padding: '6px 0' }}>{label}</td>
@@ -1075,6 +1133,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                                   fieldOwnership: { ...prev.fieldOwnership, [key]: e.target.value as 'google' | 'helios' },
                                 }))}
                               >
+                                {syncNeedsSaving && CHOOSE}
                                 <option value="google">Google owns it</option>
                                 <option value="helios">Helios owns it</option>
                               </select>
@@ -1095,7 +1154,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                     </button>
                     <button
                       className="btn-primary"
-                      disabled={!syncSettingsChanged || savingSyncSettings}
+                      disabled={!syncSettingsChanged || !syncSettingsComplete || savingSyncSettings}
                       onClick={saveSyncSettings}
                     >
                       {savingSyncSettings ? 'Saving...' : 'Save Settings'}
