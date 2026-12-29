@@ -133,7 +133,10 @@ type Fields = Record<string, unknown>;
       await refuses({ google_workspace_id: holder.googleId, confirm_google_workspace_email: holder.email }, [409, 'account_linked_elsewhere']);
       await refuses({ microsoft_365_id: holder.microsoftId }, [409, 'account_linked_elsewhere']);
       const another = world.accountAt(holder.email);
+      // Helios knows both without asking the vendor.
+      vendors.clear();
       await refuses({ google_workspace_id: another.id }, [409, 'already_linked'], holder);
+      expect(vendors.calls).toEqual([]);
     });
 
     it('an account at another address is named, and linked once that address is confirmed', async () => {
