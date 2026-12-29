@@ -88,14 +88,14 @@
   - Rate limit handling
   - Parallel processing
   - Error recovery
-  - **Completed:** Created `google-workspace-batch.service.ts` with batched operations
+  - **Completed:** `google-workspace.service.ts`, one row at a time from `bulk-operations.service.ts`
 
 - [x] Add bulk Google operations
   - Bulk user updates
   - Bulk group changes
   - Bulk OU moves
   - Sync status tracking
-  - **Completed:** New API endpoints `/api/bulk/sync/*` with local + GW sync
+  - **Completed:** `/api/v1/bulk/execute` (queued), and `/api/v1/bulk/sync/users` for updates answered at once
 
 ## Phase 5: Testing & Polish
 
@@ -104,7 +104,7 @@
   - Validation logic tests
   - Service layer tests
   - Queue processing tests
-  - **Completed:** 15 tests for google-workspace-batch.service.ts
+  - **Completed:** `bulk-operations-names.test.ts`, `bulk-operations.google-push.test.ts` and `db/bulk-rows-target.db.test.ts`
 
 - [ ] Add integration tests
   - End-to-end CSV flow

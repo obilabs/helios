@@ -8,7 +8,7 @@ import { logger } from '../utils/logger.js';
 import { fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
 import { invalid, orgOf } from '../lib/signature-replies.js';
-import { bulkValidationRules, retiredBulkHeaders, RETIRED_ITEM_FIELDS } from '../lib/bulk-fields.js';
+import { MAX_ROWS_AT_ONCE, bulkValidationRules, retiredBulkHeaders, RETIRED_ITEM_FIELDS } from '../lib/bulk-fields.js';
 import { refuseRetiredNames, retiredNameMessage, retiredNamesCheck } from '../lib/retired-names.js';
 
 const router = Router();
@@ -30,11 +30,8 @@ const refuseOldNames = refuseRetiredNames({
   operationName: 'operation_name',
   templateData: 'template_data',
   syncToGoogleWorkspace: 'sync_to_google_workspace',
-  userEmails: 'person_emails',
-  targetOU: 'target_organizational_unit',
-  itemCount: 'item_count',
 });
-/** The same for the rows inside a request: items, operations and a template's data. */
+/** The same for the rows inside a request: items and a template's data. */
 const refusedOldRow = retiredNamesCheck(RETIRED_ITEM_FIELDS);
 
 /**
@@ -896,14 +893,19 @@ router.delete('/templates/:id', requirePermission('admin:full'), async (req: Req
   }
 });
 
-// ===== GOOGLE WORKSPACE SYNC ROUTES =====
+// ===== UPDATES ANSWERED AT ONCE =====
 
 /**
  * @openapi
  * /api/v1/bulk/sync/users:
  *   post:
  *     summary: Bulk update users with Google Workspace sync
- *     description: Bulk update users locally and sync changes to Google Workspace.
+ *     description: >-
+ *       Update people in Helios and in their linked Google Workspace accounts,
+ *       one row at a time, and answer what became of each row. A row that is
+ *       refused, or that Google does not accept, changes nothing. It takes at
+ *       most 100 rows: for longer lists, and for any other bulk change, use
+ *       /api/v1/bulk/execute.
  *     tags: [Bulk Operations]
  *     security:
  *       - SessionCookie: []
@@ -918,14 +920,37 @@ router.delete('/templates/:id', requirePermission('admin:full'), async (req: Req
  *             properties:
  *               items:
  *                 type: array
+ *                 maxItems: 100
  *                 items:
  *                   type: object
+ *                   required:
+ *                     - email
+ *                   properties:
+ *                     email:
+ *                       type: string
+ *                     first_name:
+ *                       type: string
+ *                     last_name:
+ *                       type: string
+ *                     department:
+ *                       type: string
+ *                     job_title_name:
+ *                       type: string
+ *                     organizational_unit:
+ *                       type: string
+ *                     manager_email:
+ *                       type: string
+ *                       description: The manager to set in Google Workspace; empty clears it
+ *                     google_workspace_id:
+ *                       type: string
+ *                       description: When given, it must be the person's linked Google Workspace account
  *               sync_to_google_workspace:
  *                 type: boolean
  *                 default: true
+ *                 description: false changes Helios only
  *     responses:
  *       200:
- *         description: Users updated
+ *         description: "Every row was tried; `failure_count` above zero means some were refused or failed"
  *         content:
  *           application/json:
  *             schema:
@@ -936,19 +961,36 @@ router.delete('/templates/:id', requirePermission('admin:full'), async (req: Req
  *                   properties:
  *                     total_items:
  *                       type: integer
- *                     local_results:
- *                       type: object
- *                     google_workspace_results:
- *                       type: object
+ *                     success_count:
+ *                       type: integer
+ *                     failure_count:
+ *                       type: integer
+ *                     results:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           email:
+ *                             type: string
+ *                           success:
+ *                             type: boolean
+ *                           person_id:
+ *                             type: string
+ *                             format: uuid
+ *                           google_workspace:
+ *                             type: string
+ *                             enum: [updated, not linked, not sent]
+ *                           error:
+ *                             type: string
  *       400:
- *         description: Invalid items
+ *         description: Invalid items, or more than 100 of them
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.post('/sync/users', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
   try {
     if (refusedOldRow(res, req.body?.items)) return;
-    const { items, sync_to_google_workspace: syncToGoogleWorkspace = true } = req.body;
+    const { items, sync_to_google_workspace: sendToGoogle = true } = req.body;
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
 
@@ -959,349 +1001,26 @@ router.post('/sync/users', requirePermission('admin:full'), refuseOldNames, asyn
     if (!items || !Array.isArray(items) || items.length === 0) {
       return invalid(res, 'items', 'Items array is required and must not be empty');
     }
+    if (items.length > MAX_ROWS_AT_ONCE) {
+      return invalid(res, 'items', `At most ${MAX_ROWS_AT_ONCE} rows at once. Send a longer list to /api/v1/bulk/execute.`);
+    }
+    if (typeof sendToGoogle !== 'boolean') {
+      return invalid(res, 'sync_to_google_workspace', 'sync_to_google_workspace must be true or false');
+    }
 
-    // Get estimated time
-    const estimate = bulkOperationsService.estimateBulkOperationTime(
-      items.length,
-      syncToGoogleWorkspace
-    );
-
-    // Process with sync
-    const result = await bulkOperationsService.processBulkUserUpdatesWithSync(
-      organizationId,
-      items,
-      userId
-    );
+    const results = await bulkOperationsService.updatePeople(organizationId, items, userId, sendToGoogle);
 
     // 200 either way: `failure_count` above zero means some items did not go through.
+    const successCount = results.filter((r) => r.success).length;
     return ok(res, {
       total_items: items.length,
-      failure_count: result.failureCount,
-      local_results: {
-        success_count: result.localResults.filter(r => r.success).length,
-        failure_count: result.localResults.filter(r => !r.success).length,
-      },
-      google_workspace_results: {
-        success_count: result.gwResults.filter(r => r.success).length,
-        failure_count: result.gwResults.filter(r => !r.success).length,
-        synced: result.gwResults.length > 0,
-      },
-      estimated_time: estimate,
+      success_count: successCount,
+      failure_count: items.length - successCount,
+      results,
     });
   } catch {
     logger.error('Bulk sync users error', orgOf(req));
     return serverError(res, 'Failed to process bulk user updates');
-  }
-});
-
-/**
- * @openapi
- * /api/v1/bulk/sync/suspend:
- *   post:
- *     summary: Bulk suspend users with Google Workspace sync
- *     description: Suspend multiple users locally and in Google Workspace.
- *     tags: [Bulk Operations]
- *     security:
- *       - SessionCookie: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - person_emails
- *             properties:
- *               person_emails:
- *                 type: array
- *                 items:
- *                   type: string
- *                   format: email
- *     responses:
- *       200:
- *         description: Users suspended
- *       400:
- *         description: Invalid user emails
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
- */
-router.post('/sync/suspend', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
-  try {
-    const { person_emails: personEmails } = req.body;
-    const organizationId = req.user?.organizationId;
-    const userId = req.user?.userId;
-
-    if (!organizationId || !userId) {
-      return signedOut(res);
-    }
-
-    if (!personEmails || !Array.isArray(personEmails) || personEmails.length === 0) {
-      return invalid(res, 'person_emails', 'person_emails array is required and must not be empty');
-    }
-
-    const result = await bulkOperationsService.processBulkSuspendWithSync(
-      organizationId,
-      personEmails,
-      userId
-    );
-
-    // 200 either way: `failure_count` above zero means some items did not go through.
-    return ok(res, {
-      total_items: personEmails.length,
-      failure_count: result.failureCount,
-      local_results: {
-        success_count: result.localResults.filter(r => r.success).length,
-        failure_count: result.localResults.filter(r => !r.success).length,
-      },
-      google_workspace_results: {
-        success_count: result.gwResults.filter(r => r.success).length,
-        failure_count: result.gwResults.filter(r => !r.success).length,
-        synced: result.gwResults.length > 0,
-      },
-    });
-  } catch {
-    logger.error('Bulk sync suspend error', orgOf(req));
-    return serverError(res, 'Failed to process bulk suspend');
-  }
-});
-
-/**
- * @openapi
- * /api/v1/bulk/sync/move-ou:
- *   post:
- *     summary: Bulk move users to organizational unit
- *     description: Move multiple users to a new organizational unit in Google Workspace.
- *     tags: [Bulk Operations]
- *     security:
- *       - SessionCookie: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - person_emails
- *               - target_organizational_unit
- *             properties:
- *               person_emails:
- *                 type: array
- *                 items:
- *                   type: string
- *                   format: email
- *               target_organizational_unit:
- *                 type: string
- *                 description: Target organizational unit path
- *     responses:
- *       200:
- *         description: Users moved
- *       400:
- *         description: Invalid request
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
- */
-router.post('/sync/move-ou', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
-  try {
-    const { person_emails: personEmails, target_organizational_unit: targetOrganizationalUnit } = req.body;
-    const organizationId = req.user?.organizationId;
-    const userId = req.user?.userId;
-
-    if (!organizationId || !userId) {
-      return signedOut(res);
-    }
-
-    if (!personEmails || !Array.isArray(personEmails) || personEmails.length === 0) {
-      return invalid(res, 'person_emails', 'person_emails array is required and must not be empty');
-    }
-
-    if (!targetOrganizationalUnit) {
-      return invalid(res, 'target_organizational_unit', 'target_organizational_unit is required');
-    }
-
-    const result = await bulkOperationsService.processBulkMoveOUWithSync(
-      organizationId,
-      personEmails,
-      targetOrganizationalUnit,
-      userId
-    );
-
-    // 200 either way: `failure_count` above zero means some items did not go through.
-    return ok(res, {
-      total_items: personEmails.length,
-      target_organizational_unit: targetOrganizationalUnit,
-      failure_count: result.failureCount,
-      local_results: {
-        success_count: result.localResults.filter(r => r.success).length,
-        failure_count: result.localResults.filter(r => !r.success).length,
-      },
-      google_workspace_results: {
-        success_count: result.gwResults.filter(r => r.success).length,
-        failure_count: result.gwResults.filter(r => !r.success).length,
-        synced: result.gwResults.length > 0,
-      },
-    });
-  } catch {
-    logger.error('Bulk sync move OU error', orgOf(req));
-    return serverError(res, 'Failed to process bulk OU move');
-  }
-});
-
-/**
- * @openapi
- * /api/v1/bulk/sync/group-members:
- *   post:
- *     summary: Bulk manage group memberships
- *     description: Add or remove multiple group members with Google Workspace sync.
- *     tags: [Bulk Operations]
- *     security:
- *       - SessionCookie: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - operations
- *             properties:
- *               operations:
- *                 type: array
- *                 items:
- *                   type: object
- *                   required:
- *                     - person_email
- *                     - group_id
- *                     - operation
- *                   properties:
- *                     person_email:
- *                       type: string
- *                       format: email
- *                     group_id:
- *                       type: string
- *                       format: uuid
- *                     operation:
- *                       type: string
- *                       enum: [add, remove]
- *     responses:
- *       200:
- *         description: Group memberships updated
- *       400:
- *         description: Invalid operations
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
- */
-router.post('/sync/group-members', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
-  try {
-    if (refusedOldRow(res, req.body?.operations)) return;
-    const { operations } = req.body;
-    const organizationId = req.user?.organizationId;
-    const userId = req.user?.userId;
-
-    if (!organizationId || !userId) {
-      return signedOut(res);
-    }
-
-    if (!operations || !Array.isArray(operations) || operations.length === 0) {
-      return invalid(res, 'operations', 'operations array is required and must not be empty');
-    }
-
-    // Validate each operation
-    for (const op of operations) {
-      if (!op.person_email || !op.group_id || !['add', 'remove'].includes(op.operation)) {
-        return invalid(res, 'operations', 'Each operation must have person_email, group_id, and operation (add/remove)');
-      }
-    }
-
-    const result = await bulkOperationsService.processBulkGroupMembershipWithSync(
-      organizationId,
-      operations,
-      userId
-    );
-
-    // 200 either way: `failure_count` above zero means some items did not go through.
-    return ok(res, {
-      total_operations: operations.length,
-      failure_count: result.failureCount,
-      local_results: {
-        success_count: result.localResults.filter(r => r.success).length,
-        failure_count: result.localResults.filter(r => !r.success).length,
-      },
-      google_workspace_results: {
-        success_count: result.gwResults.filter(r => r.success).length,
-        failure_count: result.gwResults.filter(r => !r.success).length,
-        synced: result.gwResults.length > 0,
-      },
-    });
-  } catch {
-    logger.error('Bulk sync group members error', orgOf(req));
-    return serverError(res, 'Failed to process bulk group membership operations');
-  }
-});
-
-/**
- * @openapi
- * /api/v1/bulk/sync/estimate:
- *   get:
- *     summary: Get estimated time for bulk operation
- *     description: Get an estimated completion time for a bulk operation based on item count.
- *     tags: [Bulk Operations]
- *     security:
- *       - SessionCookie: []
- *     parameters:
- *       - in: query
- *         name: item_count
- *         required: true
- *         schema:
- *           type: integer
- *         description: Number of items to process
- *       - in: query
- *         name: sync_to_google_workspace
- *         schema:
- *           type: boolean
- *           default: false
- *         description: Include Google Workspace sync time
- *     responses:
- *       200:
- *         description: Time estimate
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 data:
- *                   type: object
- *                   properties:
- *                     local_estimate_seconds:
- *                       type: number
- *                     gw_estimate_seconds:
- *                       type: number
- *                     total_estimate_seconds:
- *                       type: number
- *                     total_estimate_minutes:
- *                       type: number
- *       400:
- *         description: Invalid item count
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
- */
-router.get('/sync/estimate', requirePermission('admin:full'), refuseOldNames, (req: Request, res: Response) => {
-  try {
-    const itemCount = parseInt(req.query.item_count as string) || 0;
-    const includeGoogleWorkspace = req.query.sync_to_google_workspace === 'true';
-
-    if (itemCount <= 0) {
-      return invalid(res, 'item_count', 'item_count must be a positive number');
-    }
-
-    const estimate = bulkOperationsService.estimateBulkOperationTime(
-      itemCount,
-      includeGoogleWorkspace
-    );
-
-    return ok(res, estimate);
-  } catch {
-    logger.error('Estimate error', orgOf(req));
-    return serverError(res, 'Failed to calculate estimate');
   }
 });
 

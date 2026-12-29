@@ -12,10 +12,10 @@ import type { NextFunction, Request, Response } from 'express';
 const allowed = { ok: true, personId: null as string | null };
 
 export const targetRuleAllowsAll = {
-  targetFacts: async () => ({
-    found: true, personId: null as string | null, mayAct: true, targetIsOwner: false, targetIsAdmin: false,
+  targetFacts: async () => [{
+    personId: null as string | null, mayAct: true, targetIsOwner: false, targetIsAdmin: false,
     targetIsLastOwner: false, targetIsLastAdmin: false,
-  }),
+  }],
   decideTarget: () => ({ ok: true }),
   checkTarget: async () => allowed,
   assertTarget: async (_actor: string, target: string) => target,
@@ -25,6 +25,5 @@ export const targetRuleAllowsAll = {
   guardKnownTarget: () => (_req: Request, _res: Response, next: NextFunction) => next(),
   proxyActor: async (user?: { userId?: string }) => user?.userId ?? null,
   checkProxyTargets: async () => ({ ok: true }),
-  isPersonId: (v: string) => /^[0-9a-f-]{36}$/i.test(v),
   TargetRefusedError: class TargetRefusedError extends Error {},
 };

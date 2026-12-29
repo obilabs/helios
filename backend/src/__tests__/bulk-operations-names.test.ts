@@ -49,10 +49,6 @@ const fn = (value?: unknown) => jest.fn<(...a: any[]) => Promise<any>>(async () 
 const createPerson = fn(P);
 const updatePerson = fn();
 const google = { updateUser: fn({ success: true }), suspendUser: fn({ success: true }), addUserToGroup: fn({ success: true }), removeUserFromGroup: fn({ success: true }) };
-const batch = { successCount: 1, failureCount: 0, results: [{ id: 'pat@example.test', success: true }] };
-const googleBatch = {
-  bulkUpdateUsers: fn(batch), bulkSuspendUsers: fn(batch), bulkMoveToOU: fn(batch), estimateOperationTime: () => ({ estimatedSeconds: 9 }),
-};
 const queued = fn({ id: 1 });
 let runJob: ((job: any) => Promise<any>) | undefined;
 const audit = fn();
@@ -60,7 +56,6 @@ const audit = fn();
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query, inTransaction: async (work: () => Promise<unknown>) => work() } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: google }));
-jest.unstable_mockModule('../services/google-workspace-batch.service.js', () => ({ googleWorkspaceBatchService: googleBatch }));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({ securityAudit: { log: audit } }));
 jest.unstable_mockModule('bull', () => ({
   default: class {
@@ -98,7 +93,7 @@ jest.unstable_mockModule('socket.io', () => ({
 const { default: router } = await import('../routes/bulk-operations.routes.js');
 const { bulkOperationWorker } = await import('../workers/bulk-operation.worker.js');
 const { BulkOperationsGateway } = await import('../websocket/bulk-operations.gateway.js');
-const { bulkOperationsService } = await import('../services/bulk-operations.service.js');
+await import('../services/bulk-operations.service.js');
 const { csvParserService } = await import('../services/csv-parser.service.js');
 const { bulkTemplate, bulkValidationRules } = await import('../lib/bulk-fields.js');
 
@@ -230,7 +225,6 @@ describe('the CSV file', () => {
 const PERSON = { email: 'pat@example.test', first_name: 'Pat', last_name: 'Lee', organizational_unit: '/Ops', department: 'Ops', job_title_name: 'Lead' };
 const OPERATION_NAMES = 'completed_at created_at created_by error_message failure_count id input_data items operation_name operation_type organization_id processed_items results started_at status success_count total_items';
 const TEMPLATE_NAMES = 'created_at created_by description email id name operation_type organization_id template_data updated_at';
-const SYNC_NAMES = 'failure_count google_workspace_results local_results success_count synced total_items';
 const REPLIES: Array<[Verb, string, object | undefined, string]> = [
   ['post', '/preview', { operation_type: 'user_update', items: [{ first_name: 'Pat' }] }, 'estimated_time first_name operation_type sample_items total_items'],
   ['post', '/execute', { operation_type: 'user_update', items: [PERSON] }, 'bulk_operation_id status total_items'],
@@ -241,11 +235,7 @@ const REPLIES: Array<[Verb, string, object | undefined, string]> = [
   ['get', `/templates/${ID}`, undefined, TEMPLATE_NAMES],
   ['put', `/templates/${ID}`, { template_data: [PERSON] }, TEMPLATE_NAMES],
   ['delete', `/templates/${ID}`, undefined, 'deleted id'],
-  ['post', '/sync/users', { items: [PERSON] }, 'estimated_time failure_count google_workspace_results gw_estimate_seconds local_estimate_seconds local_results success_count synced total_estimate_minutes total_estimate_seconds total_items'],
-  ['post', '/sync/suspend', { person_emails: [PERSON.email] }, SYNC_NAMES],
-  ['post', '/sync/move-ou', { person_emails: [PERSON.email], target_organizational_unit: '/Ops' }, SYNC_NAMES.replace('synced', 'synced target_organizational_unit')],
-  ['post', '/sync/group-members', { operations: [{ person_email: PERSON.email, group_id: G, operation: 'add' }] }, SYNC_NAMES.replace('total_items', 'total_operations')],
-  ['get', '/sync/estimate?item_count=100', undefined, 'gw_estimate_seconds local_estimate_seconds total_estimate_minutes total_estimate_seconds'],
+  ['post', '/sync/users', { items: [PERSON] }, 'email failure_count google_workspace person_id results success success_count total_items'],
 ];
 
 describe('every reply has the snake_case names', () => {
@@ -258,11 +248,9 @@ describe('every reply has the snake_case names', () => {
   it('the values are the ones the names say', async () => {
     expect((await send('get', `/status/${ID}`)).body.data).toEqual({ ...JSON.parse(JSON.stringify(OPERATION)), progress: 50 });
     expect((await send('get', `/templates/${ID}`)).body.data).toEqual(JSON.parse(JSON.stringify(TEMPLATE)));
-    expect((await send('get', '/sync/estimate?item_count=100&sync_to_google_workspace=true')).body.data)
-      .toEqual({ local_estimate_seconds: 2, gw_estimate_seconds: 9, total_estimate_seconds: 11, total_estimate_minutes: 1 });
-    expect((await send('post', '/sync/move-ou', { person_emails: [PERSON.email], target_organizational_unit: '/Ops' })).body.data).toEqual({
-      total_items: 1, target_organizational_unit: '/Ops', failure_count: 0,
-      local_results: { success_count: 1, failure_count: 0 }, google_workspace_results: { success_count: 1, failure_count: 0, synced: true },
+    expect((await send('post', '/sync/users', { items: [PERSON] })).body.data).toEqual({
+      total_items: 1, success_count: 1, failure_count: 0,
+      results: [{ email: PERSON.email, success: true, person_id: P, google_workspace: 'updated' }],
     });
   });
   it.each([
@@ -272,21 +260,15 @@ describe('every reply has the snake_case names', () => {
     ['/execute', { operation_type: 'nope', items: [{}] }, 'operation_type', expect.stringMatching(/^Unknown operation type/)],
     ['/templates', { name: 'T' }, 'operation_type', 'name, operation_type and template_data are required'],
     ['/templates', { name: 'T', operation_type: 'user_update' }, 'template_data', 'name, operation_type and template_data are required'],
-    ['/sync/suspend', {}, 'person_emails', 'person_emails array is required and must not be empty'],
-    ['/sync/move-ou', {}, 'person_emails', 'person_emails array is required and must not be empty'],
-    ['/sync/move-ou', { person_emails: ['a@example.test'] }, 'target_organizational_unit', 'target_organizational_unit is required'],
+    ['/sync/users', {}, 'items', 'Items array is required and must not be empty'],
+    ['/sync/users', { items: [{}], sync_to_google_workspace: 'no' }, 'sync_to_google_workspace', 'sync_to_google_workspace must be true or false'],
   ])('%s %j: the refusal names %s', async (path, body, field, message) => {
     const res = await send('post', path, body);
     expect([res.status, res.body.error.code, res.body.error.details.fields]).toEqual([400, 'validation_failed', [{ field, message }]]);
   });
-  it('an upload without a type, an estimate without a count and an incomplete membership say what is missing', async () => {
+  it('an upload without a type says what is missing', async () => {
     const file = await request(app).post('/bulk/upload').attach('file', Buffer.from('email\n'), 'a.csv');
     expect(file.body.error.details.fields[0].field).toBe('operation_type');
-    expect((await send('get', '/sync/estimate')).body.error.details.fields[0]).toEqual({ field: 'item_count', message: 'item_count must be a positive number' });
-    for (const operation of [{ group_id: G, operation: 'add' }, { person_email: PERSON.email, operation: 'add' }]) {
-      const res = await send('post', '/sync/group-members', { operations: [operation] });
-      expect([res.status, res.body.error.message]).toEqual([400, 'Each operation must have person_email, group_id, and operation (add/remove)']);
-    }
   });
 });
 
@@ -311,37 +293,12 @@ describe('what is sent is read, stored and queued under the new names', () => {
     expect(update.params).toEqual([ID, JSON.stringify([PERSON])]);
   });
 
-  it('a sync of people, a suspension, a move and a membership reach Helios and Google', async () => {
+  it('an update answered at once reaches Google and Helios, its manager Google only', async () => {
     await send('post', '/sync/users', { items: [{ ...PERSON, manager_email: 'boss@example.test', google_workspace_id: 'g-pat' }] });
-    expect(updatePerson).toHaveBeenCalledWith(P, { first_name: 'Pat', last_name: 'Lee', department: 'Ops', job_title_name: 'Lead', organizational_unit: '/Ops' });
-    expect(googleBatch.bulkUpdateUsers.mock.calls[0][1]).toEqual([{ email: PERSON.email, googleWorkspaceId: 'g-pat', updates: {
+    expect(google.updateUser.mock.calls).toEqual([[ORG, 'g-pat', {
       firstName: 'Pat', lastName: 'Lee', job_title_name: 'Lead', department: 'Ops', managerEmail: 'boss@example.test', organizationalUnit: '/Ops',
-    } }]);
-    // Without Google the estimate leaves Google's time out.
-    const local = await send('post', '/sync/users', { items: [PERSON], sync_to_google_workspace: false });
-    expect(local.body.data.estimated_time.gw_estimate_seconds).toBe(0);
-    await send('post', '/sync/suspend', { person_emails: [PERSON.email] });
-    expect(googleBatch.bulkSuspendUsers.mock.calls[0].slice(0, 2)).toEqual([ORG, [PERSON.email]]);
-    await send('post', '/sync/move-ou', { person_emails: [PERSON.email], target_organizational_unit: '/New' });
-    expect(googleBatch.bulkMoveToOU.mock.calls[0].slice(0, 3)).toEqual([ORG, [PERSON.email], '/New']);
-  });
-
-  it.each(['add', 'remove'] as const)('a membership synced with "%s"', async (operation) => {
-    // Only what each row is given: the change itself is covered by the worker's tests below.
-    const change = jest.spyOn(bulkOperationsService as any, operation === 'add' ? 'addGroupMember' : 'removeGroupMember')
-      .mockImplementation(async () => ({ google_workspace: 'added' }));
-    const linked = await send('post', '/sync/group-members', { operations: [{ person_email: PERSON.email, group_id: G, operation }] });
-    expect(change.mock.calls).toEqual([[{ person_email: PERSON.email, group_id: G }, ORG]]);
-    expect(linked.body.data).toEqual({
-      total_operations: 1, failure_count: 0, local_results: { success_count: 1, failure_count: 0 },
-      google_workspace_results: { success_count: 1, failure_count: 0, synced: true },
-    });
-    const { gwResults } = await bulkOperationsService.processBulkGroupMembershipWithSync(ORG, [{ person_email: PERSON.email, group_id: G, operation }], P);
-    expect(gwResults).toEqual([{ group_id: G, person_email: PERSON.email, operation, success: true }]);
-    change.mockImplementation(async () => ({ google_workspace: 'not linked' }));
-    const local = await send('post', '/sync/group-members', { operations: [{ person_email: PERSON.email, group_id: G, operation }] });
-    expect(local.body.data.google_workspace_results.success_count).toBe(0);
-    change.mockRestore();
+    }]]);
+    expect(updatePerson.mock.calls).toEqual([[P, { first_name: 'Pat', last_name: 'Lee', department: 'Ops', job_title_name: 'Lead', organizational_unit: '/Ops' }]]);
   });
 });
 
@@ -476,20 +433,17 @@ describe('the Socket.IO messages', () => {
 });
 
 describe('an old name is refused', () => {
-  const BODY = { name: 'T', operation_type: 'user_update', items: [PERSON], template_data: [PERSON], person_emails: ['a@example.test'], target_organizational_unit: '/Ops' };
+  const BODY = { name: 'T', operation_type: 'user_update', items: [PERSON], template_data: [PERSON] };
   const OLD: Array<[Verb, string, string, string]> = [
     ['post', '/preview', 'operationType', 'operation_type'],
     ['post', '/execute', 'operationType', 'operation_type'], ['post', '/execute', 'operationName', 'operation_name'],
     ['post', '/templates', 'operationType', 'operation_type'], ['post', '/templates', 'templateData', 'template_data'], ['put', `/templates/${ID}`, 'templateData', 'template_data'],
-    ['post', '/sync/users', 'syncToGoogleWorkspace', 'sync_to_google_workspace'], ['post', '/sync/suspend', 'userEmails', 'person_emails'],
-    ['post', '/sync/move-ou', 'userEmails', 'person_emails'], ['post', '/sync/move-ou', 'targetOU', 'target_organizational_unit'],
-    ['post', '/sync/group-members', 'operationType', 'operation_type'],
-    ['get', '/sync/estimate', 'itemCount', 'item_count'], ['get', '/sync/estimate', 'syncToGoogleWorkspace', 'sync_to_google_workspace'],
+    ['post', '/sync/users', 'syncToGoogleWorkspace', 'sync_to_google_workspace'],
   ];
   const noNames = (res: { body: unknown }, ...names: string[]) => { for (const name of names) expect(JSON.stringify(res.body)).not.toContain(name); };
 
   it.each(OLD)('%s %s: %s', async (verb, path, oldName, newName) => {
-    const call = () => (verb === 'get' ? send(verb, `${path}?item_count=3&${oldName}=1`) : send(verb, path, { ...BODY, [oldName]: 'x' }));
+    const call = () => send(verb, path, { ...BODY, [oldName]: 'x' });
     const res = await call();
     expect([res.status, res.body.error.message]).toEqual([400, `${oldName} is no longer accepted; use ${newName}.`]);
     expect(sent).toEqual([]);
@@ -501,7 +455,7 @@ describe('an old name is refused', () => {
   });
 
   const ROWS: Array<[Verb, string, string]> = [
-    ['post', '/preview', 'items'], ['post', '/execute', 'items'], ['post', '/sync/users', 'items'], ['post', '/sync/group-members', 'operations'],
+    ['post', '/preview', 'items'], ['post', '/execute', 'items'], ['post', '/sync/users', 'items'],
     ['post', '/templates', 'template_data'], ['put', `/templates/${ID}`, 'template_data'],
   ];
   it.each(ROWS)('%s %s: in any row of %s', async (verb, path, list) => {

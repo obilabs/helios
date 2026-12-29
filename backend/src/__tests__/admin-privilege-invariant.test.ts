@@ -106,9 +106,6 @@ jest.unstable_mockModule('../services/csv-parser.service.js', () => ({
 jest.unstable_mockModule('../websocket/bulk-operations.gateway.js', () => ({
   bulkOperationEvents: { emitProgress: jest.fn(), emitCompleted: jest.fn(), emitFailed: jest.fn() },
 }));
-jest.unstable_mockModule('../services/google-workspace-batch.service.js', () => ({
-  googleWorkspaceBatchService: {},
-}));
 
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
 const { BulkOperationsService } = await import('../services/bulk-operations.service.js');
@@ -588,7 +585,7 @@ describe('last-admin guard', () => {
     });
     const service = new BulkOperationsService() as any;
     await expect(
-      service.suspendUser({ email: 'admin-2@corp.test' }, ORG_ID, false, 'admin-1')
+      service.suspendUser({ email: 'admin-2@corp.test' }, ORG_ID, 'admin-1')
     ).rejects.toThrow(/last administrator/i);
     expect(queriesMatching("status = 'suspended'")).toHaveLength(0);
   });

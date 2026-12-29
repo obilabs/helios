@@ -7,6 +7,9 @@
 import type { ValidationRule } from '../services/csv-parser.service.js';
 import { retiredJobTitleHeader } from './job-title.js';
 
+/** The most rows an update answered at once (POST /bulk/sync/users) takes; longer lists are queued. */
+export const MAX_ROWS_AT_ONCE = 100;
+
 interface BulkColumn extends Pick<ValidationRule, 'required' | 'type'> {
   name: string;
   /** The value in the template's example row. */
@@ -88,7 +91,7 @@ export function retiredBulkHeaders(operationType: string, headers: readonly stri
   });
 }
 
-/** Old names of an item's fields (a row of `items`, `operations` or a saved template) and the name to use. */
+/** Old names of an item's fields (a row of `items` or a saved template) and the name to use. */
 export const RETIRED_ITEM_FIELDS: Readonly<Record<string, string>> = {
   firstName: 'first_name',
   lastName: 'last_name',

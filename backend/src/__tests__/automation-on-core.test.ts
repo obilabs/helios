@@ -27,8 +27,7 @@ for (const m of ['listNamedConditions', 'getNamedCondition', 'createNamedConditi
   'validateConditions', 'testRule', 'getAvailableFacts', 'buildUserFacts']) rules[m] = fn();
 const bulk: Record<string, any> = {};
 for (const m of ['createBulkOperation', 'queueBulkOperation', 'getBulkOperation', 'getBulkOperations', 'createTemplate', 'getTemplates',
-  'getTemplate', 'updateTemplate', 'deleteTemplate', 'estimateBulkOperationTime', 'processBulkUserUpdatesWithSync',
-  'processBulkSuspendWithSync', 'processBulkMoveOUWithSync', 'processBulkGroupMembershipWithSync']) bulk[m] = fn();
+  'getTemplate', 'updateTemplate', 'deleteTemplate', 'updatePeople']) bulk[m] = fn();
 const csv: Record<string, any> = {};
 for (const m of ['parseCSV', 'validateData', 'transformToSystemFormat', 'generateTemplate', 'exportToCSV']) csv[m] = fn();
 const quality: Record<string, any> = {};
@@ -119,7 +118,7 @@ const RULE: Record<string, any> = { id: ID, name: 'Rule', ruleType: 'dynamic_gro
 const VALIDATION: Record<string, any> = { valid: true, errors: [], warnings: [] };
 const OPERATION: Record<string, any> = { id: ID, organization_id: 'org-1', operation_type: 'user_update', status: 'pending', total_items: 4, processed_items: 1, success_count: 1, failure_count: 0 };
 const TEMPLATE: Record<string, any> = { id: ID, organization_id: 'org-1', name: 'Template', operation_type: 'user_update', template_data: [] };
-const SYNC: Record<string, any> = { failureCount: 0, localResults: [{ success: true }], gwResults: [{ success: true }] };
+const ROW = { email: 'a@example.com', success: true, person_id: 'p-1', google_workspace: 'updated' };
 const SCENARIO: Record<string, any> = { key: 'custom-one', name: 'Custom', source: 'custom', disabled: false, baseKey: null, settings: {} };
 const CREATED: Record<string, any> = { outcome: 'verified', scenarioKey: 'custom-one', group: { id: 'gid-1', email: 'team@example.com' }, steps: [], mismatches: [], warnings: [], manualSteps: [], emailChecklist: [] };
 const QUALITY: Record<string, any> = { managed: 2, orphaned: [{ value: 'Sales', count: 2 }], unmapped: 1 };
@@ -156,10 +155,7 @@ beforeEach(() => {
   bulk.getTemplate.mockImplementation(async (id: string) => { uuidColumn(id); return TEMPLATE; });
   bulk.updateTemplate.mockImplementation(async (id: string) => { uuidColumn(id); return TEMPLATE; });
   bulk.deleteTemplate.mockImplementation(async (id: string) => { uuidColumn(id); });
-  bulk.estimateBulkOperationTime.mockReturnValue({ seconds: 4 });
-  for (const m of ['processBulkUserUpdatesWithSync', 'processBulkSuspendWithSync', 'processBulkMoveOUWithSync', 'processBulkGroupMembershipWithSync']) {
-    bulk[m].mockResolvedValue(SYNC);
-  }
+  bulk.updatePeople.mockResolvedValue([ROW]);
   csv.parseCSV.mockReturnValue({ success: true, data: [{ email: 'a@example.com' }], headers: ['email'], errors: [] });
   csv.validateData.mockReturnValue({ success: true, data: [{ email: 'a@example.com' }], errors: [], meta: { total_rows: 1, valid_rows: 1, error_rows: 0 } });
   csv.transformToSystemFormat.mockReturnValue([{ email: 'a@example.com' }]);
@@ -242,10 +238,6 @@ const ROUTES: Route[] = [
   ['put', `${B}/templates/${ID}`, 'admin:full', { name: 'Renamed' }],
   ['delete', `${B}/templates/${ID}`, 'admin:full'],
   ['post', `${B}/sync/users`, 'admin:full', { items: [{ email: 'a@example.com' }] }],
-  ['post', `${B}/sync/suspend`, 'admin:full', { person_emails: ['a@example.com'] }],
-  ['post', `${B}/sync/move-ou`, 'admin:full', { person_emails: ['a@example.com'], target_organizational_unit: '/Sales' }],
-  ['post', `${B}/sync/group-members`, 'admin:full', { operations: [{ person_email: 'a@example.com', group_id: 'g1', operation: 'add' }] }],
-  ['get', `${B}/sync/estimate?item_count=10`, 'admin:full'],
   // group scenarios (8)
   ['get', G, 'groups:read'],
   ['get', `${G}/status`, 'groups:read'],
@@ -373,20 +365,9 @@ const OUTCOMES: Case[] = [
   withCase('update template: missing (500, as before)', 500, 'internal_error', throws(bulk.updateTemplate, 'Template not found'), 'put', `${B}/templates/${ID}`, {}),
   withCase('delete template: missing (500, as before)', 500, 'internal_error', throws(bulk.deleteTemplate, 'Template not found'), 'delete', `${B}/templates/${ID}`),
   withCase('sync users: no items', 400, 'validation_failed', none, 'post', `${B}/sync/users`, { items: [] }),
-  withCase('sync users: some failed (still 200)', 200, '', resolves(bulk.processBulkUserUpdatesWithSync, { failureCount: 1, localResults: [{ success: false }], gwResults: [] }),
+  withCase('sync users: some failed (still 200)', 200, '', resolves(bulk.updatePeople, [{ email: 'a@example.com', success: false, error: 'User not found' }]),
     'post', `${B}/sync/users`, { items: [{}] }),
-  withCase('sync users: throws', 500, 'internal_error', throws(bulk.processBulkUserUpdatesWithSync, GOOGLE_TEXT), 'post', `${B}/sync/users`, { items: [{}] }),
-  withCase('sync suspend: no emails', 400, 'validation_failed', none, 'post', `${B}/sync/suspend`, {}),
-  withCase('sync suspend: throws', 500, 'internal_error', throws(bulk.processBulkSuspendWithSync, GOOGLE_TEXT), 'post', `${B}/sync/suspend`, { person_emails: ['a@example.com'] }),
-  withCase('sync move: no emails', 400, 'validation_failed', none, 'post', `${B}/sync/move-ou`, { target_organizational_unit: '/x' }),
-  withCase('sync move: no OU', 400, 'validation_failed', none, 'post', `${B}/sync/move-ou`, { person_emails: ['a@example.com'] }),
-  withCase('sync move: throws', 500, 'internal_error', throws(bulk.processBulkMoveOUWithSync, GOOGLE_TEXT), 'post', `${B}/sync/move-ou`, { person_emails: ['a@example.com'], target_organizational_unit: '/x' }),
-  withCase('sync members: none', 400, 'validation_failed', none, 'post', `${B}/sync/group-members`, { operations: [] }),
-  withCase('sync members: bad one', 400, 'validation_failed', none, 'post', `${B}/sync/group-members`, { operations: [{ person_email: 'a@example.com' }] }),
-  withCase('sync members: throws', 500, 'internal_error', throws(bulk.processBulkGroupMembershipWithSync, GOOGLE_TEXT), 'post', `${B}/sync/group-members`,
-    { operations: [{ person_email: 'a@example.com', group_id: 'g', operation: 'remove' }] }),
-  withCase('estimate: no count', 400, 'validation_failed', none, 'get', `${B}/sync/estimate`),
-  withCase('estimate: throws', 500, 'internal_error', throwsSync(bulk.estimateBulkOperationTime), 'get', `${B}/sync/estimate?item_count=3`),
+  withCase('sync users: throws', 500, 'internal_error', throws(bulk.updatePeople, GOOGLE_TEXT), 'post', `${B}/sync/users`, { items: [{}] }),
   // Group scenarios
   withCase('scenarios: flag off', 404, 'not_found', resolves(flags.isEnabled, false), 'get', G),
   withCase('scenarios: throws', 500, 'internal_error', throws(scenarios.list), 'get', G),
@@ -453,7 +434,7 @@ const ALL = [...REFUSALS, ...SUCCESSES, ...OUTCOMES];
 
 describe('automation, bulk, group scenario and data quality routes: statuses (the same before and after the move)', () => {
   it('covers every handler of the four routers', () => {
-    expect(new Set(ROUTES.map(([verb, path]) => `${verb} ${path}`)).size).toBe(50);
+    expect(new Set(ROUTES.map(([verb, path]) => `${verb} ${path}`)).size).toBe(46);
   });
 
   it.each(ALL.map((c) => [c.name, c] as const))('%s', async (_n, c) => {
@@ -580,13 +561,12 @@ describe('automation, bulk, group scenario and data quality routes: core reply s
       .toEqual({ data: { bulk_operation_id: ID, status: 'pending', total_items: 4 } });
   });
 
-  it('bulk: a sync with failures still answers 200, with failure_count in `data`', async () => {
-    bulk.processBulkSuspendWithSync.mockResolvedValue({ failureCount: 1, localResults: [{ success: false }], gwResults: [{ success: true }] });
-    const res = await send('post', `${B}/sync/suspend`, 'admin', { person_emails: ['a@example.com'] });
-    expect([res.status, res.body]).toEqual([200, { data: {
-      total_items: 1, failure_count: 1, local_results: { success_count: 0, failure_count: 1 },
-      google_workspace_results: { success_count: 1, failure_count: 0, synced: true },
-    } }]);
+  it('bulk: an update with failures still answers 200, and says what became of each row', async () => {
+    const failed = { email: 'b@example.com', success: false, error: 'User not found: b@example.com' };
+    bulk.updatePeople.mockResolvedValue([ROW, failed]);
+    const items = [{ email: 'a@example.com' }, { email: 'b@example.com' }];
+    const res = await send('post', `${B}/sync/users`, 'admin', { items });
+    expect([res.status, res.body]).toEqual([200, { data: { total_items: 2, success_count: 1, failure_count: 1, results: [ROW, failed] } }]);
   });
 
   it('bulk: the CSV template and export are still the file itself', async () => {

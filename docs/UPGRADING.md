@@ -181,6 +181,41 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   offboarding policy cannot be used.
 - An assistant (MCP) tool that only reads, or that takes no body, refuses an
   argument it does not have and names the ones it takes.
+- **An identifier that names more than one person is checked against each of
+  them.** An address can be one person's in Helios and also an alias, sign-in
+  name or proxy address of someone else's Google Workspace or Microsoft 365
+  account. An action that names a person by such an address, the Google and
+  Microsoft proxies included, now needs the right to act on everyone it names;
+  otherwise it is refused with 403 (`owner_only`, `admin_only` or
+  `target_refused`), or with 409 when it would take the last owner's or last
+  administrator's access away. The message says when the refusal is about
+  someone else who has the address, without saying who. Name the person by
+  their id to act on that person alone. A deleted person still counts as named
+  by their address, so an address that was used again names both. An id is read
+  the same in capitals, in braces or without hyphens.
+- **Fewer `/api/v1/bulk/sync` routes; use the bulk operations routes.**
+  `POST /bulk/sync/suspend`, `/bulk/sync/move-ou` and `/bulk/sync/group-members`
+  and `GET /bulk/sync/estimate` are removed, and the assistant (MCP) tools made
+  from them with them. No screen used them. Send the same changes to
+  `POST /bulk/execute`: `user_suspend`; `user_update` with
+  `organizational_unit`; `group_membership_add` or `group_membership_remove`.
+  `GET /bulk/status/{id}` says what became of each row, and
+  `POST /bulk/preview` gives an estimate.
+  - `POST /bulk/sync/users` stays, and works one row at a time: a row that is
+    refused, or that Google does not accept, changes nothing. It answers
+    `total_items`, `success_count`, `failure_count` and `results`, one entry for
+    each row with `email`, `success` and either `person_id` and
+    `google_workspace` (`updated`, `not linked` or `not sent`) or `error`; it no
+    longer answers `local_results`, `google_workspace_results` or
+    `estimated_time`. Google is changed only for a person with a linked account.
+    A `google_workspace_id` that is not that account, or a `manager_email` with
+    no account to set it on, fails the row. `sync_to_google_workspace: false`
+    changes Helios only. It takes at most 100 rows (400 above that; use
+    `POST /bulk/execute`), and each row has an audit entry
+    (`bulk_operation.user_update`), as a queued row has.
+  - A row's `error`, here and in `GET /bulk/status/{id}`, no longer repeats
+    Google's or the database's own words: they are in the server log. When
+    Google took a change that Helios could not save, the row says so.
 - **The AI model server's address is checked when Helios connects.** Addresses
   on this machine and on your own network keep working, over http and https.
   - The name in the address is looked up when the settings are saved and again
@@ -576,28 +611,24 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     a whole: the message names each such column and the name to use. Download
     the template again from the Bulk Operations page, or rename the columns in
     the files you keep.
-  - Requests: `operation_type`, `operation_name`, `template_data`,
-    `person_emails` (it was `userEmails`), `target_organizational_unit` (it was
-    `targetOU`), `sync_to_google_workspace` and `item_count`.
-  - Rows sent as JSON (`items`, `operations` and `template_data`): `first_name`,
-    `last_name`, `organizational_unit`, `manager_email`, `google_workspace_id`,
+  - Requests: `operation_type`, `operation_name`, `template_data` and
+    `sync_to_google_workspace`.
+  - Rows sent as JSON (`items` and `template_data`): `first_name`, `last_name`,
+    `organizational_unit`, `manager_email`, `google_workspace_id`,
     `person_id`, `person_email`, `group_id`, `group_email`, `group_name` and
     `member_type`.
   - Replies: an operation has `operation_type`, `total_items`,
     `processed_items`, `success_count`, `failure_count`, `created_at` and the
     others; starting one answers `bulk_operation_id`. An upload's `meta` has
-    `total_rows`, `valid_rows` and `error_rows`. The `/sync/*` routes answer
-    `local_results` and `google_workspace_results`, and `/sync/estimate`
-    answers `local_estimate_seconds`, `gw_estimate_seconds`,
-    `total_estimate_seconds` and `total_estimate_minutes`. The stored result of
-    a row has `person_id`, `group_id` and `google_workspace`.
+    `total_rows`, `valid_rows` and `error_rows`. The stored result of a row has
+    `person_id`, `group_id` and `google_workspace`.
   - Socket.IO: `bulk:subscribe`, `bulk:unsubscribe` and `bulk:status` take
     `operation_id`. Progress, completed and failed messages have
     `bulk_operation_id`, `organization_id`, `total_items`, `processed_items`,
     `success_count` and `failure_count`; the organization-wide ones have
     `operation_id`. Event names do not change.
   - Assistant tools: the names do not change, but the arguments of the bulk
-    ones do, as above (for example `person_emails` and `item_count`).
+    ones do, as above (for example `operation_type`).
   - Let running bulk operations finish before updating. One still waiting in
     the queue from an earlier build does not run. A template saved by an
     earlier build with old column names loads, but running it is refused with
@@ -1401,8 +1432,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     404 `not_found`.
   - `POST /bulk/upload` answers `{ "data": { "valid", "rows", "errors",
     "meta", "headers" } }` (was `success`, `data`, `errors`, `meta`), still
-    200 whether or not every row passed. The `/bulk/sync/*` routes answer
-    their counts and results inside `data`. Creating a group from a scenario
+    200 whether or not every row passed. `POST /bulk/sync/users` answers
+    its counts and results inside `data`. Creating a group from a scenario
     still answers 201 when Google's read-back matched and 207 when it did
     not; the 207 body is `{ "data": ... }` with `outcome` `partial` or
     `mismatch` (it had a top-level `error`).
