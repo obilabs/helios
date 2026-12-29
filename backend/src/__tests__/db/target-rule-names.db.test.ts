@@ -229,6 +229,15 @@ run('An identifier that names more than one person (real database)', () => {
     });
   });
 
+  it('an account whose address is not its person\'s is named by it too', async () => {
+    const other = await person('other');
+    const address = `account-only@${domain}`;
+    await db.query('UPDATE accounts SET email = $2 WHERE id = $1', [other.id, address]);
+    for (const key of [address, address.toUpperCase(), other.email]) {
+      expect(await guard.checkTarget(admin.id, key)).toEqual({ ok: true, personId: other.id });
+    }
+  });
+
   it('someone who was deleted is still one of the people an address names', async () => {
     const { setBuiltInRole } = await import('../../lib/role-store.js');
     const left = await person('left');
