@@ -54,9 +54,6 @@ export interface BulkRowResult {
   error?: string;
 }
 
-/** The most rows an update answered at once takes; longer lists are queued. */
-export const MAX_ROWS_AT_ONCE = 100;
-
 /** What the Google Workspace service answers when Helios itself is not set up to ask Google. */
 const NOT_SET_UP = ['Google Workspace not configured', 'Admin email not configured'];
 

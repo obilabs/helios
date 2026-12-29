@@ -1,14 +1,14 @@
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
-import { bulkOperationsService, MAX_ROWS_AT_ONCE } from '../services/bulk-operations.service.js';
+import { bulkOperationsService } from '../services/bulk-operations.service.js';
 import { csvParserService } from '../services/csv-parser.service.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
 import { fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
 import { invalid, orgOf } from '../lib/signature-replies.js';
-import { bulkValidationRules, retiredBulkHeaders, RETIRED_ITEM_FIELDS } from '../lib/bulk-fields.js';
+import { MAX_ROWS_AT_ONCE, bulkValidationRules, retiredBulkHeaders, RETIRED_ITEM_FIELDS } from '../lib/bulk-fields.js';
 import { refuseRetiredNames, retiredNameMessage, retiredNamesCheck } from '../lib/retired-names.js';
 
 const router = Router();

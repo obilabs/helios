@@ -191,6 +191,10 @@ run('An identifier that names more than one person (real database)', () => {
       }
       // By id it is the ordinary person alone.
       expect(await guard.checkTarget(admin.id, holder.id)).toEqual({ ok: true, personId: holder.id });
+      // The message says the refusal is about someone else, and does not say who.
+      const shared = await guard.checkTarget(admin.id, address);
+      expect(shared.error).toBe('This address also belongs to someone else, and this cannot be done to them. Name the person by their id.');
+      expect((await guard.checkTarget(admin.id, owner.id)).error).toBe('Only an owner can change an owner.');
     });
 
     it('an administrator: a technician may not act on it, an administrator may', async () => {

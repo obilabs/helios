@@ -81,8 +81,8 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
     return { id, email, google };
   }
 
-  const post = (path: string, body: object) =>
-    request(app).post(`/bulk${path}`).set({ Cookie: `session=${admin.id}` }).send(body);
+  const post = (path: string, body: object, as = admin) =>
+    request(app).post(`/bulk${path}`).set({ Cookie: `session=${as.id}` }).send(body);
   const statusOf = async (p: Person) => (await db.query('SELECT status FROM accounts WHERE id = $1', [p.id])).rows[0].status;
   const profileOf = async (p: Person) =>
     (await db.query('SELECT department, organizational_unit FROM person_directory WHERE id = $1', [p.id])).rows[0];
@@ -91,8 +91,8 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
   const updates = () => calls.filter((c) => c.method === 'users.update').map((c) => c.args);
 
   /** Queues an operation through the route, runs it as the worker does and answers its rows. */
-  async function runQueued(operationType: string, items: object[]): Promise<Array<{ success: boolean; result?: any; error?: string }>> {
-    const res = await post('/execute', { operation_type: operationType, items });
+  async function runQueued(operationType: string, items: object[], as = admin): Promise<Array<{ success: boolean; result?: any; error?: string }>> {
+    const res = await post('/execute', { operation_type: operationType, items }, as);
     expect(res.status).toBe(200);
     expect(calls).toEqual([]);
     const { bulkOperationsService } = await import('../../services/bulk-operations.service.js');
@@ -163,11 +163,11 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
     };
     const unchanged: Record<string, string | null> = { department: null, organizational_unit: null };
 
-    it('a row Google refuses changes nothing in Helios, and the reply carries the reason', async () => {
+    it('a row Google refuses changes nothing in Helios, and the reply says so without Google\'s own words', async () => {
       const ordinary = await person('ordinary');
       refusedByGoogle = ordinary.google;
       const row = await update({ email: ordinary.email, organizational_unit: '/Moved' });
-      expect(row).toEqual({ email: ordinary.email, success: false, error: expect.stringMatching(/Google Workspace refused.*Not authorized.*Nothing was changed/) });
+      expect(row).toEqual({ email: ordinary.email, success: false, error: `Google Workspace refused the change for ${ordinary.email}. Nothing was changed. The server log has the reason.` });
       expect(await profileOf(ordinary)).toEqual(unchanged);
     });
 
@@ -226,6 +226,48 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
       expect(await update({ email: unlinked.email, department: 'a\u0000b' })).toEqual({ email: unlinked.email, success: false, error: 'Helios could not save this row' });
     });
 
+    it('a change Google took and Helios could not save says exactly that', async () => {
+      const ordinary = await person('ordinary');
+      const said = 'Google Workspace was changed, but Helios could not save the change. The server log has the reason.';
+      const item = { email: ordinary.email, department: 'a\u0000b' };
+      expect(await update(item)).toEqual({ email: ordinary.email, success: false, error: said });
+      expect(updates()).toHaveLength(1);
+      calls = [];
+      expect((await runQueued('user_update', [item]))[0]).toMatchObject({ success: false, error: said });
+      expect(updates()).toHaveLength(1);
+      expect(await profileOf(ordinary)).toEqual(unchanged);
+    });
+
+    it('each row has the audit entry a queued row has', async () => {
+      const ordinary = await person('ordinary');
+      const items = [owner, ordinary].map(({ email }) => ({ email, department: 'Moved' }));
+      const entries = async () => (await db.query(
+        `SELECT action, actor_type, actor_id, target_type, target_identifier, outcome, changes_after->'fields' AS fields
+           FROM audit_events WHERE action = 'bulk_operation.user_update' AND target_identifier = ANY($1) ORDER BY occurred_at, outcome`,
+        [[owner.email, ordinary.email]])).rows;
+      const earlier = (await entries()).length;
+      expect((await post('/sync/users', { items })).status).toBe(200);
+      const answered = (await entries()).slice(earlier);
+      expect(answered).toEqual([owner, ordinary].map(({ email }, i) => ({
+        action: 'bulk_operation.user_update', actor_type: 'account', actor_id: admin.id, target_type: 'person',
+        target_identifier: email, outcome: i === 0 ? 'failure' : 'success', fields: ['department'],
+      })));
+      await runQueued('user_update', items);
+      expect((await entries()).slice(earlier + 2)).toEqual(answered);
+    });
+
+    it('a list longer than the limit is refused whole, and pointed to the queue', async () => {
+      const { MAX_ROWS_AT_ONCE } = await import('../../lib/bulk-fields.js');
+      const res = await post('/sync/users', { items: Array.from({ length: MAX_ROWS_AT_ONCE + 1 }, () => ({ email: admin.email, department: 'Moved' })) });
+      expect([res.status, res.body.error.code]).toEqual([400, 'validation_failed']);
+      expect(res.body.error.details.fields).toEqual([{ field: 'items', message: `At most ${MAX_ROWS_AT_ONCE} rows at once. Send a longer list to /api/v1/bulk/execute.` }]);
+      expect(calls).toEqual([]);
+      expect(await profileOf(admin)).toEqual(unchanged);
+      const { swaggerSpec } = await import('../../config/swagger.js');
+      const body = (swaggerSpec as any).paths['/api/v1/bulk/sync/users'].post.requestBody.content['application/json'].schema;
+      expect(body.properties.items.maxItems).toBe(MAX_ROWS_AT_ONCE);
+    });
+
     it('a row that is not an object or changes nothing fails on its own', async () => {
       const ordinary = await person('ordinary');
       const res = await post('/sync/users', { items: [null, { email: ordinary.email }, { email: ordinary.email, department: 'Moved' }] });
@@ -242,6 +284,13 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
       expect(named()).toEqual([ordinary.google]);
       expect(updates()).toEqual([{ userKey: ordinary.google, requestBody: { suspended: true } }]);
       expect(await Promise.all([statusOf(owner), statusOf(ordinary)])).toEqual(['active', 'suspended']);
+    });
+
+    it('user_suspend: the last owner keeps their access', async () => {
+      const [row] = await runQueued('user_suspend', [{ email: owner.email }], owner);
+      expect(row).toMatchObject({ success: false, error: expect.stringContaining('This is the last owner.') });
+      expect(calls).toEqual([]);
+      expect(await statusOf(owner)).toBe('active');
     });
 
     it('user_update moves people to an organizational unit, row by row', async () => {
@@ -262,13 +311,20 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
       );
       const items = [owner, ordinary].map(({ email }) => ({ person_email: email, group_id: group.rows[0].id }));
       const members = async () => (await db.query('SELECT person_id FROM group_members WHERE group_id = $1', [group.rows[0].id])).rows.map((r: { person_id: string }) => r.person_id);
-      for (const [type, after] of [['group_membership_add', [ordinary.id]], ['group_membership_remove', []]] as const) {
+      const change = async (type: string) => {
         calls = [];
         const rows = await runQueued(type, items);
         expect(rows.map((r) => r.success)).toEqual([false, true]);
+        expect(rows[0].error).toContain('Only an owner can change an owner.');
         expect(named()).toEqual([ordinary.email]);
-        expect(await members()).toEqual(after);
-      }
+      };
+      await change('group_membership_add');
+      expect(await members()).toEqual([ordinary.id]);
+      // The owner is a member too, so taking them out would work if the row were allowed.
+      const { addGroupMember } = await import('../../lib/group-members.js');
+      await addGroupMember({ groupId: group.rows[0].id, personId: owner.id, actorId: owner.id, source: 'synced', role: 'member', context: { actorType: 'account', reason: 'test' } });
+      await change('group_membership_remove');
+      expect(await members()).toEqual([owner.id]);
     });
   });
 

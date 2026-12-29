@@ -7,6 +7,9 @@
 import type { ValidationRule } from '../services/csv-parser.service.js';
 import { retiredJobTitleHeader } from './job-title.js';
 
+/** The most rows an update answered at once (POST /bulk/sync/users) takes; longer lists are queued. */
+export const MAX_ROWS_AT_ONCE = 100;
+
 interface BulkColumn extends Pick<ValidationRule, 'required' | 'type'> {
   name: string;
   /** The value in the template's example row. */

@@ -59,7 +59,7 @@ describe('bulk operations and Google Workspace', () => {
     linked('g-123');
     updateUser.mockResolvedValue({ success: false, error: 'Invalid Input' });
 
-    await expect(run('user_update', { email: 'a@corp.test', job_title_name: 'Lead' })).rejects.toThrow(/Google Workspace refused.*Invalid Input.*Nothing was changed/);
+    await expect(run('user_update', { email: 'a@corp.test', job_title_name: 'Lead' })).rejects.toThrow(/^Google Workspace refused the change for a@corp\.test\. Nothing was changed\. The server log has the reason\.$/);
     expect(wrote('UPDATE people SET')).toBe(false);
   });
 
@@ -103,7 +103,7 @@ describe('bulk operations and Google Workspace', () => {
   it('suspend: when Google refuses, the user is not marked suspended in Helios', async () => {
     linked('g-123');
     suspendUser.mockResolvedValue({ success: false, error: 'Not Authorized' });
-    await expect(run('user_suspend', { email: 'a@corp.test' })).rejects.toThrow(/refused to suspend.*Nothing was changed/);
+    await expect(run('user_suspend', { email: 'a@corp.test' })).rejects.toThrow(/^Google Workspace refused to suspend a@corp\.test\. Nothing was changed\. The server log has the reason\.$/);
     expect(wrote('helios_suspend_account')).toBe(false);
     expect(wrote('core_end_sessions')).toBe(false);
   });
