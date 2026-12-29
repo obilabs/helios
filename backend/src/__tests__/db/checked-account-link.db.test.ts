@@ -375,52 +375,88 @@ type Fields = Record<string, unknown>;
       expect(keys('members.insert')).toEqual([outside.email]);
     });
 
-    it('transfer: from and to linked accounts of people the actor may change', async () => {
-      const [from, to, unlinked] = [await world.person('from', { google: true }), await world.person('to', { google: true }), await world.person('unlinked')];
-      const transfer = (source: TestPerson, named: string) => post(world.admin, `organization/users/${source.id}/transfer`, { to_person_id: named, applications: ['drive'] });
-      expect(code(await transfer(from, randomUUID()))).toEqual([404, 'not_found']);
-      expect(code(await transfer(from, 'someone@elsewhere.example'))).toEqual([404, 'not_found']);
-      expect(code(await transfer(from, world.owner.id))).toEqual([403, 'owner_only']);
-      expect(code(await transfer(from, unlinked.id))).toEqual([400, 'invalid_request']);
-      expect(code(await transfer(unlinked, to.id))).toEqual([400, 'invalid_request']);
-      expect(code(await post(world.admin, `organization/users/${from.id}/block`, { data_transfer: { enabled: true, transfer_to: world.owner.email, items: ['drive'] } })))
-        .toEqual([403, 'owner_only']);
-      expect(await world.statusOf(from.id)).toBe('active');
-      expect(vendors.changes()).toEqual([]);
-      for (const named of [to.id, to.email]) {
-        vendors.clear();
-        const res = await transfer(from, named);
-        expect(res.body.data).toMatchObject({ source_email: from.email, target_email: to.email, status: 'initiated' });
-        expect(vendors.changes().map((c) => [c.args.oldOwnerUserId, c.args.newOwnerUserId])).toEqual([[from.googleId, to.googleId]]);
-      }
-    });
-
-    it('moving reports: the new manager is in the organization and one the actor may change', async () => {
-      const [manager, report, next] = [await world.person('manager'), await world.person('report'), await world.person('next')];
-      const gone = await world.person('gone');
-      await world.db.query('UPDATE people SET deleted_at = now() WHERE id = $1', [gone.id]);
-      await world.db.query('UPDATE people SET reports_to_id = $2 WHERE id = $1', [report.id, manager.id]);
-      const managerOf = async () => (await world.db.query('SELECT reports_to_id FROM people WHERE id = $1', [report.id])).rows[0].reports_to_id;
-      const one = (id: string) => ({ mode: 'all_to_one', target_manager_id: id });
-      const each = (id: string | null) => ({ mode: 'individual', assignments: [{ report_id: report.id, new_manager_id: id }] });
-      const path = `${USERS}/${manager.id}`;
-      const ways: Array<[TestPerson, (body: object) => request.Test]> = [
-        [world.technician, (body) => request(app).post(`${path}/reassign-reports`).send(body)],
-        [world.admin, (body) => request(app).patch(`${path}/status`).send({ status: 'suspended', reassign_reports: body })],
-        [world.admin, (body) => request(app).delete(path).send({ reassign_reports: body })],
+    it('transfer: from a person the actor may change, to anyone else in the organization with a linked account', async () => {
+      const [from, to, unlinked, gone] = [
+        await world.person('from', { google: true }), await world.person('to', { google: true }), await world.person('unlinked'), await world.person('gone', { google: true }),
       ];
-      for (const [actor, send] of ways) {
-        for (const body of [one, each]) {
-          expect(code(await send(body(randomUUID())).set(as(actor)))).toEqual([404, 'not_found']);
-          for (const nobody of [next.email, gone.id]) expect(code(await send(body(nobody)).set(as(actor)))).toEqual([404, 'not_found']);
-          expect(code(await send(body(world.owner.id)).set(as(actor)))).toEqual([403, 'owner_only']);
+      await world.db.query('UPDATE people SET deleted_at = now() WHERE id = $1', [gone.id]);
+      const transfer = (source: TestPerson, named: string, actor = world.admin) =>
+        post(actor, `organization/users/${source.id}/transfer`, { to_person_id: named, applications: ['drive'] });
+      const block = (source: TestPerson, named: string) =>
+        post(world.admin, `organization/users/${source.id}/block`, { data_transfer: { enabled: true, transfer_to: named, items: ['drive'] } });
+      for (const send of [transfer, block]) {
+        for (const nobody of [randomUUID(), 'someone@elsewhere.example', gone.id, gone.email]) expect(code(await send(from, nobody))).toEqual([404, 'not_found']);
+        for (const wrong of [unlinked.id, from.id, from.email]) expect(code(await send(from, wrong))).toEqual([400, 'invalid_request']);
+      }
+      expect(code(await transfer(unlinked, to.id))).toEqual([400, 'invalid_request']);
+      // The person the data comes from is judged; the technician role does not hold data_transfers:write.
+      expect(code(await transfer(world.owner, to.id))).toEqual([403, 'owner_only']);
+      const technician = await transfer(from, world.owner.id, world.technician);
+      expect([technician.status, technician.body.error.details]).toEqual([403, expect.objectContaining({ permission: 'data_transfers:write' })]);
+      expect(await world.statusOf(from.id)).toBe('active');
+      expect(vendors.calls).toEqual([]);
+      const moved = () => vendors.changes().filter((c) => c.args?.newOwnerUserId).map((c) => [c.args.oldOwnerUserId, c.args.newOwnerUserId]);
+      for (const receiver of [to, world.owner]) {
+        for (const named of [receiver.id, receiver.email]) {
+          vendors.clear();
+          const res = await transfer(from, named);
+          expect([res.status, res.body.data]).toEqual([200, expect.objectContaining({ source_email: from.email, target_email: receiver.email, status: 'initiated' })]);
+          expect(moved()).toEqual([[from.googleId, receiver.googleId]]);
         }
       }
-      expect(await managerOf()).toBe(manager.id);
-      expect((await ways[0]![1](one(next.id)).set(as(world.technician))).body.data.reassigned_count).toBe(1);
-      expect(await managerOf()).toBe(next.id);
-      expect((await post(world.technician, `organization/users/${next.id}/reassign-reports`, each(null))).body.data.reassigned_count).toBe(1);
-      expect(await managerOf()).toBeNull();
+      vendors.clear();
+      expect((await block(from, world.owner.email)).status).toBe(200);
+      expect(moved()).toEqual([[from.googleId, world.owner.googleId]]);
+      expect(await world.statusOf(from.id)).toBe('suspended');
+    });
+
+    describe('moving reports', () => {
+      const one = (_report: string, to: string | null) => ({ mode: 'all_to_one', target_manager_id: to });
+      const each = (report: string, to: string | null) => ({ mode: 'individual', assignments: [{ report_id: report, new_manager_id: to }] });
+      /** The three routes that move reports, each as someone whose role allows it. */
+      const ways: Array<[string, () => TestPerson, (manager: TestPerson, body: object) => request.Test]> = [
+        ['reassign-reports, a technician', () => world.technician, (m, body) => request(app).post(`${USERS}/${m.id}/reassign-reports`).send(body)],
+        ['reassign-reports, an administrator', () => world.admin, (m, body) => request(app).post(`${USERS}/${m.id}/reassign-reports`).send(body)],
+        ['suspend', () => world.admin, (m, body) => request(app).patch(`${USERS}/${m.id}/status`).send({ status: 'suspended', reassign_reports: body })],
+        ['delete', () => world.admin, (m, body) => request(app).delete(`${USERS}/${m.id}`).send({ reassign_reports: body })],
+      ];
+      const reportsTo = (report: TestPerson, manager: TestPerson) => world.db.query('UPDATE people SET reports_to_id = $2 WHERE id = $1', [report.id, manager.id]);
+      const managerOf = async (report: TestPerson) => (await world.db.query('SELECT reports_to_id FROM people WHERE id = $1', [report.id])).rows[0].reports_to_id;
+
+      it.each(ways)('%s: the new manager is anyone in the organization, an owner too', async (_name, actor, send) => {
+        const gone = await world.person('gone');
+        await world.db.query('UPDATE people SET deleted_at = now() WHERE id = $1', [gone.id]);
+        for (const body of [one, each]) {
+          for (const next of [await world.person('next'), world.owner]) {
+            const [manager, report] = [await world.person('manager'), await world.person('report')];
+            await reportsTo(report, manager);
+            for (const nobody of [randomUUID(), next.email, gone.id]) {
+              expect(code(await send(manager, body(report.id, nobody)).set(as(actor())))).toEqual([404, 'not_found']);
+            }
+            await send(manager, body(report.id, manager.id)).set(as(actor()));
+            expect([await managerOf(report), await world.statusOf(manager.id)]).toEqual([manager.id, 'active']);
+            const res = await send(manager, body(report.id, next.id)).set(as(actor()));
+            expect([res.status, await managerOf(report)]).toEqual([200, next.id]);
+          }
+        }
+      });
+
+      it.each(ways)('%s: a report the actor may not change stays where they are', async (_name, actor, send) => {
+        const [manager, next, second] = [await world.person('manager'), await world.person('next'), await world.person('second', { role: 'owner' })];
+        await reportsTo(second, manager);
+        for (const body of [one, each]) {
+          const res = await send(manager, body(second.id, next.id)).set(as(actor()));
+          expect(code(res)).toEqual([403, 'owner_only']);
+          expect([await managerOf(second), await world.statusOf(manager.id)]).toEqual([manager.id, 'active']);
+        }
+      });
+
+      it('a report can be left without a manager', async () => {
+        const [manager, report] = [await world.person('manager'), await world.person('report')];
+        await reportsTo(report, manager);
+        expect((await post(world.technician, `organization/users/${manager.id}/reassign-reports`, each(report.id, null))).body.data.reassigned_count).toBe(1);
+        expect(await managerOf(report)).toBeNull();
+      });
     });
   });
 

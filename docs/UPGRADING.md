@@ -179,10 +179,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     not answer for the account, the person is blocked in Helios and the Google
     steps are listed as failed.
   - `to_person_id` of `POST /organization/users/{id}/transfer`, and
-    `data_transfer.transfer_to` of the block, name a person in the organization
-    whom you may change and who has a linked Google account; an outside address
-    is 404. The new manager in `reassign-reports`, and in `reassign_reports` when
-    suspending or deleting, is a person in the organization whom you may change.
+    `data_transfer.transfer_to` of the block, name another person in the
+    organization, with a linked Google account; an outside address is 404. The
+    new manager in `reassign-reports`, and in `reassign_reports` when suspending
+    or deleting, is a person in the organization. Either may be an owner.
   - `POST /google-workspace/users` checks `person_id` before Google makes the
     account: 404 when there is no such person, 409 `already_linked` when they
     have an account.

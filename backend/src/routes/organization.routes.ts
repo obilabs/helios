@@ -3775,12 +3775,13 @@ router.post('/admins/demote/:person_id', requirePermission('roles:write'), guard
 });
 
 /**
- * The person someone's Google data is handed to: in this organization, one the
- * caller may act on, with a linked Google Workspace account. Null when the
- * request was answered.
+ * The person someone's Google data is handed to: another person in this
+ * organization, with a linked Google Workspace account. Receiving is not being
+ * acted on, so the target rule is not asked about them: an owner may receive.
+ * Null when the request was answered.
  */
 async function transferReceiver(
-  req: Request, res: Response, organizationId: string, named: unknown,
+  res: Response, organizationId: string, fromPersonId: string, named: unknown,
 ): Promise<{ id: string; email: string; account: GoogleAccountId } | null> {
   const found = await db.query(
     `SELECT id, email, google_workspace_id FROM person_directory
@@ -3792,9 +3793,8 @@ async function transferReceiver(
     notFound(res, 'The person to transfer to was not found in this organization.');
     return null;
   }
-  const decision = await checkTarget(req.user!.userId, receiver.id);
-  if (!decision.ok) {
-    refuseTarget(res, decision);
+  if (receiver.id === fromPersonId) {
+    badRequest(res, 'The person to transfer to is the person the data comes from. Choose someone else.');
     return null;
   }
   const googleId = asGoogleAccountId(receiver.google_workspace_id);
@@ -3806,9 +3806,10 @@ async function transferReceiver(
 }
 
 /**
- * Moving a manager's reports changes each report and names their new manager:
- * the target rule applies to all of them, and a new manager is a person in
- * this organization. True when the request was refused.
+ * Moving a manager's reports changes each report, so the target rule applies to
+ * each of them. A new manager is a person in this organization; they receive
+ * the reports and are not changed, so an owner may be one. True when the
+ * request was refused.
  */
 async function refusedReassignment(
   req: Request, res: Response, organizationId: string, managerId: string, input: ReassignInput,
@@ -3833,11 +3834,6 @@ async function refusedReassignment(
     )).rows.length > 0;
     if (!found) {
       notFound(res, 'The new manager was not found in this organization.');
-      return true;
-    }
-    const decision = await checkTarget(req.user!.userId, manager);
-    if (!decision.ok) {
-      refuseTarget(res, decision);
       return true;
     }
   }
@@ -3881,7 +3877,7 @@ router.post('/users/:person_id/block', requirePermission('accounts:write'), guar
 
     // Who receives the person's files is settled before anything changes.
     const transferring = !!(dataTransfer?.enabled && dataTransfer?.transfer_to && dataTransfer?.items);
-    const receiver = transferring ? await transferReceiver(req, res, organizationId, dataTransfer.transfer_to) : null;
+    const receiver = transferring ? await transferReceiver(res, organizationId, user.id, dataTransfer.transfer_to) : null;
     if (transferring && !receiver) return;
 
     // The account to act on, as Google has it now. The admin Helios connects
@@ -4159,7 +4155,7 @@ router.post('/users/:person_id/transfer', requirePermission('data_transfers:writ
 
     const sourceGoogleId = asGoogleAccountId(sourceUser.google_workspace_id);
     if (!sourceGoogleId) return badRequest(res, 'This person is not linked to a Google Workspace account.');
-    const receiver = await transferReceiver(req, res, organizationId, toPersonId);
+    const receiver = await transferReceiver(res, organizationId, sourceUser.id, toPersonId);
     if (!receiver) return;
 
     // Recorded before the transfer starts; refused when it cannot be.
@@ -4232,7 +4228,7 @@ router.post('/users/:person_id/transfer', requirePermission('data_transfers:writ
  *                 description: Reassignment mode
  *               target_manager_id:
  *                 type: string
- *                 description: UUID of new manager (for all_to_one mode); a person in this organization whom you may change
+ *                 description: UUID of new manager (for all_to_one mode); a person in this organization
  *               assignments:
  *                 type: array
  *                 items:
