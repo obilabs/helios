@@ -62,6 +62,9 @@ import { OFFBOARDING_POLICY_NAMES, retiredStoredName } from '../lib/lifecycle-na
 import { notCarriedOut, settingsProblem, unknownValues } from '../lib/offboarding-not-carried-out.js';
 import { readAllPages } from '../lib/list-paging.js';
 
+/** A step that did part of what was asked: failed, and not worth running everything again for. */
+class PartlyDoneError extends Error {}
+
 interface OffboardingResult {
   success: boolean;
   errors: string[];
@@ -549,6 +552,15 @@ class UserOffboardingService {
       const microsoftId = await microsoftAccountIdOf(organizationId, config.person_id);
       const microsoftOnly = !google && !!microsoftId;
 
+      // Steps that failed with part of their work done. Running everything again
+      // for them would repeat the rest: the password, the sign-out, and a
+      // snapshot of an account already changed.
+      const partlyDone = new Set<string>();
+      const failedStep = (step: string, error: unknown) => {
+        result.stepsFailed.push(step);
+        if (error instanceof PartlyDoneError) partlyDone.add(step);
+      };
+
       // A step the settings ask for, with nothing to do it on: its own log row
       // says why, and the reply names it, since `stepsSkipped` also holds the
       // steps nobody asked for.
@@ -592,7 +604,6 @@ class UserOffboardingService {
       // Step 1b: Snapshot the Google account BEFORE anything changes, so a
       // Restore after Google's 20-day undelete window can re-create it.
       // A failed snapshot is recorded but does not block the offboarding.
-      let snapshotIncomplete = false;
       if (google) {
         stepOrder++;
         const snapStart = Date.now();
@@ -617,7 +628,7 @@ class UserOffboardingService {
               details: { snapshot_id: snap.snapshot?.id, partial: snap.snapshot?.snapshot?.partial || [] },
             });
             result.stepsFailed.push('snapshot_account');
-            snapshotIncomplete = true;
+            partlyDone.add('snapshot_account');
           } else if (snap.success) {
             await lifecycleLogService.logSuccess(organizationId, 'offboard', 'snapshot_account', {
               ...logOptions, stepOrder, durationMs: Date.now() - snapStart, stepDescription: note,
@@ -649,7 +660,7 @@ class UserOffboardingService {
       // Calendar data moves in the same transfer when it goes to the same
       // person; `calendarReason` is why it does not.
       const transfersDrive = config.drive_action === 'transfer_manager' || config.drive_action === 'transfer_user';
-      const calendarReason = this.calendarNotTransferredReason(config);
+      const calendarReason = await this.calendarNotTransferredReason(organizationId, config);
       if (await recordedAsNotCarriedOut('drive_action')) {
         // Archive and timed deletion: recorded above.
       } else if (transfersDrive && !google) {
@@ -870,10 +881,11 @@ class UserOffboardingService {
             }
           );
           if (!cancelResult.success) {
-            throw new Error(cancelResult.error || 'Failed to cancel future calendar events');
+            const message = cancelResult.error || 'Failed to cancel future calendar events';
+            throw cancelResult.failed ? new PartlyDoneError(message) : new Error(message);
           }
           if (cancelResult.partial) {
-            throw new Error(
+            throw new PartlyDoneError(
               `Cancelled ${cancelResult.cancelledCount ?? 0} and declined ${cancelResult.declinedCount ?? 0} events, then ran out of time with at least ${cancelResult.remaining ?? 0} left`
             );
           }
@@ -914,7 +926,7 @@ class UserOffboardingService {
             error,
             { ...logOptions, stepOrder, durationMs: Date.now() - calStart }
           );
-          result.stepsFailed.push('cancel_future_events');
+          failedStep('cancel_future_events', error);
         }
       } else {
         result.stepsSkipped.push('cancel_future_events');
@@ -1027,7 +1039,7 @@ class UserOffboardingService {
             error,
             { ...logOptions, stepOrder, durationMs: Date.now() - revokeStart }
           );
-          result.stepsFailed.push('revoke_oauth_tokens');
+          failedStep('revoke_oauth_tokens', error);
         }
       } else {
         result.stepsSkipped.push('revoke_oauth_tokens');
@@ -1457,7 +1469,7 @@ class UserOffboardingService {
       result.stepsCompleted.push('finalize');
 
       result.success = result.stepsFailed.length === 0 && !result.notDone;
-      result.final = snapshotIncomplete && result.stepsFailed.every((s) => s === 'snapshot_account' || s === 'resolve_account');
+      result.final = partlyDone.size > 0 && result.stepsFailed.every((s) => partlyDone.has(s) || s === 'resolve_account');
 
     } catch (error: any) {
       logger.error('Offboarding failed', {
@@ -1874,18 +1886,39 @@ class UserOffboardingService {
   /**
    * Why the calendar is not transferred although the settings ask for it, or
    * null. The calendar goes in the Drive transfer, so only to the person who
-   * gets the Drive files.
+   * gets the Drive files. The two may be chosen in different ways (the manager,
+   * or a person by id), so they are compared as people. "The manager" is
+   * `manager_email`, the address the Drive files go to.
    */
-  private calendarNotTransferredReason(config: OffboardingConfig): string | null {
+  private async calendarNotTransferredReason(organizationId: string, config: OffboardingConfig): Promise<string | null> {
     if (!config.calendar_transfer_meeting_ownership) return null;
-    const manager = config.reports_to_id || 'manager';
+    const manager = 'manager';
     const drive = { transfer_manager: manager, transfer_user: config.drive_transfer_to_person_id }[config.drive_action as string];
     const calendar = config.calendar_transfer_to_person_id || (config.calendar_transfer_to_manager === false ? null : manager);
     const left = 'The meetings this person organizes were NOT handed over; they stay in the account.';
     if (!calendar) return `Nobody is chosen to take over the meetings. ${left}`;
     if (!drive) return `Helios transfers a calendar only together with the Drive files, and those were not to be transferred. ${left}`;
-    if (drive !== calendar) return `Helios transfers a calendar only to the person who gets the Drive files, and someone else was chosen for the meetings. ${left}`;
-    return null;
+    if (drive === calendar) return null;
+    const personOf = (chosen: string) => this.personIdOf(organizationId, chosen === manager ? config.manager_email : chosen).catch((): null => null);
+    const [forFiles, forMeetings] = await Promise.all([personOf(drive), personOf(calendar)]);
+    if (forFiles && forFiles === forMeetings) return null;
+    const why = forFiles && forMeetings
+      ? 'someone else was chosen for the meetings'
+      : 'Helios could not tell whether the one chosen for the meetings is the same person';
+    return `Helios transfers a calendar only to the person who gets the Drive files, and ${why}. ${left}`;
+  }
+
+  /** The person an id, a Helios address or a Google Workspace address names; null unless it is exactly one. */
+  private async personIdOf(organizationId: string, idOrAddress: string | undefined): Promise<string | null> {
+    if (!idOrAddress) return null;
+    const { rows } = await db.query(
+      `SELECT DISTINCT p.id FROM person_directory p
+         LEFT JOIN platform_accounts pa ON pa.person_id = p.id AND pa.organization_id = p.organization_id AND pa.source = 'google_workspace'
+        WHERE p.organization_id = $1 AND p.deleted_at IS NULL
+          AND (p.id::text = lower($2) OR lower(p.email) = lower($2) OR lower(pa.email) = lower($2))`,
+      [organizationId, idOrAddress]
+    );
+    return rows.length === 1 ? rows[0].id : null;
   }
 
   /**
@@ -2762,7 +2795,7 @@ class UserOffboardingService {
     }
 
     if (notRevoked.length > 0) {
-      throw new Error(
+      throw new PartlyDoneError(
         `Revoked ${tokens.length - notRevoked.length} of ${tokens.length} apps; still connected: ${notRevoked.join(', ')}`
       );
     }

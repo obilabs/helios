@@ -169,16 +169,24 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - `config` in `POST /api/v1/lifecycle/offboard` takes
     `email_auto_reply_enabled`, `email_delegate_enabled`,
     `calendar_transfer_to_manager` and the `email_release_*` settings, as a
-    template does.
+    template does. With `email_delegate_enabled` on, a password reset no longer
+    asks for a new password at the next sign-in, as in a template.
+  - In the developer console, `gw offboard` with both `--forward` and
+    `--vacation` now sets both. Before, the auto-reply was left out.
+  - The template editor says that Timeline Actions are not done by an
+    offboarding you start or schedule. That has not changed.
 - **An offboarding step that was only partly done is reported as failed**: an app
   whose access could not be revoked, a calendar event that could not be
-  cancelled or declined, or a snapshot without the group memberships or the
-  licence list. The run then answers 207. An install that did not give Helios
-  the optional Licences permission in Google is not failed for it: the snapshot
-  is done, and the log and `errors` say that licences were not recorded.
-- A scheduled offboarding is not tried again when only the linked account is
-  missing at Google, when only the snapshot is incomplete, or when the
-  offboarding policy cannot be used.
+  cancelled or declined, or was not reached in time, or a snapshot without the
+  group memberships or the licence list. The run then answers 207. An install
+  that did not give Helios the optional Licences permission in Google is not
+  failed for it: the snapshot is done, and the log and `errors` say that
+  licences were not recorded.
+- A scheduled offboarding is not tried again when the only trouble is a step
+  that was partly done (see above), when only the linked account is missing at
+  Google, or when the offboarding policy cannot be used. It is marked failed,
+  with what is left to do. When another step failed outright it is tried again,
+  as before.
 - An assistant (MCP) tool that only reads, or that takes no body, refuses an
   argument it does not have and names the ones it takes.
 - **An identifier that names more than one person is checked against each of

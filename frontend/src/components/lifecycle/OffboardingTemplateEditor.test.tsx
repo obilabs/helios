@@ -50,6 +50,16 @@ describe('Offboarding template: what Helios does not carry out', () => {
   });
 });
 
+describe('Offboarding template: Timeline Actions', () => {
+  it('says that an offboarding does none of them, where they are set', () => {
+    fakeApi({ [`GET ${PEOPLE}`]: page([]), [`GET ${PEOPLE}/details`]: page([]) });
+    const { container } = renderPage(<OffboardingTemplateEditor organizationId="org-1" />, { permissions: ['admin:full'] });
+    openAll(container);
+    expect(screen.getByRole('button', { name: /Add Trigger Point/ }).closest('.section-content')!.textContent)
+      .toMatch(/Not available yet for an offboarding you start or schedule: none of these actions are done\./);
+  });
+});
+
 describe('Offboarding template: group on a released address', () => {
   it('shows the group name only with the group option on, and saves it', async () => {
     const api = fakeApi({

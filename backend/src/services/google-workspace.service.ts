@@ -4675,7 +4675,7 @@ export class GoogleWorkspaceService {
     organizationId: string,
     userEmail: string,
     options: { timeBudgetMs?: number; skipOrganized?: boolean } = {}
-  ): Promise<{ success: boolean; cancelledCount?: number; declinedCount?: number; skippedOrganized?: number; partial?: boolean; remaining?: number; noCalendar?: boolean; error?: string }> {
+  ): Promise<{ success: boolean; cancelledCount?: number; declinedCount?: number; skippedOrganized?: number; failed?: number; partial?: boolean; remaining?: number; noCalendar?: boolean; error?: string }> {
     // Observed 2026-09-10 on a migrated mailbox: 263 future instances, all from
     // a handful of recurring series, deleted one by one with Google throttling
     // the deletes: the step ran silently for 20+ minutes. Two changes:
@@ -4798,7 +4798,7 @@ export class GoogleWorkspaceService {
 
       if (failed > 0) {
         return {
-          success: false, cancelledCount, declinedCount, skippedOrganized, partial, remaining,
+          success: false, cancelledCount, declinedCount, skippedOrganized, failed, partial, remaining,
           error: `Cancelled ${cancelledCount} and declined ${declinedCount} events; ${failed} could not be changed${partial ? ` and at least ${remaining} were not reached in time` : ''}`,
         };
       }

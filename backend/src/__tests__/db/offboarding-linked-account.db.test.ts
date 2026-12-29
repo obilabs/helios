@@ -216,6 +216,18 @@ run('The account an offboarding acts on (real database)', () => {
   const notDone = (reason: string, steps = EVERY_GOOGLE_STEP.filter((s) => s !== 'snapshot_account')) => `${reason} Not done: ${steps.join(', ')}.`;
   const KEPT = expect.stringMatching(/^The person was not deleted in Helios/);
   const isKept = async (p: Person) => (await db.query('SELECT deleted_at FROM people WHERE id = $1', [p.id])).rows[0]?.deleted_at === null;
+  /** Google takes longer to list the meetings than a sweep may last. Returns how to put it right. */
+  function outOfTime(): () => void {
+    const list = google['events.list'];
+    let late = 0;
+    const real = Date.now;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => real() + late);
+    google['events.list'] = () => {
+      late += 10 * 60_000;
+      return { items: [{ id: 'e1', organizer: { self: true } }, { id: 'e2', organizer: { self: true } }] };
+    };
+    return () => { clock.mockRestore(); google['events.list'] = list; };
+  }
   const everything = () => ({ ...EVERYTHING, manager_email: manager.email });
 
   beforeAll(async () => {
@@ -542,6 +554,17 @@ run('The account an offboarding acts on (real database)', () => {
         .toEqual([{ action_step: 'm365_offboard', status: 'skipped', error_message: null, step_description: reason }]);
     });
 
+    it('nothing asked for in Microsoft: skipped with the reason, not done, and nothing is changed there', async () => {
+      const leaver = await person('leaver', { microsoft: true });
+      const res = await offboard(admin, { config: { person_email: leaver.email, account_action: 'keep_active' } });
+      expect([res.status, res.body.data?.errors]).toEqual([200, []]);
+      expect(res.body.data.steps_completed).not.toContain('m365_offboard');
+      expect(res.body.data.steps_skipped).toContain('m365_offboard');
+      expect((await logOf(leaver)).filter((l: any) => l.action_step === 'm365_offboard'))
+        .toEqual([{ action_step: 'm365_offboard', status: 'skipped', error_message: null, step_description: 'Nothing was asked for on the Microsoft 365 account.' }]);
+      expect(changing()).toEqual([]);
+    });
+
     it('no working connection, and nothing asked for in Microsoft: skipped with the reason, a success', async () => {
       microsoftConnected = false;
       const leaver = await person('leaver', { microsoft: true });
@@ -697,7 +720,7 @@ run('The account an offboarding acts on (real database)', () => {
       const other = await person('other');
       const meetings = async (settings: object) => {
         calls = [];
-        const res = await offboard(admin, { config: { person_email: leaver.email, account_action: 'keep_active', manager_email: manager.email, reports_to_id: manager.id, calendar_transfer_meeting_ownership: true, ...settings } });
+        const res = await offboard(admin, { config: { person_email: leaver.email, account_action: 'keep_active', manager_email: manager.email, calendar_transfer_meeting_ownership: true, ...settings } });
         const moved = calls.find((c) => c.method === 'transfers.insert')?.args.requestBody;
         return [moved?.newOwnerUserId, moved?.applicationDataTransfers.length, res.body.data?.errors ?? res.body.error];
       };
@@ -707,6 +730,45 @@ run('The account an offboarding acts on (real database)', () => {
       expect(await meetings({ drive_action: 'keep' })).toEqual([undefined, undefined, [expect.stringMatching(/^Calendar: .*only together with the Drive files/)]]);
       expect(await meetings({ drive_action: 'transfer_manager', calendar_transfer_to_manager: false }))
         .toEqual([manager.googleId, 1, [expect.stringMatching(/^Calendar: Nobody is chosen/)]]);
+
+      // The same person, chosen in two ways.
+      expect(await meetings({ drive_action: 'transfer_manager', calendar_transfer_to_person_id: manager.id })).toEqual([manager.googleId, 2, []]);
+      expect(await meetings({ drive_action: 'transfer_user', drive_transfer_to_person_id: manager.id, manager_email: manager.email.toUpperCase() })).toEqual([manager.googleId, 2, []]);
+      expect(await meetings({ drive_action: 'transfer_user', drive_transfer_to_person_id: other.id }))
+        .toEqual([other.googleId, 1, [expect.stringMatching(/^Calendar: .*someone else was chosen/)]]);
+      // Whoever `reports_to_id` names, the files go to `manager_email`.
+      expect(await meetings({ drive_action: 'transfer_manager', reports_to_id: other.id, calendar_transfer_to_person_id: other.id }))
+        .toEqual([manager.googleId, 1, [expect.stringMatching(/^Calendar: .*someone else was chosen/)]]);
+      // An address Helios does not have on file for anyone is nobody in particular.
+      const alias = `boss-${tag}@${domain}`;
+      directory.get(manager.googleId)!.aliases.push(alias);
+      expect(await meetings({ drive_action: 'transfer_manager', manager_email: alias, calendar_transfer_to_person_id: manager.id }))
+        .toEqual([manager.googleId, 1, [expect.stringMatching(/^Calendar: .*could not tell whether the one chosen for the meetings is the same person\. .*NOT handed over/)]]);
+    });
+
+    it('"delete now" is asked for per run: a template with it is still a deletion for later, and is refused', async () => {
+      const both = { delete_account: true, delete_immediately: true };
+      const refusedBody = { code: 'setting_not_available', message: expect.stringMatching(/delet/i) };
+      const made = await request(app).post('/r/offboarding-templates').set(as(admin)).send({ name: 'Delete now', ...both });
+      expect([made.status, made.body.error]).toEqual([400, expect.objectContaining(refusedBody)]);
+      const id = await storedTemplate({});
+      const saved = await saveTemplate(id, both);
+      expect([saved.status, saved.body.error]).toEqual([400, expect.objectContaining(refusedBody)]);
+      expect((await db.query('SELECT delete_account FROM offboarding_templates WHERE id = $1', [id])).rows).toEqual([{ delete_account: false }]);
+    });
+
+    it('the timeline of a template: a run does none of it; an approved request makes tasks of it', async () => {
+      const leaver = await person('leaver');
+      const id = await storedTemplate({ timeline: JSON.stringify([{ id: 'e1', trigger: 'on_approval', offset: 0, actions: [
+        { id: 'a1', type: 'task', title: 'Collect the laptop', assignee: 'it' }, { id: 'a2', type: 'system', action: 'remove_from_groups' }] }]) });
+      const tasks = async () => (await db.query('SELECT title, status FROM lifecycle_tasks WHERE organization_id = $1 ORDER BY sequence_order', [org])).rows;
+      const res = await offboard(admin, { person_id: leaver.id, template_id: id });
+      expect([res.status, res.body.data?.errors, await tasks(), changing()]).toEqual([200, [], [], []]);
+      const asked = await request(app).post('/r/requests').set(as(admin)).send({
+        request_type: 'offboard', email: leaver.email, first_name: 'leaver', last_name: 'Test', user_id: leaver.id, end_date: '2030-01-31', template_id: id });
+      expect(asked.status).toBe(201);
+      expect((await request(app).post(`/r/requests/${asked.body.data.id}/approve`).set(as(admin)).send({})).status).toBe(200);
+      expect([await tasks(), changing()]).toEqual([[{ title: 'Collect the laptop', status: 'pending' }, { title: 'Remove user from groups', status: 'pending' }], []]);
     });
 
     it.each([
@@ -752,6 +814,18 @@ run('The account an offboarding acts on (real database)', () => {
           .toEqual([207, ['cancel_future_events'], [expect.stringContaining('Cancelled 1 and declined 0 events; 1 could not be changed')]]);
       } finally {
         google['events.list'] = list;
+      }
+    });
+
+    it('a meeting sweep that ran out of time: failed, with what was done and what is left', async () => {
+      const inTime = outOfTime();
+      try {
+        const res = await run(await person('leaver'), { cancel_future_events: true });
+        expect([res.status, res.body.data?.steps_failed, res.body.data?.errors])
+          .toEqual([207, ['cancel_future_events'], ['Failed to cancel future calendar events: Cancelled 0 and declined 0 events, then ran out of time with at least 2 left']]);
+        expect(calls.filter((c) => c.method === 'events.delete')).toEqual([]);
+      } finally {
+        inTime();
       }
     });
 
@@ -965,6 +1039,80 @@ run('The account an offboarding acts on (real database)', () => {
       await processDue();
       expect(await action(id)).toMatchObject({ status: 'failed', retry_count: 0, next_retry_at: null, error_message: expect.stringMatching(/^Snapshot not complete/) });
       expect(await statusOf(leaver)).toBe('suspended');
+    });
+
+    /** Runs it until it is no longer due, and counts what was done each time. */
+    async function runs(id: string, leaver: Person) {
+      calls = [];
+      for (let pass = 0; pass < 8 && (await action(id)).status === 'pending'; pass++) {
+        await makeDue(id);
+        await processDue();
+      }
+      const { status, error_message } = await action(id);
+      return {
+        status, error_message,
+        runs: (await logOf(leaver)).filter((l: any) => l.action_step === 'finalize').length,
+        snapshots: (await db.query('SELECT 1 FROM user_google_snapshots WHERE organization_id = $1 AND user_id = $2', [org, leaver.id])).rows.length,
+        resets: calls.filter((c) => c.method === 'users.update' && c.args.requestBody.password).length,
+        sign_outs: calls.filter((c) => c.method === 'users.signOut').length,
+      };
+    }
+    const settle = (id: string, overrides: object) =>
+      db.query('UPDATE scheduled_user_actions SET config_overrides = $2 WHERE id = $1', [id, JSON.stringify(overrides)]);
+    /** What was only partly done, and how it comes about. */
+    const PARTLY: Array<[string, RegExp, () => () => void]> = [
+      ['an app whose access could not be revoked', /Revoked 0 of 1 apps; still connected/, () => {
+        failing.set('tokens.delete', { code: 503 });
+        return () => undefined;
+      }],
+      ['a meeting that could not be changed', /Cancelled 1 and declined 0 events; 1 could not be changed/, () => {
+        const list = google['events.list'];
+        google['events.list'] = () => ({ items: [{ id: 'e1', organizer: { self: true } }, { id: 'e2', organizer: { self: true } }] });
+        failing.set('events.delete', { code: 503, only: (a) => a.eventId === 'e1' });
+        return () => { google['events.list'] = list; };
+      }],
+      ['a meeting sweep that ran out of time', /then ran out of time with at least 2 left/, outOfTime],
+      ['a snapshot without the licences', /^Snapshot not complete/, () => {
+        failing.set('licenseAssignments.listForProduct', { code: 503 });
+        return () => undefined;
+      }],
+    ];
+
+    it.each(PARTLY)('only partly done (%s): it says so, and nothing is done a second time', async (_what, message, cause) => {
+      const leaver = await person('leaver');
+      const { id } = await scheduledBy('admin', leaver);
+      await settle(id, { cancel_future_events: true });
+      const undo = cause();
+      try {
+        expect(await runs(id, leaver)).toEqual({ status: 'failed', error_message: expect.stringMatching(message), runs: 1, snapshots: 1, resets: 1, sign_outs: 1 });
+      } finally {
+        undo();
+      }
+      expect(await statusOf(leaver)).toBe('suspended');
+    });
+
+    it.each(PARTLY)('partly done (%s), and another step failed outright: tried again', async (_what, message, cause) => {
+      const leaver = await person('leaver');
+      const { id } = await scheduledBy('admin', leaver);
+      await settle(id, { cancel_future_events: true });
+      const undo = cause();
+      failing.set('users.signOut', { code: 503 });
+      try {
+        await processDue();
+      } finally {
+        undo();
+      }
+      expect(await action(id)).toMatchObject({ status: 'pending', retry_count: 1, next_retry_at: expect.any(Date) });
+      expect((await logOf(leaver)).some((l: any) => message.test(l.error_message ?? '') || /^The snapshot was taken without/.test(l.error_message ?? ''))).toBe(true);
+    });
+
+    it.each(['tokens.list', 'events.list'])('a list that could not be read at all (%s) is a step that failed outright: tried again', async (method) => {
+      failing.set(method, { code: 503 });
+      const leaver = await person('leaver');
+      const { id } = await scheduledBy('admin', leaver);
+      await settle(id, { cancel_future_events: true });
+      await processDue();
+      expect(await action(id)).toMatchObject({ status: 'pending', retry_count: 1 });
     });
 
     it('an offboarding policy that cannot be used stops it once', async () => {
