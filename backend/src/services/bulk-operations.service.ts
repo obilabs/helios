@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { checkTarget } from '../lib/account-guard.js';
 import { db } from '../database/connection.js';
 import { securityAudit } from './security-audit.service.js';
@@ -51,6 +52,29 @@ export interface BulkRowResult {
   google_workspace?: 'updated' | 'not linked' | 'not sent';
   /** Set when it was not: why. */
   error?: string;
+}
+
+/** The most rows an update answered at once takes; longer lists are queued. */
+export const MAX_ROWS_AT_ONCE = 100;
+
+/** What the Google Workspace service answers when Helios itself is not set up to ask Google. */
+const NOT_SET_UP = ['Google Workspace not configured', 'Admin email not configured'];
+
+/**
+ * A row Google did not take. Google's own words are not repeated: the Google
+ * Workspace service has logged them.
+ */
+function googleRefused(what: string, answer: string | undefined): Error {
+  return NOT_SET_UP.includes(answer ?? '')
+    ? new Error(`${answer}. Nothing was changed.`)
+    : new Error(`Google Workspace refused ${what}. Nothing was changed. The server log has the reason.`);
+}
+
+/** What a failed row says. A database error is logged and answered with fixed text. */
+function rowError(error: any, organizationId: string): string {
+  if (error?.severity === undefined) return error.message;
+  logger.error('Bulk row: the database refused it', { organizationId, code: error.code, error: error.message });
+  return 'Helios could not save this row';
 }
 
 export class BulkOperationsService {
@@ -189,13 +213,14 @@ export class BulkOperationsService {
             successCount++;
             await this.addItemAuditLog(operation, item, 'success');
           } catch (error: any) {
+            const reason = rowError(error, operation.organization_id);
             results.push({
               item,
               success: false,
-              error: error.message,
+              error: reason,
             });
             failureCount++;
-            await this.addItemAuditLog(operation, item, 'failure', error.message);
+            await this.addItemAuditLog(operation, item, 'failure', reason);
           }
 
           // Update progress
@@ -381,6 +406,20 @@ export class BulkOperationsService {
   }
 
   /**
+   * Save a row in Helios. When Google has already taken the change and Helios
+   * cannot save it, the row says exactly that.
+   */
+  private async saveRow(googleChanged: boolean, personId: string, save: () => Promise<unknown>): Promise<void> {
+    try {
+      await save();
+    } catch (error: any) {
+      if (!googleChanged) throw error;
+      logger.error('Bulk row: changed in Google Workspace, not saved in Helios', { personId, code: error?.code, error: error?.message });
+      throw new Error('Google Workspace was changed, but Helios could not save the change. The server log has the reason.');
+    }
+  }
+
+  /**
    * Update a person. `google` is what the row says about their Google
    * Workspace account beyond the shared fields: whether to change it, the
    * manager to set there (Helios is not told of it), and the account the row
@@ -429,14 +468,14 @@ export class BulkOperationsService {
         managerEmail: google.managerEmail,
       });
       if (!pushed.success) {
-        throw new Error(
-          `Google Workspace refused the change for ${item.email}: ${pushed.error || 'unknown error'}. Nothing was changed.`
-        );
+        throw googleRefused(`the change for ${item.email}`, pushed.error);
       }
     }
 
     // The person store requeues the signature when a field it shows changed.
-    if (Object.keys(fields).length > 0) await updatePerson(person.id, fields);
+    if (Object.keys(fields).length > 0) {
+      await this.saveRow(!!googleWorkspaceId, person.id, () => updatePerson(person.id, fields));
+    }
 
     return {
       id: person.id,
@@ -535,17 +574,17 @@ export class BulkOperationsService {
     if (googleWorkspaceId) {
       const pushed = await googleWorkspaceService.suspendUser(organizationId, googleWorkspaceId);
       if (!pushed.success) {
-        throw new Error(
-          `Google Workspace refused to suspend ${item.email}: ${pushed.error || 'unknown error'}. Nothing was changed.`
-        );
+        throw googleRefused(`to suspend ${item.email}`, pushed.error);
       }
     }
 
-    await suspendAccount(target.id, null, 'bulk_suspension');
-    if (googleWorkspaceId) {
-      await setPlatformState(target.id, 'google_workspace', 'suspended');
-    }
-    await endSessions(target.id);
+    await this.saveRow(!!googleWorkspaceId, target.id, async () => {
+      await suspendAccount(target.id, null, 'bulk_suspension');
+      if (googleWorkspaceId) {
+        await setPlatformState(target.id, 'google_workspace', 'suspended');
+      }
+      await endSessions(target.id);
+    });
 
     return { id: target.id, email: target.email, google_workspace: googleWorkspaceId ? 'suspended' : 'not linked' };
   }
@@ -625,19 +664,19 @@ export class BulkOperationsService {
       const pushed = await googleWorkspaceService.addUserToGroup(
         organizationId, user.email, group.external_id!, role.toUpperCase() as 'OWNER' | 'MANAGER' | 'MEMBER');
       if (!pushed.success) {
-        throw new Error(`Google Workspace refused the change: ${pushed.error || 'no reason given'}. Nothing was changed.`);
+        throw googleRefused(`the change for ${user.email}`, pushed.error);
       }
       googleWorkspace = 'added';
     }
 
-    await addGroupMember({
+    await this.saveRow(googleGroup, user.id, () => addGroupMember({
       groupId: group.id,
       personId: user.id,
       actorId: actor,
       source: googleGroup ? 'synced' : 'assigned',
       role: googleGroup ? role : null,
       context: { actorType: actor ? 'account' : 'system', reason: 'bulk operation' },
-    });
+    }));
 
     logger.info('Group membership added', { userId: user.id, groupId: group.id });
     return { person_id: user.id, group_id: group.id, action: 'added', google_workspace: googleWorkspace };
@@ -669,17 +708,17 @@ export class BulkOperationsService {
     if (group.external_source === 'google_workspace' && group.external_id && member.rows[0].membership_source === 'synced') {
       const pushed = await googleWorkspaceService.removeUserFromGroup(organizationId, user.email, group.external_id);
       if (!pushed.success) {
-        throw new Error(`Google Workspace refused the change: ${pushed.error || 'no reason given'}. Nothing was changed.`);
+        throw googleRefused(`the change for ${user.email}`, pushed.error);
       }
       googleWorkspace = 'removed';
     }
 
-    await removeGroupMember({
+    await this.saveRow(googleWorkspace === 'removed', user.id, () => removeGroupMember({
       groupId: group.id,
       personId: user.id,
       actorId: actor,
       context: { actorType: actor ? 'account' : 'system', reason: 'bulk operation' },
-    });
+    }));
 
     logger.info('Group membership removed', { userId: user.id, groupId: group.id });
     return { person_id: user.id, group_id: group.id, action: 'removed', google_workspace: googleWorkspace };
@@ -799,7 +838,7 @@ export class BulkOperationsService {
    * The fields changed are named, their values are not kept.
    */
   private async addItemAuditLog(
-    operation: BulkOperation,
+    operation: Pick<BulkOperation, 'id' | 'operation_type' | 'organization_id' | 'created_by'>,
     item: any,
     outcome: 'success' | 'failure',
     errorMessage?: string
@@ -1005,9 +1044,10 @@ export class BulkOperationsService {
 
   /**
    * Update people one row at a time, as the queued operation does, and answer
-   * what became of each row. A refused row is not sent to Google, and a row
-   * Google does not accept is not changed in Helios. A database error is
-   * answered with fixed text. Beyond the queued rows' fields, a row may give `manager_email`, the manager to set in Google Workspace, and
+   * what became of each row; each has the audit row a queued one has. A
+   * refused row is not sent to Google, and a row Google does not accept is not
+   * changed in Helios. Beyond the queued rows' fields, a row may give
+   * `manager_email`, the manager to set in Google Workspace, and
    * `google_workspace_id`, which must be the person's linked account.
    */
   public async updatePeople(
@@ -1017,6 +1057,8 @@ export class BulkOperationsService {
     sendToGoogle = true,
   ): Promise<BulkRowResult[]> {
     const send = sendToGoogle && await this.isGoogleWorkspaceEnabled(organizationId);
+    // Not stored as an operation; the id ties the audit rows of one request together.
+    const operation = { id: randomUUID(), operation_type: 'user_update', organization_id: organizationId, created_by: actor };
     const results: BulkRowResult[] = [];
     for (const item of items) {
       const row = item && typeof item === 'object' ? item : {};
@@ -1029,10 +1071,11 @@ export class BulkOperationsService {
           ...(row.google_workspace_id ? { accountId: String(row.google_workspace_id) } : {}),
         });
         results.push({ email, success: true, person_id: done.id, google_workspace: done.google_workspace });
+        await this.addItemAuditLog(operation, item, 'success');
       } catch (error: any) {
-        const fromDatabase = error?.severity !== undefined;
-        if (fromDatabase) logger.error('Bulk update: a row could not be saved', { organizationId });
-        results.push({ email, success: false, error: fromDatabase ? 'Helios could not save this row' : error.message });
+        const reason = rowError(error, organizationId);
+        results.push({ email, success: false, error: reason });
+        await this.addItemAuditLog(operation, item, 'failure', reason);
       }
     }
     return results;

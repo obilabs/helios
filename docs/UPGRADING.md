@@ -150,9 +150,11 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   Microsoft proxies included, now needs the right to act on everyone it names;
   otherwise it is refused with 403 (`owner_only`, `admin_only` or
   `target_refused`), or with 409 when it would take the last owner's or last
-  administrator's access away. Name the person by their id to act on that
-  person alone. An id is read the same in capitals, in braces or without
-  hyphens.
+  administrator's access away. The message says when the refusal is about
+  someone else who has the address, without saying who. Name the person by
+  their id to act on that person alone. A deleted person still counts as named
+  by their address, so an address that was used again names both. An id is read
+  the same in capitals, in braces or without hyphens.
 - **Fewer `/api/v1/bulk/sync` routes; use the bulk operations routes.**
   `POST /bulk/sync/suspend`, `/bulk/sync/move-ou` and `/bulk/sync/group-members`
   and `GET /bulk/sync/estimate` are removed, and the assistant (MCP) tools made
@@ -170,6 +172,12 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `estimated_time`. Google is changed only for a person with a linked account.
     A `google_workspace_id` that is not that account, or a `manager_email` with
     no account to set it on, fails the row. `sync_to_google_workspace: false`
+    changes Helios only. It takes at most 100 rows (400 above that; use
+    `POST /bulk/execute`), and each row has an audit entry
+    (`bulk_operation.user_update`), as a queued row has.
+  - A row's `error`, here and in `GET /bulk/status/{id}`, no longer repeats
+    Google's or the database's own words: they are in the server log. When
+    Google took a change that Helios could not save, the row says so.
     changes Helios only.
 - **The AI model server's address is checked when Helios connects.** Addresses
   on this machine and on your own network keep working, over http and https.

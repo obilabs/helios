@@ -1,7 +1,7 @@
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
-import { bulkOperationsService } from '../services/bulk-operations.service.js';
+import { bulkOperationsService, MAX_ROWS_AT_ONCE } from '../services/bulk-operations.service.js';
 import { csvParserService } from '../services/csv-parser.service.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
@@ -903,8 +903,9 @@ router.delete('/templates/:id', requirePermission('admin:full'), async (req: Req
  *     description: >-
  *       Update people in Helios and in their linked Google Workspace accounts,
  *       one row at a time, and answer what became of each row. A row that is
- *       refused, or that Google does not accept, changes nothing. For any
- *       other bulk change, and for long lists, use /api/v1/bulk/execute.
+ *       refused, or that Google does not accept, changes nothing. It takes at
+ *       most 100 rows: for longer lists, and for any other bulk change, use
+ *       /api/v1/bulk/execute.
  *     tags: [Bulk Operations]
  *     security:
  *       - SessionCookie: []
@@ -919,6 +920,7 @@ router.delete('/templates/:id', requirePermission('admin:full'), async (req: Req
  *             properties:
  *               items:
  *                 type: array
+ *                 maxItems: 100
  *                 items:
  *                   type: object
  *                   required:
@@ -981,7 +983,7 @@ router.delete('/templates/:id', requirePermission('admin:full'), async (req: Req
  *                           error:
  *                             type: string
  *       400:
- *         description: Invalid items
+ *         description: Invalid items, or more than 100 of them
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -998,6 +1000,9 @@ router.post('/sync/users', requirePermission('admin:full'), refuseOldNames, asyn
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       return invalid(res, 'items', 'Items array is required and must not be empty');
+    }
+    if (items.length > MAX_ROWS_AT_ONCE) {
+      return invalid(res, 'items', `At most ${MAX_ROWS_AT_ONCE} rows at once. Send a longer list to /api/v1/bulk/execute.`);
     }
     if (typeof sendToGoogle !== 'boolean') {
       return invalid(res, 'sync_to_google_workspace', 'sync_to_google_workspace must be true or false');
