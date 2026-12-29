@@ -56,7 +56,8 @@ const noDroppedMiddleware = {
     const named = (node, name) => node?.type === 'Identifier' && name.test(node.name);
     return {
       'ExpressionStatement > CallExpression'(node) {
-        if (node.callee.property?.name === 'handle') return; // an app, not a middleware
+        const callee = node.callee.expression ?? node.callee; // `app.handle!` is wrapped
+        if (callee.property?.name === 'handle') return; // an app, not a middleware
         const [req, res, next] = node.arguments;
         if (!named(req, /^_?req(uest)?$/) || !named(res, /^_?res(ponse)?$/)) return;
         if (named(next, /^next$/) || /Function/.test(next?.type)) context.report({ node, messageId: 'found' });
