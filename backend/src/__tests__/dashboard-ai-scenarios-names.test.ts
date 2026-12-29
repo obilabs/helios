@@ -6,10 +6,12 @@
  * names for a group's settings.
  *
  * The real routers and services run. The database is a stand-in that records
- * what it is sent, the model server is a stand-in `fetch`, and Google is a
- * stand-in gateway.
+ * what it is sent, the model server is a real one on this machine, and Google
+ * is a stand-in gateway.
  */
 import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import express from 'express';
 import request from 'supertest';
 import { REDACTED, redactSensitiveData } from '../lib/audit-redaction.js';
@@ -21,11 +23,31 @@ const ID = '40000000-0000-4000-8000-000000000001';
 const SESSION = '40000000-0000-4000-8000-000000000002';
 const SYNCED = '2026-12-20T08:00:00.000Z';
 const LICENSED = '2026-12-21T08:00:00.000Z';
-const MODELS = 'https://models.example.com/v1';
+
+/** What was sent to the model server, and what it answers next. */
+const asked: Array<{ url?: string; auth?: string; body: any }> = [];
+let answer: { choices: object[] } | string;
+let status = 200;
+const modelServer = http.createServer((req, res) => {
+  let text = '';
+  req.on('data', (d) => { text += d; }).on('end', () => {
+    asked.push({ url: req.url, auth: req.headers.authorization, body: text ? JSON.parse(text) : null });
+    res.statusCode = status;
+    if (typeof answer === 'string') return res.end(answer);
+    return res.end(JSON.stringify(req.url?.endsWith('/api/tags')
+      ? { models: [{ name: 'qwen3', size: 2048, modified_at: SYNCED, digest: 'd', details: { family: 'qwen', parameter_size: '8B', quantization_level: 'Q4' } }] }
+      : { id: 'r1', model: 'small', usage: { prompt_tokens: 71, completion_tokens: 72, total_tokens: 73 }, ...answer }));
+  });
+});
+await new Promise<void>((done) => { modelServer.listen(0, '127.0.0.1', done); });
+afterAll(() => { modelServer.close(); });
+const { port } = modelServer.address() as AddressInfo;
+const MODELS = `http://127.0.0.1:${port}/v1`;
+const BACKUP = `http://127.0.0.1:${port}/backup/v1`;
 
 const AI_ROW: Row = {
   id: ID, organization_id: ORG, primary_endpoint_url: MODELS, primary_api_key_encrypted: 'enc:one', primary_model: 'small',
-  fallback_endpoint_url: 'https://backup.example.com/v1', fallback_api_key_encrypted: null, fallback_model: 'backup',
+  fallback_endpoint_url: BACKUP, fallback_api_key_encrypted: null, fallback_model: 'backup',
   tool_call_model: 'tools', is_enabled: true, max_tokens_per_request: 111, temperature: '0.5', context_window_tokens: 222,
   requests_per_minute_limit: 333, tokens_per_day_limit: 444, mcp_enabled: true,
   mcp_tools: { help: true, users: false, groups: true, reports: true, commands: true },
@@ -139,21 +161,6 @@ const session = (req: any, _res: any, next: any) => {
   next();
 };
 jest.unstable_mockModule('../middleware/auth.js', () => ({ requireAuth: session, authenticateToken: session }));
-
-/** What was sent to the model server, and what it answers next. */
-const asked: Array<{ url: string; auth?: string; body: any }> = [];
-let answer: { choices: object[] } | string;
-let status = 200;
-const realFetch = globalThis.fetch;
-globalThis.fetch = (async (url: any, init: any) => {
-  asked.push({ url: String(url), auth: init?.headers?.Authorization, body: init?.body ? JSON.parse(init.body) : null });
-  if (typeof answer === 'string') return new Response(answer, { status });
-  const reply = String(url).endsWith('/api/tags')
-    ? { models: [{ name: 'qwen3', size: 2048, modified_at: SYNCED, digest: 'd', details: { family: 'qwen', parameter_size: '8B', quantization_level: 'Q4' } }] }
-    : { id: 'r1', model: 'small', usage: { prompt_tokens: 71, completion_tokens: 72, total_tokens: 73 }, ...answer };
-  return new Response(JSON.stringify(reply), { status: 200, headers: { 'Content-Type': 'application/json' } });
-}) as typeof fetch;
-afterAll(() => { globalThis.fetch = realFetch; });
 
 const app = express();
 app.use(express.json());
@@ -288,7 +295,7 @@ describe('assistant', () => {
   it('the configuration', async () => {
     expect((await send('get', '/ai/config')).body.data).toEqual({
       is_configured: true, is_enabled: true, primary_endpoint_url: MODELS, primary_model: 'small', has_primary_api_key: true,
-      fallback_endpoint_url: 'https://backup.example.com/v1', fallback_model: 'backup', has_fallback_api_key: false, tool_call_model: 'tools',
+      fallback_endpoint_url: BACKUP, fallback_model: 'backup', has_fallback_api_key: false, tool_call_model: 'tools',
       max_tokens_per_request: 111, temperature: 0.5, context_window_tokens: 222, requests_per_minute_limit: 333, tokens_per_day_limit: 444,
       mcp_enabled: true, mcp_tools: AI_ROW.mcp_tools, use_custom_prompt: true, custom_system_prompt: 'Be brief.', ai_role: 'operator',
     });
@@ -317,11 +324,11 @@ describe('assistant', () => {
 
   it('every optional field is stored', async () => {
     await send('put', '/ai/config', {
-      ...form, primary_api_key: 'one', fallback_endpoint_url: 'https://backup.example.com/v1', fallback_api_key: 'two', fallback_model: 'backup',
+      ...form, primary_api_key: 'one', fallback_endpoint_url: BACKUP, fallback_api_key: 'two', fallback_model: 'backup',
       tool_call_model: 'tools', context_window_tokens: 4, use_custom_prompt: true, custom_system_prompt: 'Be brief.',
     });
     expect(insertOf(/^INSERT INTO ai_config/)).toMatchObject({
-      primary_api_key_encrypted: 'enc:one', fallback_endpoint_url: 'https://backup.example.com/v1', fallback_api_key_encrypted: 'enc:two',
+      primary_api_key_encrypted: 'enc:one', fallback_endpoint_url: BACKUP, fallback_api_key_encrypted: 'enc:two',
       fallback_model: 'backup', tool_call_model: 'tools', context_window_tokens: 4, use_custom_prompt: true, custom_system_prompt: 'Be brief.',
     });
   });
@@ -331,7 +338,7 @@ describe('assistant', () => {
     const res = await send('put', '/ai/config', {});
     expect([res.status, res.body.error.details.fields.map((f: Row) => f.field)]).toEqual([400, ['primary_endpoint_url', 'primary_model']]);
     const address = await send('put', '/ai/config', { primary_endpoint_url: 'ftp://x', primary_model: 'm' });
-    expect([address.status, address.body.error.details.fields[0].field]).toEqual([400, 'endpoint_url']);
+    expect([address.status, address.body.error.details.fields[0].field]).toEqual([400, 'primary_endpoint_url']);
   });
 
   it('a connection test sends the key to the model server and answers model_info', async () => {
@@ -348,33 +355,26 @@ describe('assistant', () => {
     expect(asked[0].auth).toBe('Bearer typed');
     answer = { choices: [{ message: { role: 'assistant', content: '', tool_calls: [{ function: { name: 'get_current_time' } }] } }] };
     expect((await send('post', '/ai/test-tools', { endpoint: MODELS, model: 'small' })).body.data).toEqual({
-      supports_tools: true, test_result: 'success', details: expect.any(String), raw_response: expect.any(Object),
+      supports_tools: true, test_result: 'success', details: 'The model called the test tool.',
     });
   });
 
   const said = (content: string, finish = 'stop') => ({ choices: [{ message: { role: 'assistant', content }, finish_reason: finish }] });
-  it.each<[string, { choices: object[] } | string, number, string, boolean]>([
-    ['refuses', 'No such model', 404, 'error', false], ['answers something else', 'not JSON', 200, 'parse_error', false],
-    ['names the tool in its text', said('I would use the tool'), 200, 'no_tool_call', true], ['runs out of room', said('', 'length'), 200, 'inconclusive', true],
-    ['answers without it', said('Noon.'), 200, 'no_tool_call', true],
-  ])('a tool test of a model server that %s', async (_case, reply, code, result, raw) => {
+  it.each<[string, { choices: object[] } | string, number, string]>([
+    ['refuses', 'No such model', 404, 'error'], ['answers something else', 'not JSON', 200, 'parse_error'],
+    ['names the tool in its text', said('I would use the tool'), 200, 'no_tool_call'], ['runs out of room', said('', 'length'), 200, 'inconclusive'],
+    ['answers without it', said('Noon.'), 200, 'no_tool_call'],
+  ])('a tool test of a model server that %s', async (_case, reply, code, result) => {
     answer = reply;
     status = code;
     const { data } = (await send('post', '/ai/test-tools', { endpoint: MODELS, model: 'small' })).body;
-    expect(Object.keys(data).sort()).toEqual(['details', ...(raw ? ['raw_response'] : []), 'supports_tools', 'test_result']);
+    expect(Object.keys(data).sort()).toEqual(['details', 'supports_tools', 'test_result']);
     expect([data.supports_tools, data.test_result]).toEqual([false, result]);
   });
 
   it('a tool test of a model server that cannot be reached', async () => {
-    const stand = globalThis.fetch;
-    globalThis.fetch = (async () => { throw new Error('no route'); }) as typeof fetch;
-    try {
-      expect((await send('post', '/ai/test-tools', { endpoint: MODELS, model: 'small' })).body.data).toEqual({ supports_tools: false, test_result: 'error', details: 'no route' });
-      globalThis.fetch = (async () => { throw new Error('Unexpected token'); }) as typeof fetch;
-      expect((await send('post', '/ai/test-tools', { endpoint: MODELS, model: 'small' })).body.data).toMatchObject({ supports_tools: false, test_result: 'parse_error' });
-    } finally {
-      globalThis.fetch = stand;
-    }
+    const { data } = (await send('post', '/ai/test-tools', { endpoint: 'http://127.0.0.1:2/v1', model: 'small' })).body;
+    expect(data).toEqual({ supports_tools: false, test_result: 'error', details: expect.stringContaining('could not reach http://127.0.0.1:2.') });
   });
 
   it('models', async () => {

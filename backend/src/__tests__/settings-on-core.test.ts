@@ -85,6 +85,8 @@ const { default: fieldsRoutes } = await import('../routes/custom-fields.routes.j
 const { default: dashboardRoutes } = await import('../routes/dashboard.routes.js');
 const { default: trainingRoutes } = await import('../routes/training.routes.js');
 const { default: aiRoutes } = await import('../routes/ai.routes.js');
+const { LlmEndpointError } = await import('../lib/llm-endpoint.js');
+const { ModelServerError } = await import('../lib/model-server.js');
 
 function app(): Express {
   const a = express();
@@ -111,7 +113,8 @@ const ID3 = '33333333-3333-4333-8333-333333333333';
 const isUuid = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 /** Postgres refuses a non-UUID for a uuid column: the services threw, as here. */
 const uuidColumn = (id: unknown) => { if (!isUuid(id)) throw new Error(UUID_TEXT); };
-const unreachable = () => Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+const unreachable = () => new ModelServerError('unreachable', 'Helios could not reach the model server.');
+const notAllowed = () => new LlmEndpointError('This address is not allowed.');
 
 const LABELS = { user: { singular: 'Person', plural: 'People' } };
 const FIELD = { id: ID, field_key: 'pronouns', field_label: 'Pronouns', field_type: 'text', display_order: 1 };
@@ -119,9 +122,9 @@ const CONTENT = { id: ID, title: 'Security basics', content_type: 'document', is
 const QUESTION = { id: ID, content_id: ID, question_text: 'Q?', question_type: 'text', points: 1, sequence_order: 1 };
 const PROGRESS = { id: ID, content_id: ID, status: 'not_started', title: 'Security basics' };
 const SUMMARY = { total: 1, completed: 0, in_progress: 0, overdue: 0 };
-const CONFIG = { isEnabled: true, primaryEndpointUrl: 'http://models.example.com/v1', primaryModel: 'm', primaryApiKey: 'k', aiRole: 'viewer', mcpEnabled: false };
+const CONFIG = { isEnabled: true, primaryEndpointUrl: 'http://10.0.0.5:11434/v1', primaryModel: 'm', primaryApiKey: 'k', aiRole: 'viewer', mcpEnabled: false };
 const MODEL = { name: 'm', size: 1 };
-const ENDPOINT = 'http://models.example.com/v1';
+const ENDPOINT = 'http://10.0.0.5:11434/v1';
 
 beforeEach(() => {
   for (const f of [...Object.values(fields), ...Object.values(labels), ...Object.values(entities), ...Object.values(training),
@@ -360,6 +363,9 @@ const OUTCOMES: Case[] = [
     'post', `${A}/test-connection`, { endpoint: ENDPOINT, model: 'm' }),
   withCase('test connection: throws', 500, 'internal_error', throws(llm.testConnection, MODEL_TEXT), 'post', `${A}/test-connection`, { endpoint: ENDPOINT, model: 'm' }),
   withCase('models: address refused', 400, 'validation_failed', none, 'get', `${A}/models?endpoint=ftp%3A%2F%2Fx`),
+  withCase('test connection: address refused when connecting', 400, 'validation_failed', rejects(llm.testConnection, notAllowed), 'post', `${A}/test-connection`, { endpoint: ENDPOINT, model: 'm' }),
+  withCase('test tools: address refused when connecting', 400, 'validation_failed', rejects(llm.testToolSupport, notAllowed), 'post', `${A}/test-tools`, { endpoint: ENDPOINT, model: 'm' }),
+  withCase('models: the saved address is refused', 400, 'validation_failed', rejects(llm.listModels, notAllowed), 'get', `${A}/models`),
   withCase('models: unreachable', 502, 'upstream_unreachable', rejects(llm.listModels, unreachable), 'get', `${A}/models`),
   withCase('models: not a list', 502, 'upstream_error', throws(llm.listModels, MODEL_TEXT), 'get', `${A}/models`),
   withCase('test tools: missing', 400, 'validation_failed', none, 'post', `${A}/test-tools`, {}),
@@ -370,6 +376,7 @@ const OUTCOMES: Case[] = [
   withCase('chat: rate limit', 429, 'rate_limited', throws(llm.complete, 'Rate limit exceeded. Please wait a moment.'), 'post', `${A}/chat`, { message: 'hi' }),
   withCase('chat: daily tokens', 429, 'rate_limited', throws(llm.complete, 'Daily token limit exceeded. Please try again tomorrow.'), 'post', `${A}/chat`, { message: 'hi' }),
   withCase('chat: unreachable', 502, 'upstream_unreachable', rejects(llm.complete, unreachable), 'post', `${A}/chat`, { message: 'hi' }),
+  withCase('chat: address refused', 502, 'upstream_unreachable', rejects(llm.complete, notAllowed), 'post', `${A}/chat`, { message: 'hi' }),
   withCase('chat: model failed', 500, 'internal_error', throws(llm.complete, MODEL_TEXT), 'post', `${A}/chat`, { message: 'hi' }),
   withCase('usage: throws', 500, 'internal_error', throws(llm.getUsageStats), 'get', `${A}/usage`),
   withCase('status: throws (unavailable, 200)', 200, '', throws(llm.getConfig), 'get', `${A}/status`),
@@ -553,6 +560,19 @@ describe('labels, custom fields, dashboard, training and assistant routes: core 
     const models = await send('get', `${A}/models?limit=2`, 'reader');
     expect(models.body).toEqual({ data: [MODEL, { ...MODEL, name: 'n' }], next_cursor: expect.any(String) });
     expect((await send('get', `${A}/models?cursor=${models.body.next_cursor}`, 'reader')).body).toEqual({ data: [{ ...MODEL, name: 'o' }], next_cursor: null });
+  });
+
+  it('assistant: the models of another address take admin:full; the saved one\'s, settings:read', async () => {
+    const other = `${A}/models?endpoint=${encodeURIComponent(ENDPOINT)}`;
+    for (const path of [other, `${A}/models?endpoint=a&endpoint=b`]) {
+      const refused = await send('get', path, 'reader');
+      expect([refused.status, refused.body.error.details]).toEqual([403, { permission: 'admin:full' }]);
+    }
+    expect(llm.listModels).not.toHaveBeenCalled();
+    for (const [who, path] of [['admin', other], ['reader', `${A}/models`], ['reader', `${A}/models?endpoint=`]] as const) {
+      expect((await send('get', path, who)).status).toBe(200);
+    }
+    expect((await send('get', `${A}/models?endpoint=a&endpoint=b`, 'admin')).status).toBe(400);
   });
 
   it('assistant: a failed chat says what to do in fixed words, never what the model server said', async () => {

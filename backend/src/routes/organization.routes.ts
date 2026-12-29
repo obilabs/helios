@@ -1531,6 +1531,9 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
 
     // Validate required fields
     const method = passwordSetupMethod || 'admin_set';
+    if (method !== 'admin_set' && method !== 'email_link') {
+      return badRequest(res, "password_setup_method must be 'admin_set' or 'email_link'");
+    }
 
     if (!email || !firstName || !lastName) {
       return badRequest(res, 'Email, first name, and last name are required');
