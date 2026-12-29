@@ -141,7 +141,7 @@ export const FACTS_SQL = `
      WHERE a.organization_id = (SELECT id FROM org)
        AND a.status = 'active' AND p.deleted_at IS NULL
        AND a.id IN (SELECT ar.account_id FROM roles r JOIN account_roles ar ON ar.role_id = r.id
-                     WHERE core_role_is_administrative(r.id)))
+                     WHERE r.organization_id = (SELECT id FROM org) AND core_role_is_administrative(r.id)))
   SELECT t.person_id,
          core_may_act_on_person($1, t.person_id) AS may_act,
          COALESCE(core_account_holds_owner(t.account_id), false) AS target_is_owner,

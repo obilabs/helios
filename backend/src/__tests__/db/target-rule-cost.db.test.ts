@@ -4,7 +4,8 @@
  * every proxied change. When the planner expects it to cost more than
  * `jit_above_cost`, Postgres compiles it on every call, which takes longer
  * than running it. The planner's estimate depends on the size of the tables,
- * not on how busy the machine is, so that is what is held here.
+ * not on how busy the machine is, so that is what is held here. The estimate
+ * does not see what a function costs to call, so the calls are counted too.
  *
  * Real database (CI "Seed Schema Contract" job); skipped unless
  * HELIOS_DB_TESTS=1 and DB_* name that database. The 5,000 people are written
@@ -21,7 +22,8 @@ const { db } = await import('../../database/connection.js');
 const { FACTS_SQL, checkTarget } = await import('../../lib/account-guard.js');
 
 const PEOPLE = 5000;
-const TABLES = 'people, accounts, account_roles, platform_accounts, gw_synced_users, ms_synced_users';
+const BY_ORGANIZATION = ['people', 'accounts', 'platform_accounts', 'gw_synced_users', 'ms_synced_users'];
+const TABLES = [...BY_ORGANIZATION, 'account_roles'].join(', ');
 const org = randomUUID();
 const domain = `cost-${org.slice(0, 8)}.example`;
 
@@ -59,6 +61,11 @@ run('The target rule in an organization of 5,000 people (real database)', () => 
     await seed(`INSERT INTO ms_synced_users (organization_id, ms_id, upn, email, raw_data)
                 SELECT :org, microsoft_id, 'upn' || n || '@' || domain, email,
                        jsonb_build_object('proxyAddresses', jsonb_build_array('smtp:proxy' || n || '@' || domain)) FROM seed WHERE n % 2 = 0`);
+    // A server has one organization, and it owns every row. This database may
+    // hold other suites' small ones, which would make the planner expect less.
+    for (const table of BY_ORGANIZATION) {
+      await client.query(`ALTER TABLE ${table} ALTER COLUMN organization_id SET (n_distinct = 1)`);
+    }
     await client.query(`ANALYZE ${TABLES}`);
   });
 
@@ -79,6 +86,19 @@ run('The target rule in an organization of 5,000 people (real database)', () => 
       const plan = await client.query(`EXPLAIN (FORMAT JSON) ${FACTS_SQL}`, [actor, key, id]);
       expect(plan.rows[0]['QUERY PLAN'][0].Plan['Total Cost']).toBeLessThan(compiledAbove / 2);
     }
+  });
+
+  it('asks about the roles of a few accounts, not of every one', async () => {
+    const [admin, member] = [await idOf(2), await idOf(4000)];
+    await client.query(`SET LOCAL track_functions = 'all'`);
+    const calls = async (): Promise<number> => Number(
+      (await client.query('SELECT COALESCE(sum(calls), 0) AS calls FROM pg_stat_xact_user_functions')).rows[0].calls);
+    for (const key of [`person4000@${domain}`, `alias4000@${domain}`, 'nobody@elsewhere.example', member]) {
+      const earlier = await calls();
+      await checkTarget(admin, key, { removesAccess: true }, client);
+      expect((await calls()) - earlier).toBeLessThan(PEOPLE / 50);
+    }
+    expect(await calls()).toBeGreaterThan(0); // they are being counted
   });
 
   it('answers as it does in a small one', async () => {
