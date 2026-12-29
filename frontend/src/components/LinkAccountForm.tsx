@@ -9,10 +9,12 @@ const PLATFORMS = {
   google_workspace: {
     name: 'Google Workspace', idField: 'google_workspace_id', confirmField: 'confirm_google_workspace_email',
     idLabel: 'Google user ID', hint: 'The number in the address of the user\'s page in the Google Admin console.',
+    isId: /^\d+$/,
   },
   microsoft_365: {
     name: 'Microsoft 365', idField: 'microsoft_365_id', confirmField: 'confirm_microsoft_365_email',
     idLabel: 'Microsoft object ID', hint: 'Shown on the user\'s page in the Microsoft Entra admin center.',
+    isId: /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i,
   },
 } as const;
 
@@ -20,6 +22,8 @@ interface Props {
   personId: string;
   personName: string;
   platform: keyof typeof PLATFORMS;
+  /** What is on record for the person now. The form is shown only while that is no account id. */
+  heldId?: string | null;
   /** The link is saved. `warning`: saved, but the platform refused a later step. */
   onLinked: (warning?: string) => void;
 }
@@ -29,8 +33,8 @@ interface Props {
  * its id. Helios looks the account up first; when it is not plainly this
  * person's, the reply names it and the administrator confirms that account.
  */
-export function LinkAccountForm({ personId, personName, platform, onLinked }: Props) {
-  const { name, idField, confirmField, idLabel, hint } = PLATFORMS[platform];
+export function LinkAccountForm({ personId, personName, platform, heldId, onLinked }: Props) {
+  const { name, idField, confirmField, idLabel, hint, isId } = PLATFORMS[platform];
   const [accountId, setAccountId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,9 +60,11 @@ export function LinkAccountForm({ personId, personName, platform, onLinked }: Pr
     }
   };
 
+  if (heldId && isId.test(heldId)) return null;
   const inputId = `link-${platform}`;
   return (
     <div className="link-account">
+      {heldId && <p className="help-text">What is on record here is not a {name} account id, so changes are not sent there. Link the right account.</p>}
       <form onSubmit={(e) => { e.preventDefault(); void link(); }}>
         <label htmlFor={inputId}>Link an existing account: {idLabel}</label>
         <div className="link-account-row">

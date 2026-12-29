@@ -224,6 +224,19 @@ describe('linking an existing Google account', () => {
     expect(puts()).toHaveLength(1);
   });
 
+  it('is offered for a link on record that is not an account id, and not for a real one', async () => {
+    for (const [held, offered] of [['pat@example.com', true], [ID, false]] as const) {
+      fakeApi({ [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }) });
+      const { user, unmount } = renderPage(
+        <UserSlideOut user={{ ...PERSON, googleWorkspaceId: held }} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] },
+      );
+      await user.click(screen.getByRole('button', { name: 'Connections' }));
+      expect(await screen.findByText(held, { selector: 'code' })).toBeInTheDocument();
+      expect([held, screen.queryByLabelText(/Google user ID/) !== null]).toEqual([held, offered]);
+      unmount();
+    }
+  });
+
   it('is shown to administrators only', async () => {
     const { user } = link([], ['people:read', 'people:write']);
     await user.click(screen.getByRole('button', { name: 'Connections' }));

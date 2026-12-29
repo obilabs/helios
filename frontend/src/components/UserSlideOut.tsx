@@ -1755,6 +1755,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             </p>
                           </div>
                         </div>
+                        {can('admin:full') && (
+                          <LinkAccountForm personId={user.id} personName={`${user.firstName} ${user.lastName}`.trim() || user.email} platform="google_workspace" heldId={user.googleWorkspaceId} onLinked={accountLinked} />
+                        )}
                       </div>
                     ) : (
                       <div className="platform-info-box">
@@ -1843,6 +1846,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             <label>Last updated:</label>
                             <span>{new Date(user.updatedAt).toLocaleString()}</span>
                           </div>
+                        )}
+                        {can('admin:full') && (
+                          <LinkAccountForm personId={user.id} personName={`${user.firstName} ${user.lastName}`.trim() || user.email} platform="microsoft_365" heldId={user.microsoft365Id} onLinked={accountLinked} />
                         )}
                       </div>
                     ) : (

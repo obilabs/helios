@@ -170,6 +170,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   restore, data transfer, Google licences and group members use the linked
   account, not the address Helios has on file. Where Google takes only an
   address, Helios reads the account's primary address first.
+  - When what Helios has on record is not an account id, nothing is sent to
+    Google or Microsoft: a suspend, restore or bulk row fails and says so, and a
+    delete is 409 `not_linked` unless `google_action` is `keep`. Link the right
+    account from the person's Connections tab.
   - `POST /organization/users/{id}/block` refuses the admin account Helios
     connects with (409 `protected_admin`) and changes nothing. When Google does
     not answer for the account, the person is blocked in Helios and the Google
