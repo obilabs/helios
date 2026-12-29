@@ -243,7 +243,7 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
       const items = [owner, ordinary].map(({ email }) => ({ email, department: 'Moved' }));
       const entries = async () => (await db.query(
         `SELECT action, actor_type, actor_id, target_type, target_identifier, outcome, changes_after->'fields' AS fields
-           FROM audit_events WHERE action = 'bulk_operation.user_update' AND target_identifier = ANY($1) ORDER BY occurred_at, outcome`,
+           FROM audit_logs WHERE action = 'bulk_operation.user_update' AND target_identifier = ANY($1) ORDER BY chain_seq`,
         [[owner.email, ordinary.email]])).rows;
       const earlier = (await entries()).length;
       expect((await post('/sync/users', { items })).status).toBe(200);
