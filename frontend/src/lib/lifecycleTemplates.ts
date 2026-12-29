@@ -63,7 +63,8 @@ export interface OffboardingTemplateFields {
   // Email handling
   email_action: EmailAction;
   email_forward_to_person_id: string;
-  email_forward_duration_days: number;
+  /** Null: until someone turns it off. */
+  email_forward_duration_days: number | null;
   email_auto_reply_message: string;
   email_auto_reply_subject: string;
   email_auto_reply_enabled: boolean;

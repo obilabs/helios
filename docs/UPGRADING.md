@@ -143,6 +143,43 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Offboarding settings that are not carried out can no longer be turned on**,
+  and a run that has one says it was not done. They are: archiving or timed
+  deletion of Drive files, archiving the mailbox, stopping forwarding after a
+  number of days, an offboarding signature, removal from Shared Drives, revoking
+  app passwords, wiping mobile devices, suspending on the last day, deleting the
+  account after a number of days, and notification email.
+  - A template that has one still opens and saves, and the setting can be
+    cleared. A run records the step as skipped with the reason, and `errors` in
+    the reply has the reason; the other steps run as before. Turning one on
+    through the API is refused with 400 `setting_not_available`, in a template,
+    a run or a scheduled action.
+  - **Check your templates**: "Suspend on last day" was the default for a
+    template made through the API, and the account is not suspended by it. Choose
+    "Suspend immediately" and schedule the offboarding for the last day.
+  - A template made through the API without these fields starts with all of them
+    off, and with `account_action` `suspend_immediately`.
+  - `delete_account` with `delete_immediately` works as before.
+  - "To a specific person" with nobody chosen, for Drive files or mail, stops the
+    run before its first step. Meetings are transferred only to the person who
+    gets the Drive files; with another choice they stay in the account and the
+    result says so.
+  - A setting with a value Helios does not know is refused with 400, and a stored
+    one stops the run before its first step.
+  - `config` in `POST /api/v1/lifecycle/offboard` takes
+    `email_auto_reply_enabled`, `email_delegate_enabled`,
+    `calendar_transfer_to_manager` and the `email_release_*` settings, as a
+    template does.
+- **An offboarding step that was only partly done is reported as failed**: an app
+  whose access could not be revoked, a calendar event that could not be
+  cancelled or declined, or a snapshot without the group memberships or the
+  licence list. The run then answers 207. An install without the Licences
+  permission in Google sees the last one on every offboarding.
+- A scheduled offboarding is not tried again when only the linked account is
+  missing at Google, when only the snapshot is incomplete, or when the
+  offboarding policy cannot be used.
+- An assistant (MCP) tool that only reads, or that takes no body, refuses an
+  argument it does not have and names the ones it takes.
 - **An offboarding acts on the person's linked account.** Every Google
   Workspace and Microsoft 365 step uses the account that is linked to the
   person in Helios, found by its unique id. Where Google takes only an address
@@ -173,6 +210,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - `POST /api/v1/lifecycle/offboard` with `config` runs at once: with
     `scheduled_for` as well it answers 400 and stores nothing. Schedule with
     `person_id` and `template_id`.
+  - `platform_hint` in a run's settings (`platformHint` in earlier builds) is
+    gone: which provider's steps run follows from the linked accounts. Sent in a
+    request or stored with a scheduled action, it has no effect.
   - A scheduled action checks, when it runs, that the person who scheduled it
     still holds the permission for it. If not, it fails once with the reason,
     does nothing and is not tried again.
@@ -407,9 +447,12 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     settings, and an offboarding scheduled with its own `configOverrides`, fail
     with a message that names the old field, and nothing is done for that
     person. An offboarding scheduled with only a template runs as before.
-  - Onboarding templates that add people to shared drives: choose the shared
-    drives again and save. Until then an onboarding from that template stops
-    before its first step and says so.
+  - Onboarding templates that add people to shared drives: send
+    `shared_drive_access` again through the API
+    (`PUT /onboarding-templates/{id}`), each entry with `drive_id`, `drive_name`
+    and `role`; no screen has this setting. Until then an onboarding from that
+    template stops before its first step and says so, and the template cannot be
+    saved from the screen.
   - An offboarding policy saved under the setting `offboarding.policy` needs the
     new names (`target_org_unit_path`, `offboarded_group_email`,
     `auto_reply_template`, `auto_reply_subject`, `delete_after_days`,

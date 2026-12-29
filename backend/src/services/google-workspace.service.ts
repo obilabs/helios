@@ -4655,8 +4655,8 @@ export class GoogleWorkspaceService {
    *     `responseStatus='declined'` (frees their calendar without cancelling the
    *     event for the other attendees).
    *
-   * Per-event failures are logged and skipped so one bad event never aborts the
-   * whole sweep. Requires the `https://www.googleapis.com/auth/calendar` scope
+   * One event that fails does not stop the rest; the result is then a failure
+   * that says how many were left as they are. Requires the `https://www.googleapis.com/auth/calendar` scope
    * (present in REQUIRED_SCOPES). This is the offboarding primitive the console
    * path had but the audited orchestrator was missing.
    */
@@ -4696,6 +4696,7 @@ export class GoogleWorkspaceService {
       let remaining = 0;
       let partial = false;
       let skippedOrganized = 0;
+      let failed = 0;
 
       do {
         const listResp = await calendar.events.list({
@@ -4763,6 +4764,9 @@ export class GoogleWorkspaceService {
               declinedCount++;
             }
           } catch (eventError: any) {
+            // Removed since it was listed: nothing left to cancel or decline.
+            if ([404, 410].includes(eventError?.code ?? eventError?.response?.status)) continue;
+            failed++;
             logger.error('Failed to cancel/decline a calendar event during offboarding', {
               userEmail,
               eventId,
@@ -4778,9 +4782,15 @@ export class GoogleWorkspaceService {
         partial
           ? 'Cancelled/declined future calendar events: time budget reached, continuing the offboarding'
           : 'Cancelled/declined future calendar events during offboarding',
-        { userEmail, cancelledCount, declinedCount, skippedOrganized, partial, remaining, elapsedMs: Date.now() - startedAt }
+        { userEmail, cancelledCount, declinedCount, skippedOrganized, failed, partial, remaining, elapsedMs: Date.now() - startedAt }
       );
 
+      if (failed > 0) {
+        return {
+          success: false, cancelledCount, declinedCount, skippedOrganized, partial, remaining,
+          error: `Cancelled ${cancelledCount} and declined ${declinedCount} events; ${failed} could not be changed${partial ? ` and at least ${remaining} were not reached in time` : ''}`,
+        };
+      }
       return { success: true, cancelledCount, declinedCount, skippedOrganized, partial, remaining };
     } catch (error: any) {
       if (isNoCalendarError(error)) {

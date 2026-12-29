@@ -76,6 +76,7 @@ const OFFBOARDING_SETTING_NAMES: Names = {
   emailReleaseGroupName: 'email_release_group_name',
   calendarDeclineFutureMeetings: 'calendar_decline_future_meetings',
   calendarTransferMeetingOwnership: 'calendar_transfer_meeting_ownership',
+  calendarTransferToManager: 'calendar_transfer_to_manager',
   calendarTransferToUserId: 'calendar_transfer_to_person_id',
   removeFromAllGroups: 'remove_from_all_groups',
   removeFromSharedDrives: 'remove_from_shared_drives',
@@ -101,7 +102,6 @@ const OFFBOARDING_SETTING_NAMES: Names = {
 export const OFFBOARDING_TEMPLATE_NAMES: Names = {
   ...OFFBOARDING_SETTING_NAMES,
   driveDeleteAfterDays: 'drive_delete_after_days',
-  calendarTransferToManager: 'calendar_transfer_to_manager',
   wipeRequiresConfirmation: 'wipe_requires_confirmation',
   ...TEMPLATE_STATUS_NAMES,
 };

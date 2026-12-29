@@ -140,7 +140,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     id: 'licences',
     name: 'Licences',
     does: 'Reads who holds which Google Workspace licence, and assigns or removes licences.',
-    without_it: 'No licence view, and onboarding and offboarding cannot assign or remove licences.',
+    without_it: 'No licence view, onboarding cannot assign licences, and the snapshot an offboarding takes has no licence list.',
     required: false,
     api: GOOGLE_APIS.licensing,
     scopes: [
@@ -197,12 +197,12 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
   {
     id: 'mobile_devices',
     name: 'Mobile devices',
-    does: 'Lists the phones and tablets that sync with Google Workspace, and blocks or wipes them when someone leaves.',
-    without_it: 'No device list, and offboarding cannot block or wipe devices.',
+    does: 'Lets the Google API proxy read and act on the phones and tablets that sync with Google Workspace. No page lists them, and offboarding does not block or wipe them.',
+    without_it: 'The Google API proxy cannot reach mobile devices.',
     required: false,
     api: GOOGLE_APIS.admin,
     scopes: [
-      { scope: `${A}admin.directory.device.mobile`, reason: 'View and act on mobile devices during offboarding.' },
+      { scope: `${A}admin.directory.device.mobile`, reason: 'View and act on mobile devices through the Google API proxy.' },
     ],
   },
   {

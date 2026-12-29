@@ -35,6 +35,7 @@ import { reassignReports } from '../lib/userActions';
 import { loadPeople } from '../lib/people';
 import './UserOffboarding.css';
 import { formatDateOnly } from '../utils/dateOnly';
+import { notCarriedOut } from '../lib/offboardingNotCarriedOut';
 import { securityActionsLabel } from '../lib/offboardingSecurity';
 import { readOffboardAnswer, type OffboardRun } from '../lib/offboardOutcome';
 
@@ -85,7 +86,6 @@ interface OffboardingTemplate {
   account_action: string;
   remove_from_all_groups: boolean;
   revoke_oauth_tokens: boolean;
-  revoke_app_passwords?: boolean;
   sign_out_all_devices: boolean;
   reset_password?: boolean;
   email_auto_reply_enabled?: boolean;
@@ -104,7 +104,6 @@ function templateSteps(t: OffboardingTemplate): Array<[string, string]> {
   const security = [
     t.remove_from_all_groups && 'remove from all groups',
     t.revoke_oauth_tokens && 'revoke app access',
-    t.revoke_app_passwords && 'revoke app passwords',
     t.sign_out_all_devices && 'sign out of all devices',
     t.reset_password && 'reset the password',
   ].filter(Boolean) as string[];
@@ -112,13 +111,17 @@ function templateSteps(t: OffboardingTemplate): Array<[string, string]> {
     t.calendar_decline_future_meetings && 'decline future meetings',
     t.calendar_transfer_meeting_ownership && 'transfer meetings they organise',
   ].filter(Boolean) as string[];
+  // Delegation goes to the forwarding target, so only with forwarding.
+  const forwards = t.email_action === 'forward_manager' || t.email_action === 'forward_user';
+  const undone = notCarriedOut(t);
   return [
-    ['Auto-reply', yes(t.email_auto_reply_enabled)],
-    ['Mailbox delegation', yes(t.email_delegate_enabled)],
+    ['Auto-reply', yes(t.email_action === 'auto_reply' || t.email_auto_reply_enabled)],
+    ['Mailbox delegation', yes(forwards && t.email_delegate_enabled)],
     ['Release the address', t.email_release_address ? (t.email_release_group_enabled ? 'Yes, with a group on the old address' : 'Yes') : 'No'],
     ['Calendar', calendar.length ? calendar.join(', ') : 'No change'],
     ['Security', security.length ? security.join(', ') : 'None'],
     ['Signature', t.remove_signature ? 'Removed' : 'Kept'],
+    ...(undone.length ? [['Not done by Helios', undone.join(', ')] as [string, string]] : []),
   ];
 }
 
@@ -127,8 +130,6 @@ interface OffboardingCustomization {
   lastDay: string;
   scheduleFor: 'now' | 'last_day' | 'custom';
   customScheduleDate: string;
-  notifyManager: boolean;
-  customMessage: string;
 }
 
 interface UserOffboardingProps {
@@ -149,22 +150,22 @@ const STEPS = [
 const driveActionLabels: Record<string, string> = {
   transfer_manager: 'Transfer to manager',
   transfer_user: 'Transfer to user',
-  archive: 'Archive',
+  archive: 'Archive (not available yet)',
   keep: 'Keep files',
-  delete: 'Delete',
+  delete: 'Delete (not available yet)',
 };
 
 const emailActionLabels: Record<string, string> = {
   forward_manager: 'Forward to manager',
   forward_user: 'Forward to user',
   auto_reply: 'Auto-reply',
-  archive: 'Archive',
+  archive: 'Archive (not available yet)',
   keep: 'Keep',
 };
 
 const accountActionLabels: Record<string, string> = {
   suspend_immediately: 'Suspend immediately',
-  suspend_on_last_day: 'Suspend on last day',
+  suspend_on_last_day: 'Suspend on last day (not available yet)',
   keep_active: 'Keep active',
 };
 
@@ -203,8 +204,6 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
     lastDay: new Date().toISOString().split('T')[0],
     scheduleFor: 'now',
     customScheduleDate: '',
-    notifyManager: true,
-    customMessage: '',
   });
 
   // Fetch data on mount
@@ -436,10 +435,6 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
         template_id: customization.templateId,
         scheduled_for: scheduledFor || undefined,
         last_day: customization.lastDay,
-        config_overrides: {
-          notify_manager: customization.notifyManager,
-          notification_message: customization.customMessage || undefined,
-        },
       };
 
       // A refusal (the target rule, a bad field) throws with the server's message.
@@ -526,7 +521,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
               </p>
             </div>
           )}
-          {customization.notifyManager && selectedUser?.reports_to_name && (
+          {selectedUser?.reports_to_name && (
             <p className="success-email">
               Helios did not email {selectedUser.reports_to_name}; let them know yourself.
             </p>
@@ -976,27 +971,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
               )}
             </div>
 
-            <div className="form-group">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={customization.notifyManager}
-                  onChange={(e) => setCustomization((prev) => ({ ...prev, notifyManager: e.target.checked }))}
-                />
-                <span>Notify user's manager <em className="form-hint">(not sent yet: Helios does not email from offboarding; tell them yourself)</em></span>
-              </label>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="customMessage">Additional notes (optional)</label>
-              <textarea
-                id="customMessage"
-                value={customization.customMessage}
-                onChange={(e) => setCustomization((prev) => ({ ...prev, customMessage: e.target.value }))}
-                placeholder="Add any special instructions or notes..."
-                rows={3}
-              />
-            </div>
+            <p className="form-hint">Helios does not send email from an offboarding yet; let the manager know yourself.</p>
           </div>
         )}
 

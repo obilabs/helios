@@ -1,12 +1,11 @@
 /**
  * How many security actions an offboarding template takes. One definition for
- * the template list and the offboarding wizard: both counted three of the five
- * boxes the editor offers, so a template with five ticked said "3 security actions".
+ * the template list, the wizard and the editor: the boxes that do something.
+ * What Helios does not carry out (lib/offboardingNotCarriedOut.ts) does not count.
  */
 export interface SecurityActionFlags {
   remove_from_all_groups?: boolean;
   revoke_oauth_tokens?: boolean;
-  revoke_app_passwords?: boolean;
   sign_out_all_devices?: boolean;
   reset_password?: boolean;
 }
@@ -14,7 +13,6 @@ export interface SecurityActionFlags {
 const FLAGS: Array<keyof SecurityActionFlags> = [
   'remove_from_all_groups',
   'revoke_oauth_tokens',
-  'revoke_app_passwords',
   'sign_out_all_devices',
   'reset_password',
 ];
