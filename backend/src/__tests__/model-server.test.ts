@@ -5,7 +5,7 @@
  * not allowed is written `::a9fe:a9fe` here: the same rule, and no network
  * carries it.
  */
-import { afterAll, afterEach, describe, expect, it } from '@jest/globals';
+import { afterAll, afterEach, describe, expect, it, jest } from '@jest/globals';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -60,7 +60,7 @@ describe('a call to the model server', () => {
     const reply = await callModelServer(`http://127.0.0.1:${server.port}/v1/chat/completions`, { method: 'POST', bearer: 'key\n', json: { a: 'é' } });
     expect(reply).toEqual({ status: 418, ok: false, text: 'text' });
     expect(server.seen).toEqual([expect.objectContaining({ method: 'POST', url: '/v1/chat/completions', body: '{"a":"é"}' })]);
-    expect(server.seen[0].headers).toMatchObject({ authorization: 'Bearer key', 'content-type': 'application/json', 'content-length': '10' });
+    expect(server.seen[0].headers).toMatchObject({ authorization: 'Bearer key', 'content-type': 'application/json', 'content-length': '10', 'accept-encoding': 'identity' });
   });
 
   it('an answer sent in pieces is returned whole', async () => {
@@ -130,7 +130,8 @@ describe('the address is checked when Helios connects', () => {
 describe('redirects are not followed', () => {
   it.each([
     ['another address that is allowed', (port: number) => `http://127.0.0.1:${port}/v1`, (port: number) => `It points to http://127.0.0.1:${port}.`],
-    ['an address that is not allowed', () => 'http://[::a9fe:a9fe]/x', () => 'It points to http://[::a9fe:a9fe].'],
+    ['an address that is not allowed', () => 'http://[::a9fe:a9fe]/x', () => 'It points to an address Helios does not use for a model server.'],
+    ['a name that is not allowed', () => 'http://metadata.google.internal/x', () => 'It points to an address Helios does not use for a model server.'],
     ['another path', () => '/elsewhere', () => 'Check the path in the address'],
     ['something that is not an address', () => 'http://[', () => 'Check the path in the address'],
   ])('to %s', async (_case, location, says) => {
@@ -142,6 +143,7 @@ describe('redirects are not followed', () => {
       expect(error.reason).toBe('redirect');
       expect(error.message).toContain('Helios does not follow redirects.');
       expect(error.message).toContain(says(other.port));
+      if (says(0).includes('does not use')) expect(error.message).not.toMatch(/a9fe|metadata|enter that address/);
       expect(server.seen).toHaveLength(1);
     }
     expect(other.seen).toEqual([]);
@@ -201,6 +203,86 @@ describe('no answer', () => {
   ])('a server that %s', async (_case, reply) => {
     const server = await modelServer(reply);
     expect((await caught(callModelServer(`http://127.0.0.1:${server.port}/v1`, get))).reason).toBe('unreachable');
+  });
+});
+
+describe('an answer Helios cannot use', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  /** Resolves when the server's side of the connection is closed. */
+  const closed = (res: http.ServerResponse) => new Promise<void>((done) => { res.on('close', done); });
+
+  it.each<[string, (res: http.ServerResponse) => void]>([
+    ['said in its length', (res) => { res.writeHead(200, { 'content-length': '5000' }); res.write('.'); }],
+    ['sent without an end', (res) => { const timer = setInterval(() => res.write('.'.repeat(400)), 5); res.on('close', () => clearInterval(timer)); }],
+    ['of an error', (res) => { res.statusCode = 500; res.write('.'.repeat(1001)); }],
+  ])('larger than the limit, %s: it stops reading, closes the connection and says so', async (_case, reply) => {
+    let gone: Promise<void> | undefined;
+    const server = await modelServer((res) => { gone = closed(res); reply(res); });
+    const error = await caught(callModelServer(`http://127.0.0.1:${server.port}/v1`, get, { maxReplyBytes: 1000 }));
+    expect(error).toBeInstanceOf(ModelServerError);
+    expect([error.reason, error.message]).toEqual(['too_large', expect.stringContaining('Helios stopped reading')]);
+    await gone;
+  });
+
+  it('exactly at the limit is returned', async () => {
+    const server = await modelServer((res) => res.end('.'.repeat(1000)));
+    expect((await callModelServer(`http://127.0.0.1:${server.port}/v1`, get, { maxReplyBytes: 1000 })).text).toHaveLength(1000);
+  });
+
+  it('the limit is 32 MB when none is given', async () => {
+    const server = await modelServer((res) => { res.writeHead(200, { 'content-length': String(32 * 1024 * 1024 + 1) }); res.write('.'); });
+    const error = await caught(callModelServer(`http://127.0.0.1:${server.port}/v1`, get, { idleTimeoutMs: 500 }));
+    expect([error.reason, error.message]).toEqual(['too_large', expect.stringContaining('larger than 32 MB')]);
+  });
+
+  it.each(['gzip', 'br', 'identity, GZIP', 'something'])('compressed although plain was asked for (%s) is said', async (encoding) => {
+    const server = await modelServer((res) => { res.setHeader('content-encoding', encoding); res.end('{}'); });
+    const error = await caught(callModelServer(`http://127.0.0.1:${server.port}/v1`, get));
+    expect([error.reason, error.message]).toEqual(['compressed', expect.stringMatching(/compressed its answer.*Turn compression off/)]);
+    expect(error.message).not.toContain('something');
+  });
+
+  it('an error status is told as that error, compressed or not; identity is plain', async () => {
+    const server = await modelServer((res) => { res.statusCode = 401; res.setHeader('content-encoding', 'gzip'); res.end('x'); });
+    expect((await callModelServer(`http://127.0.0.1:${server.port}/v1`, get)).status).toBe(401);
+    const plain = await modelServer((res) => { res.setHeader('content-encoding', 'Identity'); res.end('{}'); });
+    expect((await callModelServer(`http://127.0.0.1:${plain.port}/v1`, get)).text).toBe('{}');
+  });
+
+  it('that cannot be turned into text fails the call', async () => {
+    const server = await modelServer();
+    jest.spyOn(TextDecoder.prototype, 'decode').mockImplementation(() => { throw new RangeError('their words'); });
+    const error = await caught(callModelServer(`http://127.0.0.1:${server.port}/v1`, get));
+    expect(error).toBeInstanceOf(ModelServerError);
+    expect([error.reason, error.message]).toEqual(['unreadable', expect.stringContaining('could not read the answer')]);
+  });
+
+  it.each(['its head', 'a piece of its body'])('a failure while handling %s fails the call', async (part) => {
+    const server = await modelServer();
+    const boom = () => { throw new Error('their words'); };
+    const emit = http.ClientRequest.prototype.emit;
+    jest.spyOn(http.ClientRequest.prototype, 'emit').mockImplementation(function (this: http.ClientRequest, event: any, ...rest: any[]) {
+      if (event === 'response' && part === 'its head') Object.defineProperty(rest[0], 'headers', { get: boom });
+      const answered = emit.call(this, event, ...rest);
+      if (event === 'response' && part !== 'its head') rest[0].emit('data', Object.defineProperty({}, 'length', { get: boom }));
+      return answered;
+    } as any);
+    const error = await caught(callModelServer(`http://127.0.0.1:${server.port}/v1`, get));
+    expect(error).toBeInstanceOf(ModelServerError);
+    expect(error.reason).toBe('unreadable');
+  });
+
+  it('a failure while the connection takes the addresses fails the call', async () => {
+    const server = await modelServer();
+    const emit = net.Socket.prototype.emit;
+    jest.spyOn(net.Socket.prototype, 'emit').mockImplementation(function (this: net.Socket, event: any, ...rest: any[]) {
+      if (event === 'lookup') throw new Error('their words');
+      return emit.call(this, event, ...rest);
+    } as any);
+    const error = await caught(callModelServer(`http://models.example.test:${server.port}/v1`, get, { resolve: names([LOOPBACK]).resolve }));
+    expect(error).toBeInstanceOf(ModelServerError);
+    expect(server.seen).toEqual([]);
   });
 });
 

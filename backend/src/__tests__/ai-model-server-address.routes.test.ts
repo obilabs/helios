@@ -124,9 +124,15 @@ describe.each(CALLS)('%s', (name, call) => {
       names['models.example.test'] = found;
       const res = await call(`http://models.example.test:${model.port}/v1`);
       expect(res.status).toBe(chat ? 502 : 400);
-      if (!chat) expect(JSON.parse(res.text).error.message).toMatch(/^models\.example\.test resolves to an address that is not allowed/);
+      if (!chat) expect(JSON.parse(res.text).error.message).toMatch(/^(The saved address was refused\. )?models\.example\.test resolves to an address that is not allowed/);
     }
     expect(model.seen).toEqual([]);
+  });
+
+  it('a server that compresses its answer is said to, not taken for something else', async () => {
+    model.reply = (res) => { res.setHeader('content-encoding', 'gzip'); res.end('{}'); };
+    const res = await call(`http://127.0.0.1:${model.port}/v1`);
+    expect(chat ? JSON.stringify(usage) : res.text).toContain('Turn compression off');
   });
 
   it('a metadata host name is refused with a trailing dot too, and is not looked up', async () => {
@@ -173,6 +179,15 @@ describe('what a status from the model server means', () => {
     saved = row(`http://127.0.0.1:${model.port}/v1`);
     expect((await request(app).post('/ai/chat').send({ message: 'Hello' })).status).toBe(429);
   });
+});
+
+it('the model list: a refused address names the `endpoint` field only when one was sent', async () => {
+  const refused = 'http://[::a9fe:a9fe]/v1';
+  const given = await request(app).get('/ai/models').query({ endpoint: refused });
+  expect([given.status, given.body.error.details.fields[0].field]).toEqual([400, 'endpoint']);
+  saved = row(refused);
+  const own = await request(app).get('/ai/models');
+  expect([own.status, own.body.error]).toEqual([400, { code: 'validation_failed', message: expect.stringMatching(/^The saved address was refused\. This address is not allowed/) }]);
 });
 
 describe('saving the settings', () => {

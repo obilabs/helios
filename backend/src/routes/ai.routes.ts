@@ -457,7 +457,8 @@ router.get('/models', requirePermission('settings:read'), requireAdminForGivenEn
     pageOf(res, models, q);
   } catch (error) {
     if (error instanceof LlmEndpointError) {
-      refuseAddress(res, 'endpoint', error);
+      if (givenEndpoint(req) !== undefined) refuseAddress(res, 'endpoint', error);
+      else fail(res, 400, 'validation_failed', `The saved address was refused. ${error.message}`);
       return;
     }
     if (error instanceof ModelServerError) {

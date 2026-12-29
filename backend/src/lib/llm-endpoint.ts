@@ -47,7 +47,7 @@ NOT_ALLOWED.addSubnet('169.254.0.0', 16, 'ipv4');
 for (const address of ['100.100.100.200', '168.63.129.16', '192.0.0.192']) NOT_ALLOWED.addAddress(address, 'ipv4');
 NOT_ALLOWED.addSubnet('fe80::', 10, 'ipv6');
 NOT_ALLOWED.addSubnet('fd00:ec2::', 32, 'ipv6');
-for (const address of ['fd20:ce::254', 'fd00:42::42', 'fd00:c1::a9fe:a9fe']) NOT_ALLOWED.addAddress(address, 'ipv6');
+for (const address of ['fd00:a9fe:a9fe::1', 'fd20:ce::254', 'fd00:42::42', 'fd00:c1::a9fe:a9fe']) NOT_ALLOWED.addAddress(address, 'ipv6');
 // The local-use IPv6 to IPv4 translation prefix: which IPv4 address is meant
 // depends on the network, so it cannot be checked.
 NOT_ALLOWED.addSubnet('64:ff9b:1::', 48, 'ipv6');

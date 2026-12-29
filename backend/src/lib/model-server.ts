@@ -17,7 +17,7 @@ import https from 'node:https';
 import type { LookupFunction } from 'node:net';
 import { LlmEndpointError, allowedAddresses, hostOf, systemResolver, validateLlmEndpoint, type HostResolver } from './llm-endpoint.js';
 
-export type ModelServerFailure = 'unreachable' | 'timeout' | 'secure_connection' | 'redirect' | 'api_key';
+export type ModelServerFailure = 'unreachable' | 'timeout' | 'secure_connection' | 'redirect' | 'api_key' | 'too_large' | 'compressed' | 'unreadable';
 
 /** The call got no answer Helios can use. The message is for the administrator. */
 export class ModelServerError extends Error {
@@ -47,12 +47,19 @@ export interface ModelServerOptions {
   connectTimeoutMs?: number;
   /** Without a byte in either direction. A local model can think for minutes. */
   idleTimeoutMs?: number;
+  maxReplyBytes?: number;
   /** An authority to trust instead of the server's own list. */
   ca?: string;
 }
 
 const CONNECT_TIMEOUT_MS = 10_000;
 const IDLE_TIMEOUT_MS = 300_000;
+/**
+ * The largest answer that is read. A long chat answer or a list of thousands of
+ * models is a few megabytes at most, so 32 MB leaves room to spare, and is
+ * still small next to the memory the backend has.
+ */
+const MAX_REPLY_BYTES = 32 * 1024 * 1024;
 
 /** What to tell an administrator when the model server did not answer. */
 export function unreachableMessage(origin: string): string {
@@ -71,6 +78,11 @@ function redirectMessage(url: URL, location: string | undefined): string {
     /* not an address: say only that it redirected */
   }
   if (target && target.origin !== url.origin && /^https?:$/.test(target.protocol)) {
+    try {
+      validateLlmEndpoint(target.origin);
+    } catch {
+      return `${start} It points to an address Helios does not use for a model server. Enter the address the model server itself answers on.`;
+    }
     return `${start} It points to ${target.origin.slice(0, 300)}. If that is your model server, enter that address in the AI settings instead.`;
   }
   return `${start} Check the path in the address: enter the one the model server itself answers on, usually ending in /v1.`;
@@ -83,6 +95,17 @@ function secureConnectionMessage(origin: string): string {
   );
 }
 
+const tooLarge = (origin: string, limit: number) =>
+  new ModelServerError('too_large', `${origin} sent an answer larger than ${Math.round(limit / 1024 / 1024)} MB, and Helios stopped reading it. ` +
+    `Check that this is the address of the model server.`);
+
+const compressed = (origin: string) =>
+  new ModelServerError('compressed', `${origin} compressed its answer although Helios asks for plain text. ` +
+    `Turn compression off for this address on the model server, or on the proxy in front of it.`);
+
+const unreadable = (origin: string) =>
+  new ModelServerError('unreadable', `Helios could not read the answer from ${origin}. Try again; if it keeps happening, check that this is the address of the model server.`);
+
 /** The error to report for what Node raised. An address refusal passes as it is. */
 function failure(error: NodeJS.ErrnoException, url: URL): Error {
   if (error instanceof LlmEndpointError || error instanceof ModelServerError) return error;
@@ -94,9 +117,10 @@ function failure(error: NodeJS.ErrnoException, url: URL): Error {
 
 /**
  * The lookup the connection uses: the addresses it is given are the ones that
- * were checked. A refusal comes back as the connection's error.
+ * were checked. A refusal comes back as the connection's error; `failed` takes
+ * what the connection throws when it is handed the result.
  */
-function checkedLookup(resolve: HostResolver): LookupFunction {
+function checkedLookup(resolve: HostResolver, failed: (error: Error) => void): LookupFunction {
   return (hostname, options, callback) => {
     allowedAddresses(hostname, resolve).then(
       (addresses) => {
@@ -109,7 +133,7 @@ function checkedLookup(resolve: HostResolver): LookupFunction {
         }
       },
       (error) => callback(error, ''),
-    );
+    ).catch(failed);
   };
 }
 
@@ -131,11 +155,25 @@ export async function callModelServer(
     throw new ModelServerError('api_key', 'The API key has characters that cannot be sent. Enter it again.');
   }
   const secure = url.protocol === 'https:';
+  const maxReplyBytes = options.maxReplyBytes ?? MAX_REPLY_BYTES;
   const connectTimeoutMs = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
   const body = request.json === undefined ? undefined : Buffer.from(JSON.stringify(request.json));
 
   return new Promise<ModelServerReply>((resolve, reject) => {
     let answered = false;
+    /** Ends the call: the caller gets the error and the connection is closed. */
+    const stop = (error: Error) => {
+      fail(error);
+      req.destroy();
+    };
+    /** A listener that throws ends the call. Outside it, nothing would catch the error. */
+    const guarded = <A extends unknown[]>(listener: (...args: A) => void) => (...args: A): void => {
+      try {
+        listener(...args);
+      } catch {
+        stop(unreadable(url.origin));
+      }
+    };
     const req = (secure ? https : http).request({
       hostname: hostOf(url),
       port: url.port || undefined,
@@ -150,7 +188,7 @@ export async function callModelServer(
       },
       // A connection of its own, so the lookup below runs for every call.
       agent: false,
-      lookup: checkedLookup(options.resolve ?? systemResolver),
+      lookup: checkedLookup(options.resolve ?? systemResolver, (error) => stop(error)),
       timeout: options.idleTimeoutMs ?? IDLE_TIMEOUT_MS,
       ...(options.ca ? { ca: options.ca } : {}),
     });
@@ -170,20 +208,29 @@ export async function callModelServer(
     req.on('error', fail);
     // The connection ended without an answer or an error (an upgrade, for one).
     req.on('close', () => { if (!answered) fail(new Error('closed')); });
-    req.on('response', (res) => {
+    req.on('response', guarded((res: http.IncomingMessage) => {
       answered = true;
-      const status = res.statusCode ?? 0;
-      if (status >= 300 && status < 400) {
-        fail(new ModelServerError('redirect', redirectMessage(url, res.headers.location)));
-        req.destroy();
-        return;
-      }
-      const chunks: Buffer[] = [];
-      res.on('data', (chunk: Buffer) => chunks.push(chunk));
       res.on('error', fail);
-      res.on('end', () =>
-        resolve({ status, ok: status >= 200 && status < 300, text: new TextDecoder().decode(Buffer.concat(chunks)) }));
-    });
+      const status = res.statusCode ?? 0;
+      const ok = status >= 200 && status < 300;
+      if (status >= 300 && status < 400) return stop(new ModelServerError('redirect', redirectMessage(url, res.headers.location)));
+      if (Number(res.headers['content-length']) > maxReplyBytes) return stop(tooLarge(url.origin, maxReplyBytes));
+      // An error status says enough without its body.
+      const encodings = (res.headers['content-encoding'] ?? '').split(',').map((e) => e.trim().toLowerCase());
+      if (ok && encodings.some((e) => e && e !== 'identity')) return stop(compressed(url.origin));
+
+      let chunks: Buffer[] = [];
+      let size = 0;
+      res.on('data', guarded((chunk: Buffer) => {
+        size += chunk.length;
+        if (size > maxReplyBytes) {
+          chunks = [];
+          return stop(tooLarge(url.origin, maxReplyBytes));
+        }
+        chunks.push(chunk);
+      }));
+      res.on('end', guarded(() => resolve({ status, ok, text: new TextDecoder().decode(Buffer.concat(chunks)) })));
+    }));
     req.end(body);
   });
 }

@@ -154,6 +154,12 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     refused when saving as well.
   - Redirects are not followed. If your model server answers with one, enter
     the address it points to (often the `https://` one).
+  - Calls to the model server do not go through an outbound proxy: Helios has
+    to reach the server directly.
+  - Answers must not be compressed. Helios asks for plain text, and says so when
+    the model server or a proxy in front of it compresses anyway.
+  - An answer larger than 32 MB is not read to the end; the call fails and says so.
+  - When the model server answers 429, the chat answers 429 `rate_limited`.
   - `GET /ai/models?endpoint=` needs `admin:full`, as the connection test does.
     Without `endpoint` it still needs `settings:read` and asks the saved server.
   - `POST /ai/test-tools` answers `supports_tools`, `test_result` and `details`;
