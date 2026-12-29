@@ -92,6 +92,14 @@ describe('csrfProtection', () => {
     expect(res.status).toBe(200);
   });
 
+  it('a token of other characters, as long as the header but not in bytes, is refused like any wrong token', async () => {
+    const res = await request(app)
+      .post('/api/v1/users')
+      .set('Cookie', `${SESSION}; ${CSRF_COOKIE}=${encodeURIComponent('é'.repeat(64))}`)
+      .set(CSRF_HEADER, 'a'.repeat(64));
+    expect([res.status, res.body.error?.code]).toEqual([403, 'csrf_failed']);
+  });
+
   it('checks the production (__Secure-) session cookie too', async () => {
     const res = await request(app)
       .delete('/api/v1/users/1')

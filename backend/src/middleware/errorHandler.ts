@@ -53,6 +53,13 @@ export function errorHandler(
     kind: kindOf(err),
   });
 
+  // The answer has begun, so it cannot be replaced. One that is not complete is
+  // ended here, so the caller is not left waiting for the rest.
+  if (res.headersSent) {
+    if (!res.writableEnded) res.destroy();
+    return;
+  }
+
   if (onMtpPath(req.originalUrl ?? req.path)) {
     // The MTP surface's contract is frozen: its older body, with fixed text.
     res.status(status).json({

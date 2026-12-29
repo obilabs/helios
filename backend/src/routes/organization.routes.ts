@@ -29,7 +29,7 @@ import {
 } from '../lib/organization-domain.js';
 import { auditActorOf } from '../lib/audit-actor.js';
 import {
-  badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
+  badRequest, conflict, fail, isUuid, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
 import { RETIRED_PERSON_FIELDS, refuseRetiredNames, retiredNamesCheck } from '../lib/retired-names.js';
 import { RETIRED_OWNED_FIELDS } from '../lib/field-ownership.js';
@@ -2133,6 +2133,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
 router.put('/users/:person_id', requirePermission('people:write'), guardTarget('person_id'), refuseOldUpdateNames, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
+    if (!isUuid(userId)) return fail(res, 400, 'invalid_id', 'Name the person by their Helios id, not by an address or another id.');
     const {
       email,
       first_name: firstName,
@@ -2554,6 +2555,9 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
     }
     if (/circular manager/i.test(error?.message || '')) {
       return badRequest(res, 'That manager would make a loop in the reporting lines.');
+    }
+    if (error?.constraint === 'platform_accounts_one_live_per_person') {
+      return conflict(res, 'This person already has a linked account on that platform, so another one cannot be linked to them. Nothing was changed.');
     }
     return serverError(res, 'Failed to update user');
   }

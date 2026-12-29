@@ -1,4 +1,5 @@
 import { logger } from '../utils/logger.js';
+import { inBackground } from '../lib/background.js';
 import { cacheService } from './cache.service.js';
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
@@ -111,7 +112,7 @@ export class SyncSchedulerService {
     );
     // Login events for the Login Locations block, at most once an hour. Not
     // awaited, so it never delays the rest of the tick; it never throws.
-    this.pullLoginActivity(organizationId);
+    inBackground('Login activity pull', this.pullLoginActivity(organizationId));
     // App access events for the app register: only while the register is
     // switched on, at most once an hour. Never throws.
     appAccessActivitySync.pullIfEnabledAndDue(organizationId).catch((error: any) =>

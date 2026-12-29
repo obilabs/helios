@@ -1,6 +1,7 @@
 import { Server, Socket } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import { logger } from '../utils/logger.js';
+import { inBackground } from '../lib/background.js';
 import { authenticateSocketHandshake } from '../middleware/socket-auth.js';
 import { isAdminRole } from '../utils/roles.js';
 import { bulkOperationsService, BulkOperation } from '../services/bulk-operations.service.js';
@@ -30,7 +31,7 @@ export class BulkOperationsGateway {
   private sockets: Map<string, Socket> = new Map(); // socketId -> socket
   private sweep?: NodeJS.Timeout;
   private onEnded = (userId: string) => this.disconnectUser(userId);
-  private onChanged = (userId: string) => { void this.recheckUser(userId); };
+  private onChanged = (userId: string) => inBackground('Checking a person\'s sockets', this.recheckUser(userId));
 
   constructor(server: HTTPServer) {
     this.io = new Server(server, {
@@ -58,7 +59,7 @@ export class BulkOperationsGateway {
   private watchAccess() {
     accessEvents.on('ended', this.onEnded);
     accessEvents.on('changed', this.onChanged);
-    this.sweep = setInterval(() => { void this.recheckAll(); }, BulkOperationsGateway.RECHECK_MS);
+    this.sweep = setInterval(() => inBackground('Checking the open sockets', this.recheckAll()), BulkOperationsGateway.RECHECK_MS);
     this.sweep.unref?.();
   }
 
@@ -129,7 +130,7 @@ export class BulkOperationsGateway {
       this.handleUserConnection(userId, socket.id);
 
       // Join organization room for broadcasts
-      socket.join(`org:${organizationId}`);
+      inBackground('Joining the organization room', socket.join(`org:${organizationId}`));
 
       // Subscribe to a specific bulk operation's progress
       socket.on('bulk:subscribe', async (data: { operation_id: string }) => {
@@ -236,7 +237,7 @@ export class BulkOperationsGateway {
     this.operationSubscriptions.get(operationId)!.add(socket.id);
 
     // Join operation-specific room
-    socket.join(`bulk:${operationId}`);
+    await socket.join(`bulk:${operationId}`);
 
     // Send current status immediately
     socket.emit('bulk:progress', this.mapOperationToProgress(operation));
@@ -253,7 +254,7 @@ export class BulkOperationsGateway {
       }
     }
 
-    socket.leave(`bulk:${operationId}`);
+    await socket.leave(`bulk:${operationId}`);
     logger.info(`Socket ${socket.id} unsubscribed from bulk operation ${operationId}`);
   }
 

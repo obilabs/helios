@@ -1,5 +1,6 @@
 import { createClient, RedisClientType } from 'redis';
 import { logger } from '../utils/logger.js';
+import { inBackground } from '../lib/background.js';
 import type { IAssetCacheService, CachedAsset } from '../types/media-assets.js';
 
 /**
@@ -27,7 +28,7 @@ export class MediaAssetCacheService implements IAssetCacheService {
   private readonly keyPrefix = 'asset:v2:';
 
   constructor() {
-    this.connect();
+    inBackground('Connecting the asset cache to Redis', this.connect());
   }
 
   /**

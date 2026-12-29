@@ -109,7 +109,7 @@ const unreadable = (origin: string) =>
 /** The error to report for what Node raised. An address refusal passes as it is. */
 function failure(error: NodeJS.ErrnoException, url: URL): Error {
   if (error instanceof LlmEndpointError || error instanceof ModelServerError) return error;
-  if (/CERT|^ERR_SSL_|^EPROTO$|UNABLE_TO_/.test(error.code ?? '')) {
+  if (/CERT|^ERR_SSL_|^EPROTO$|UNABLE_TO_/.test(error?.code ?? '')) {
     return new ModelServerError('secure_connection', secureConnectionMessage(url.origin));
   }
   return new ModelServerError('unreachable', unreachableMessage(url.origin));

@@ -5,6 +5,7 @@ import { userClient } from '../lib/google-delegation-subject.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import * as Handlebars from 'handlebars';
 import { logger } from '../utils/logger.js';
+import { inBackground } from '../lib/background.js';
 
 interface SignatureSyncJob {
   organizationId: string;
@@ -454,7 +455,7 @@ export class SignatureSchedulerService {
     // Cancel existing job if any
     const existingJob = this.syncJobs.get(organizationId);
     if (existingJob) {
-      existingJob.stop();
+      inBackground('Stopping a signature sync schedule', existingJob.stop());
       this.syncJobs.delete(organizationId);
     }
 
