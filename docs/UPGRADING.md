@@ -156,7 +156,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     not, the answer is 502 `partially_applied`; when the first account did not
     change, Helios keeps the old address (409 `vendor_refused`, or 502
     `outcome_unknown` when it did not confirm the change). Send the same address again to
-    finish: an account that has it already is left alone.
+    finish: an account that has it already is left alone. The person's details list
+    what is left in `email_change_unfinished` (`source`: `google_workspace`,
+    `microsoft_365`, or `helios` for the address they sign in to Helios with), also
+    when a sync brought the new address first.
   - Refused, with nothing changed: an address that belongs to anyone else in
     Helios or to another account, alias or group at Google or Microsoft (409
     `email_held`); a domain that is not verified there (409 `domain_not_verified`);
@@ -169,11 +172,12 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - `PUT /organization/users/{person_id}` no longer changes `email`: a different
     address is refused (409 `email_changes_separately`). `PUT /me/profile` refuses
     `email` (400 `email_not_editable`).
-  - A relayed Google or Microsoft 365 call that would rename the account of a
-    person in Helios is refused (409 `use_person_email`).
-  - For an hour after a change, a directory sync that still lists the old address
-    keeps the new one. A rename back made in the vendor's own console within that hour
-    reaches Helios with the first sync after it.
+  - Use this route, not the Google or Microsoft 365 relay, to change a person's
+    address: a relayed rename of a person's account can be answered 409
+    `use_person_email`.
+  - For an hour after an account's change is confirmed, a directory sync that still
+    lists its old address keeps the new one. A rename back made in the vendor's own
+    console within that hour reaches Helios with the first sync after it.
   - Audit actions: `person.email.update.requested` and `person.email.update`.
 
 - **Mail delegates: smaller changes.**

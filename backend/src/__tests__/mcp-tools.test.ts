@@ -154,6 +154,7 @@ const WRITTEN_DOWN = `
   assign_microsoft_user_licenses         POST /microsoft/users/{id}/licenses
   remove_microsoft_user_license          DELETE /microsoft/users/{id}/licenses/{sku_id}
   set_up_organization                    POST /organization/setup
+  change_person_email                    PUT /organization/users/{person_id}/email
   transfer_user_data                     POST /organization/users/{person_id}/transfer
   reassign_direct_reports                POST /organization/users/{person_id}/reassign-reports
   update_user_email_settings             POST /organization/users/{person_id}/email-settings
