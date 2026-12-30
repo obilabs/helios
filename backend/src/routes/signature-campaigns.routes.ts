@@ -358,8 +358,8 @@ router.put('/:campaign_id', requirePermission('signatures:write'), async (req: R
  *   delete:
  *     summary: Delete a signature campaign
  *     description: >-
- *       Deletes the campaign and its assignments permanently. An active campaign has to be
- *       cancelled first.
+ *       Permanently deletes the campaign, its assignments and its tracking pixels, with the
+ *       opens they counted. An active campaign has to be cancelled first.
  *     tags: [Signature Campaigns]
  *     security:
  *       - SessionCookie: []
@@ -558,7 +558,8 @@ router.post('/:campaign_id/resume', requirePermission('signatures:write'), async
  *   post:
  *     summary: Cancel a signature campaign
  *     description: >-
- *       Ends the campaign for good: a cancelled campaign cannot be launched or resumed.
+ *       Ends the campaign: it cannot be launched or resumed after this. Updating the campaign
+ *       with the `status` `active` makes it active again.
  *     tags: [Signature Campaigns]
  *     security:
  *       - SessionCookie: []

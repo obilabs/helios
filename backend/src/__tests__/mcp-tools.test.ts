@@ -107,6 +107,98 @@ describe('the names', () => {
   });
 });
 
+/**
+ * The tools that delete something, and every other tool that changes something
+ * and has its name from an operationId: a name that is written down can be
+ * written at the wrong operation. The rest are named after their address.
+ */
+const WRITTEN_DOWN = `
+  delete_group                           DELETE /organization/groups/{id}
+  test_ai_tool_calling                   POST /ai/test-tools
+  chat_with_ai                           POST /ai/chat
+  revoke_api_key                         DELETE /organization/api-keys/{id}
+  log_console_command                    POST /organization/audit-logs/console
+  upload_bulk_operation_file             POST /api/v1/bulk/upload
+  preview_bulk_operation                 POST /api/v1/bulk/preview
+  execute_bulk_operation                 POST /api/v1/bulk/execute
+  export_bulk_data                       POST /api/v1/bulk/export
+  delete_bulk_template                   DELETE /api/v1/bulk/templates/{id}
+  update_users_with_google_sync          POST /api/v1/bulk/sync/users
+  delete_cost_center                     DELETE /organization/cost-centers/{id}
+  delete_custom_field_definition         DELETE /api/v1/organization/custom-fields/definitions/{field_key}
+  update_user_custom_fields              PUT /api/v1/organization/custom-fields/user/{user_id}
+  add_default_custom_fields              POST /api/v1/organization/custom-fields/initialize-defaults
+  import_master_data_from_users          POST /api/v1/organization/data-quality/auto-import
+  delete_department                      DELETE /organization/departments/{id}
+  trash_email_security_search_copies     POST /api/v1/email-security/searches/{id}/trash
+  restore_email_security_search_copies   POST /api/v1/email-security/searches/{id}/restore
+  retry_queued_email                     POST /settings/email/queue/{id}/retry
+  cancel_waiting_email                   POST /settings/email/queue/{id}/cancel
+  cancel_all_waiting_emails              POST /settings/email/queue/cancel-waiting
+  revoke_external_sharing                POST /api/v1/external-sharing/revoke
+  bulk_revoke_external_sharing           POST /api/v1/external-sharing/bulk-revoke
+  reset_feature_flag                     DELETE /organization/feature-flags/{key}
+  set_up_google_workspace                POST /api/v1/google-workspace/setup
+  delete_job_title                       DELETE /organization/job-titles/{id}
+  reset_labels                           POST /api/v1/organization/labels/reset
+  delete_lifecycle_onboarding_template   DELETE /api/v1/lifecycle/onboarding-templates/{id}
+  delete_lifecycle_offboarding_template  DELETE /api/v1/lifecycle/offboarding-templates/{id}
+  onboard_person                         POST /api/v1/lifecycle/onboard
+  offboard_person                        POST /api/v1/lifecycle/offboard
+  cancel_lifecycle_scheduled_action      DELETE /api/v1/lifecycle/scheduled-actions/{id}
+  cancel_lifecycle_request               DELETE /api/v1/lifecycle/requests/{id}
+  delete_location                        DELETE /organization/locations/{id}
+  delete_media_file                      DELETE /api/v1/media-files/{id}
+  set_up_media_storage                   POST /api/v1/media-files/setup
+  disconnect_microsoft                   DELETE /microsoft/disconnect
+  assign_microsoft_user_licenses         POST /microsoft/users/{id}/licenses
+  remove_microsoft_user_license          DELETE /microsoft/users/{id}/licenses/{sku_id}
+  set_up_organization                    POST /organization/setup
+  transfer_user_data                     POST /organization/users/{person_id}/transfer
+  reassign_direct_reports                POST /organization/users/{person_id}/reassign-reports
+  update_user_email_settings             POST /organization/users/{person_id}/email-settings
+  delete_relay_rule                      DELETE /organization/relay/rules/{id}
+  acknowledge_security_event             PATCH /api/v1/organization/security-events/{id}/acknowledge
+  revoke_oauth_app_for_all_users         DELETE /organization/security/oauth-apps/{client_id}
+  sync_security_oauth_apps               POST /organization/security/oauth-apps/sync
+  revoke_user_oauth_token                DELETE /organization/security/users/{email}/oauth-tokens/{client_id}
+  delete_signature_assignment            DELETE /api/v1/signatures/v2/assignments/{id}
+  delete_signature_campaign              DELETE /api/v1/signatures/campaigns/{campaign_id}
+  delete_signature_campaign_assignment   DELETE /api/v1/signatures/campaigns/{campaign_id}/assignments/{assignment_id}
+  deploy_user_signature                  POST /api/v1/signatures/sync/users/{user_id}
+  deploy_pending_signatures              POST /api/v1/signatures/sync/deploy
+  deploy_all_signatures                  POST /api/v1/signatures/sync/deploy/all
+  delete_signature_template              DELETE /api/v1/signatures/templates/{template_id}
+  create_legacy_signature_assignment     POST /api/v1/signatures/assignments
+  delete_legacy_signature_assignment     DELETE /api/v1/signatures/assignments/{assignment_id}
+  change_my_password                     POST /api/v1/user/change-password
+  add_workspace_member                   POST /api/v1/organization/workspaces/{id}/members
+`;
+
+describe('what the tools that delete or change something run', () => {
+  it('is what is written down here: a new or renamed one is added by hand', () => {
+    const expected = WRITTEN_DOWN.trim().split('\n').map((line) => line.trim().split(/\s+/).join(' '));
+    const actual = offered.map((entry, i) => ({ ...entry, name: listed[i].name.replace('helios_', '') }))
+      .filter(({ method, operation }) => method === 'delete' || (method !== 'get' && operation.operationId))
+      .map(({ name, method, path }) => `${name} ${method.toUpperCase()} ${path}`);
+    expect(actual.sort()).toEqual(expected.sort());
+  });
+});
+
+describe('the examples in the API reference', () => {
+  it('are calls that run', async () => {
+    const { description = '', parameters, requestBody } = (paths['/api/v1/mcp/tools/{name}'] as any).post;
+    const written = [...description.matchAll(/POST \/api\/v1\/mcp\/tools\/(\w+)\s*(\{[\s\S]*?\n\})/g)].map(([, name, input]) => [name, JSON.parse(input)]);
+    expect(written).toHaveLength(1);
+    const filledIn = [parameters.find((p: any) => p.name === 'name').example, requestBody.content['application/json'].example];
+    for (const [name, input] of [...written, filledIn]) {
+      reached.length = 0;
+      const res = await call(name, input);
+      expect([name, res.status, reached.length]).toEqual([name, 200, 1]);
+    }
+  });
+});
+
 describe('names that would not do are reported', () => {
   const problems = (document: Paths) => toolNameProblems({ openapi: '3.0.0', info: { title: 't', version: '1' }, paths: document } as never);
   it('two operations with one name', () => {
@@ -166,11 +258,35 @@ describe('a call that would run something else is refused', () => {
     ['helios_update_feature_flag', { key: 'bulk' }, 'the address of another operation'],
     ['helios_get_group', { id: '' }, 'Missing required path parameter: id'],
     ['helios_get_group', { id: '..' }, 'id cannot be ..'],
+    ['helios_get_group', { id: [] }, 'id must be text or a number'],
+    ['helios_get_group', { id: [''] }, 'id must be text or a number'],
+    ['helios_get_group', { id: ['a'] }, 'id must be text or a number'],
+    ['helios_get_group', { id: {} }, 'id must be text or a number'],
+    ['helios_get_group', { id: true }, 'id must be text or a number'],
+    ['helios_get_signature_campaign_stats', { campaign_id: [] }, 'campaign_id must be text or a number'],
   ])('%s with %j', async (name, input, why) => {
     const res = await call(name, input);
     expect([res.status, res.body.error.code]).toEqual([400, 'tool_failed']);
     expect(res.body.error.message).toContain(why);
     expect(reached).toEqual([]);
+  });
+
+  it('__proto__ is not an input of any tool', async () => {
+    const send = (name: string, json: string) => request(server).post(`/api/v1/mcp/tools/${name}`).set('content-type', 'application/json').send(json);
+    for (const [name, json] of [
+      ['helios_offboard_person', '{"person_id":"p1","__proto__":{"scheduled_for":"z"}}'],
+      ['helios_get_group', '{"id":"g1","__proto__":{"limit":1}}'],
+    ]) {
+      const res = await send(name, json);
+      expect([name, res.status, res.body.error?.code]).toEqual([name, 400, 'tool_failed']);
+      expect(res.body.error.message).toContain('does not take __proto__');
+    }
+    expect(reached).toEqual([]);
+  });
+
+  it('a number is an id too', async () => {
+    expect((await call('helios_get_group', { id: 7 })).status).toBe(200);
+    expect(reached[0].url).toBe('/api/v1/organization/groups/7');
   });
 
   it('a name two operations share: neither is run', async () => {

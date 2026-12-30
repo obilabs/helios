@@ -17,6 +17,8 @@ export const targetRuleAllowsAll = {
     targetIsLastOwner: false, targetIsLastAdmin: false,
   }],
   peopleNamed: async () => [] as unknown[],
+  targetFactsOfEach: async (_actor: string, targets: string[]) => targets.map((): unknown[] => []),
+  peopleNamedByEach: async (_actor: string, accounts: string[][]) => accounts.map((): unknown[] => []),
   askedOf: () => 'An owner can do this.',
   decideTarget: () => ({ ok: true }),
   checkTarget: async () => allowed,

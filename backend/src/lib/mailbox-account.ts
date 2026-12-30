@@ -16,7 +16,7 @@
  */
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
-import { askedOf, checkKnownTarget, decideTarget, peopleNamed } from './account-guard.js';
+import { askedOf, checkKnownTarget, decideTarget, peopleNamed, peopleNamedByEach, type TargetFacts } from './account-guard.js';
 import { delegationSubject, inWorkspaceDomains, personSubject } from './google-delegation-subject.js';
 import {
   asGoogleAccountId, linkedId, NOT_AN_ACCOUNT_ID, type GoogleAccount, type GoogleAccountId, type GooglePrimaryAddress,
@@ -33,7 +33,7 @@ export type MailboxAnswer = { ok: true; mailbox: Mailbox } | MailboxRefusal;
 export type DelegateAnswer = { ok: true; address: GooglePrimaryAddress } | MailboxRefusal;
 
 type Use = 'read' | 'change';
-type LiveAccount = { ok: true; account: GoogleAccount; addresses: string[] };
+type LiveAccount = { ok: true; account: GoogleAccount; addresses: string[]; suspended: boolean };
 
 const refusal = (status: number, code: string, message: string): MailboxRefusal => ({ ok: false, status, code, message });
 
@@ -69,7 +69,14 @@ async function usable(organizationId: string, live: LiveAccount): Promise<Mailbo
 export async function refusedOnAccount(
   actorAccountId: string, live: { account: GoogleAccount; addresses: string[] },
 ): Promise<MailboxRefusal | null> {
-  const people = await peopleNamed(actorAccountId, [live.account.id, ...live.addresses]);
+  return refusedOnPeople(await peopleNamed(actorAccountId, namesOf(live)));
+}
+
+type NamedAccount = { account: GoogleAccount; addresses: string[] };
+const namesOf = (live: NamedAccount): string[] => [live.account.id, ...live.addresses];
+
+/** `people` is everyone an account's names belong to. */
+function refusedOnPeople(people: TargetFacts[]): MailboxRefusal | null {
   const decision = people.length > 0 ? decideTarget(people) : { ok: true };
   return decision.ok ? null
     : refusal(decision.status!, decision.code!, `This Google Workspace account belongs to someone whose account you cannot change. ${askedOf(decision.code)}`);
@@ -146,7 +153,8 @@ export async function namedMailbox(
  * access is not being acted on, so the target rule is not asked: an owner may
  * be a delegate. Gmail takes only an account of the same organization, by its
  * primary address, and Helios gives a mailbox only to someone it knows: the
- * account must be linked to a person here.
+ * account must be linked to a person here. A suspended account cannot
+ * use Gmail, so it is refused.
  */
 export async function mailDelegate(organizationId: string, named: unknown, mailboxId: GoogleAccountId): Promise<DelegateAnswer> {
   const address = typeof named === 'string' ? named.trim() : '';
@@ -162,6 +170,9 @@ export async function mailDelegate(organizationId: string, named: unknown, mailb
       : live;
   }
   if (live.account.id === mailboxId) return refusal(400, 'invalid_request', 'The delegate is the person whose mailbox this is. Choose someone else.');
+  if (live.suspended) {
+    return refusal(409, 'delegate_suspended', 'The delegate\'s Google Workspace account is suspended, so they could not open the mailbox. Choose someone else, or restore their account first.');
+  }
   const person = await db.query(
     `SELECT 1 FROM person_directory WHERE organization_id = $1 AND google_workspace_id = $2 AND deleted_at IS NULL`,
     [organizationId, live.account.id],
@@ -180,8 +191,8 @@ export interface LinkedMailboxes {
 
 /**
  * The mailboxes of everyone linked to Google Workspace whom the caller may act
- * on, at the addresses Google lists for them now (one listing, not one call
- * per person).
+ * on, at the addresses Google lists for them now (one listing and one question
+ * to the target rule, not one of each per person).
  */
 export async function linkedMailboxes(
   organizationId: string, actorAccountId: string,
@@ -202,20 +213,23 @@ export async function linkedMailboxes(
     return refusal(502, 'upstream_error', 'Helios could not read the accounts from Google Workspace. Try again.');
   }
   const accounts = new Map(listed.users.map((user) => [user.id, user]));
-  for (const person of people) {
-    const id = asGoogleAccountId(person.google_workspace_id);
+  const linked = people.map(({ email, google_workspace_id }): { email: string; id: GoogleAccountId | null; live: NamedAccount | null } => {
+    const id = asGoogleAccountId(google_workspace_id);
     const user = id ? accounts.get(id) : undefined;
-    if (!id || !user) {
-      list.errors.push({ mailbox: person.email, error: id ? 'Google Workspace does not list this person\'s linked account. Run a directory sync.' : NOT_AN_ACCOUNT_ID });
-      continue;
-    }
+    if (!id || !user) return { email, id, live: null };
     const address = user.primaryEmail as GooglePrimaryAddress;
-    const refused = await refusedOnAccount(actorAccountId, {
-      account: { id, primaryEmail: address },
-      addresses: [address, ...(user.aliases ?? []), ...(user.nonEditableAliases ?? [])],
-    });
-    if (refused) list.errors.push({ mailbox: person.email, error: 'You cannot see the mail settings of this person.' });
-    else list.mailboxes.push(address);
-  }
+    const addresses = [address, ...(user.aliases ?? []), ...(user.nonEditableAliases ?? [])];
+    return { email, id, live: { account: { id, primaryEmail: address }, addresses } };
+  });
+  const named = await peopleNamedByEach(actorAccountId, linked.map(({ live }) => (live ? namesOf(live) : [])));
+  linked.forEach(({ email, id, live }, i) => {
+    if (!live) {
+      list.errors.push({ mailbox: email, error: id ? 'Google Workspace does not list this person\'s linked account. Run a directory sync.' : NOT_AN_ACCOUNT_ID });
+    } else if (refusedOnPeople(named[i]!)) {
+      list.errors.push({ mailbox: email, error: 'You cannot see the mail settings of this person.' });
+    } else {
+      list.mailboxes.push(live.account.primaryEmail);
+    }
+  });
   return { ok: true, list };
 }
