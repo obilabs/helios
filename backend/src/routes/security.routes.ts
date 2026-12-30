@@ -553,8 +553,11 @@ router.get('/oauth-apps/:client_id/users', requirePermission('security:read'), a
  * @openapi
  * /organization/security/oauth-apps/{client_id}:
  *   delete:
+ *     operationId: revoke_oauth_app_for_all_users
  *     summary: Revoke a connected app from all users
- *     description: Bulk revokes the specified app from all users in the organization
+ *     description: >-
+ *       Removes the app's access to the Google account of every person who granted it, at
+ *       Google.
  *     tags: [Security]
  *     parameters:
  *       - in: path
@@ -638,6 +641,7 @@ router.delete('/oauth-apps/:client_id', requirePermission('security:write'), asy
  * @openapi
  * /organization/security/oauth-apps/sync:
  *   post:
+ *     operationId: sync_security_oauth_apps
  *     summary: Trigger manual OAuth token sync
  *     description: Syncs OAuth tokens from Google Workspace for all users
  *     tags: [Security]
@@ -768,7 +772,7 @@ router.post('/app-access/sync', requirePermission('security:write'), async (req:
 
 /**
  * @openapi
- * /organization/users/{email}/oauth-tokens:
+ * /organization/security/users/{email}/oauth-tokens:
  *   get:
  *     summary: Get OAuth tokens for a specific user
  *     tags: [Security]
@@ -817,9 +821,13 @@ router.get('/users/:email/oauth-tokens', async (req: Request, res: Response) => 
 
 /**
  * @openapi
- * /organization/users/{email}/oauth-tokens/{client_id}:
+ * /organization/security/users/{email}/oauth-tokens/{client_id}:
  *   delete:
- *     summary: Revoke a specific OAuth token for a user
+ *     operationId: revoke_user_oauth_token
+ *     summary: Revoke one app's access to a person's account
+ *     description: >-
+ *       Removes the app's access to this person's Google account, at Google. Other people's are
+ *       not affected.
  *     tags: [Security]
  *     parameters:
  *       - in: path
@@ -888,8 +896,9 @@ router.delete('/users/:email/oauth-tokens/:client_id', requirePermission('securi
 
 /**
  * @openapi
- * /organization/users/{email}/security:
+ * /organization/security/users/{email}/security:
  *   get:
+ *     operationId: get_user_security
  *     summary: Get security overview for a specific user
  *     description: Returns unified 2FA status (Helios + Google), passkeys, and connected apps for a user
  *     tags: [Security]

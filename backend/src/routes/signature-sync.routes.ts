@@ -167,8 +167,10 @@ router.get('/users/:user_id', requirePermission('signatures:read'), async (req: 
  * @openapi
  * /api/v1/signatures/sync/deploy:
  *   post:
- *     summary: Deploy signatures
- *     description: Deploy signatures to all pending users.
+ *     operationId: deploy_pending_signatures
+ *     summary: Deploy the signatures that are waiting
+ *     description: >-
+ *       Writes signatures to Gmail now for everyone whose signature is waiting or failed before.
  *     tags: [Signature Sync]
  *     security:
  *       - SessionCookie: []
@@ -201,8 +203,10 @@ router.post('/deploy', requirePermission('signatures:write'), async (req: Reques
  * @openapi
  * /api/v1/signatures/sync/deploy/all:
  *   post:
- *     summary: Force deploy all
- *     description: Force deploy signatures to ALL users.
+ *     operationId: deploy_all_signatures
+ *     summary: Deploy every signature again
+ *     description: >-
+ *       Writes the signature of every active person to Gmail again, also where it is up to date.
  *     tags: [Signature Sync]
  *     security:
  *       - SessionCookie: []
@@ -235,7 +239,10 @@ router.post('/deploy/all', requirePermission('signatures:write'), async (req: Re
  * @openapi
  * /api/v1/signatures/sync/users/{user_id}:
  *   post:
- *     summary: Sync user signature
+ *     operationId: deploy_user_signature
+ *     summary: Deploy one person's signature
+ *     description: >-
+ *       Writes the signature the person should have to their Gmail settings now.
  *     tags: [Signature Sync]
  *     security:
  *       - SessionCookie: []

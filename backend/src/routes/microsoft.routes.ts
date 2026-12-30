@@ -318,6 +318,7 @@ router.post('/sync', requirePermission('sync:write'), async (req: Request, res: 
  * @openapi
  * /microsoft/disconnect:
  *   delete:
+ *     operationId: disconnect_microsoft
  *     summary: Disconnect Microsoft 365
  *     description: Remove Microsoft 365 credentials and disable the integration. People who came only from Microsoft 365 and have no Helios account are deleted (restored on reconnect).
  *     tags: [Microsoft 365]
@@ -935,6 +936,7 @@ router.get('/users/:id/licenses', requirePermission('platform_licenses:read'), a
  * @openapi
  * /microsoft/users/{id}/licenses:
  *   post:
+ *     operationId: assign_microsoft_user_licenses
  *     summary: Assign licenses to a user
  *     description: Assigns one or more licenses to a Microsoft user.
  *     tags: [Microsoft 365]
@@ -1015,6 +1017,7 @@ router.post('/users/:id/licenses', requirePermission('platform_licenses:write'),
  * @openapi
  * /microsoft/users/{id}/licenses/{sku_id}:
  *   delete:
+ *     operationId: remove_microsoft_user_license
  *     summary: Remove a license from a user
  *     description: Removes a specific license from a Microsoft user.
  *     tags: [Microsoft 365]

@@ -53,14 +53,14 @@ jest.unstable_mockModule('../config/swagger.js', () => ({
     info: { title: 't', version: '1' },
     paths: {
       '/organization/departments': {
-        get: { operationId: 'listDepartments', summary: 'List departments', tags: ['Departments'], responses: {} },
+        get: { operationId: 'list_departments', summary: 'List departments', tags: ['Departments'], responses: {} },
       },
       '/api/v1/organization/groups': {
-        get: { operationId: 'listGroups', summary: 'List groups', tags: ['Groups'], responses: {} },
+        get: { operationId: 'list_groups', summary: 'List groups', tags: ['Groups'], responses: {} },
       },
       '/api/v1/organization/locations/{id}': {
         put: {
-          operationId: 'updateLocation', summary: 'Update a location', tags: ['Locations'], responses: {},
+          operationId: 'update_location', summary: 'Update a location', tags: ['Locations'], responses: {},
           parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'string' } }],
           requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { name: { type: 'string' } } } } } },
         },

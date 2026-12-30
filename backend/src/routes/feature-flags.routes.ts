@@ -368,6 +368,7 @@ router.put('/:key', requirePermission('settings:write'), async (req: Request, re
  * @openapi
  * /organization/feature-flags/{key}:
  *   delete:
+ *     operationId: reset_feature_flag
  *     summary: Reset a feature flag to its default
  *     description: |
  *       Removes the organization's override so the registry default for the

@@ -27,6 +27,7 @@ const router = Router();
  * @openapi
  * /api/v1/user/me:
  *   get:
+ *     operationId: get_my_account
  *     summary: Get current user
  *     description: Get the authenticated user's profile.
  *     tags: [User]
@@ -91,6 +92,7 @@ const refuseOldPasswordNames = refuseRetiredNames({
  * @openapi
  * /api/v1/user/change-password:
  *   post:
+ *     operationId: change_my_password
  *     summary: Change password
  *     description: Change the current user's password.
  *     tags: [User]

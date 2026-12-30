@@ -362,6 +362,7 @@ router.post('/resolve-orphan', requirePermission('admin:full'), refuseOldNames, 
  * @openapi
  * /api/v1/organization/data-quality/auto-import:
  *   post:
+ *     operationId: import_master_data_from_users
  *     summary: Auto-import master data
  *     description: Auto-import unique values from user records into master data.
  *     tags: [Data Quality]

@@ -216,7 +216,11 @@ router.post('/', requirePermission('groups:write'), async (req: Request, res: Re
  * @openapi
  * /api/v1/organization/workspaces/{id}/members:
  *   post:
+ *     operationId: add_workspace_member
  *     summary: Add workspace member
+ *     description: >-
+ *       Adds a person to the workspace in Helios, or changes the role of one who is already in
+ *       it.
  *     tags: [Workspaces]
  *     security:
  *       - SessionCookie: []

@@ -1,6 +1,28 @@
-import swaggerJsdoc from 'swagger-jsdoc';
+/**
+ * The API document: /api/v1/docs, /api/v1/openapi.json and the assistant tools
+ * (routes/mcp.routes.ts) all come from it. Its text is here and in the
+ * `@openapi` comments of the route files.
+ *
+ *   from source (npm run dev, tests)  made from the comments at start-up, so an
+ *                                     edit shows as soon as the server restarts
+ *   built (npm run build, the image)  read from dist/openapi.json, which the
+ *                                     build made the same way
+ *
+ * The build needs the file because the compiled code has no comments and the
+ * image has no source. Both find their files from this one, never from the
+ * working directory.
+ *
+ * A document that cannot be made stops the build, or the server from source.
+ * A build without a usable file still starts, since nothing else needs it:
+ * `swaggerSpec` is null, the log says so, and these routes answer 503
+ * (middleware/require-api-document.ts).
+ */
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type swaggerJsdoc from 'swagger-jsdoc';
+import { buildApiDocument, readApiDocument, type ApiDocument } from '../lib/api-document.js';
 
-const options: swaggerJsdoc.Options = {
+const options: { definition: swaggerJsdoc.OAS3Definition } = {
   definition: {
     openapi: '3.0.0',
     info: {
@@ -28,7 +50,7 @@ Any request to \`/api/v1/google/*\` is proxied to Google Workspace APIs:
 POST https://admin.googleapis.com/admin/directory/v1/users
 
 # Call through Helios:
-POST https://helios.company.com/api/v1/google/admin/directory/v1/users
+POST https://helios.example.com/api/v1/google/admin/directory/v1/users
 \`\`\`
 
 **Benefits:**
@@ -75,24 +97,24 @@ For MSP/partner access with human attribution:
 
 ## Rate Limits
 
-- Default: 100 requests per 15 minutes per IP
-- Can be customized per API key
+- Default: 2000 requests per 15 minutes per IP address (\`RATE_LIMIT_MAX_REQUESTS\`, \`RATE_LIMIT_WINDOW_MS\`)
 - Google/Microsoft rate limits still apply to proxied requests
 
 ---
 
 ## Support
 
-- GitHub Issues: https://github.com/helios/helios/issues
-- Documentation: https://docs.helios.io
+- Questions: https://github.com/obilabs/helios/discussions
+- Bugs: https://github.com/obilabs/helios/issues
+- Source and documentation: https://github.com/obilabs/helios
       `,
       contact: {
-        name: 'Helios Support',
-        email: 'support@helios.io'
+        name: 'Helios on GitHub',
+        url: 'https://github.com/obilabs/helios/discussions'
       },
       license: {
-        name: 'MIT',
-        url: 'https://opensource.org/licenses/MIT'
+        name: 'AGPL-3.0-only',
+        url: 'https://github.com/obilabs/helios/blob/main/LICENSE'
       }
     },
     servers: [
@@ -576,11 +598,23 @@ For MSP/partner access with human attribution:
       { ServiceApiKey: [] },
       { VendorApiKey: [] }
     ]
-  },
-  apis: [
-    './src/routes/*.ts',
-    './src/middleware/transparent-proxy.ts'
-  ]
+  }
 };
 
-export const swaggerSpec = swaggerJsdoc(options);
+const thisFile = fileURLToPath(import.meta.url);
+const appDir = path.resolve(path.dirname(thisFile), '..', '..');
+
+/** Where a build keeps the document. */
+export const API_DOCUMENT_FILE = path.join(appDir, 'dist', 'openapi.json');
+
+function loadApiDocument(): ApiDocument | null {
+  if (thisFile.endsWith('.ts')) return buildApiDocument(options.definition, path.join(appDir, 'src'));
+  try {
+    return readApiDocument(API_DOCUMENT_FILE);
+  } catch (error) {
+    console.error(`The API reference and the assistant tools are not available: ${(error as Error).message}`);
+    return null;
+  }
+}
+
+export const swaggerSpec = loadApiDocument();

@@ -475,6 +475,7 @@ router.get('/models', requirePermission('settings:read'), requireAdminForGivenEn
  * @openapi
  * /ai/test-tools:
  *   post:
+ *     operationId: test_ai_tool_calling
  *     summary: Test if a model supports tool/function calling
  *     description: Sends a test prompt with a tool definition to verify the model can make structured tool calls. Admin only.
  *     tags: [AI Assistant]
@@ -546,6 +547,7 @@ router.post('/test-tools', requirePermission('admin:full'), refuseOldTestNames, 
  * @openapi
  * /ai/chat:
  *   post:
+ *     operationId: chat_with_ai
  *     summary: Send a chat message to the AI Assistant
  *     description: Send a message and receive an AI response. Supports multi-turn conversations via session_id.
  *     tags: [AI Assistant]
