@@ -71,15 +71,14 @@ function storedId(text: string): string | null {
   return /^[0-9a-f]{32}$/.test(hex) ? hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-') : null;
 }
 
-/** The accounts that count as the organization's owners and administrators (`org` is the query's own). */
+/** The accounts that count as the organization's owners and administrators: always one row. */
 const LIVE_ADMINS = `
-  live_admins AS (
     SELECT array_agg(a.id) AS ids, array_agg(a.id) FILTER (WHERE core_account_holds_owner(a.id)) AS owner_ids
       FROM accounts a JOIN people p ON p.id = a.person_id
-     WHERE a.organization_id = (SELECT id FROM org)
+     WHERE a.organization_id = (SELECT organization_id FROM accounts WHERE id = $1)
        AND a.status = 'active' AND p.deleted_at IS NULL
        AND a.id IN (SELECT ar.account_id FROM roles r JOIN account_roles ar ON ar.role_id = r.id
-                     WHERE r.organization_id = (SELECT id FROM org) AND core_role_is_administrative(r.id)))`;
+                     WHERE r.organization_id = (SELECT organization_id FROM accounts WHERE id = $1) AND core_role_is_administrative(r.id))`;
 
 /** What core says of the person and account of a row `t`. */
 const CORE_FACTS = `
@@ -87,10 +86,10 @@ const CORE_FACTS = `
          COALESCE(core_account_holds_owner(t.account_id), false) AS target_is_owner,
          COALESCE(core_account_holds_admin(t.account_id), false) AS target_is_admin`;
 
-/** Whether the account of a row `t` is the only one left. */
+/** Whether the account of a row `t` is the only one left (`live_admins`). */
 const LAST_ONE_FACTS = `
-         COALESCE((SELECT owner_ids FROM live_admins), '{}') <@ ARRAY[t.account_id] AS no_other_owner,
-         COALESCE((SELECT ids FROM live_admins), '{}') <@ ARRAY[t.account_id] AS no_other_admin`;
+         COALESCE(live_admins.owner_ids, '{}') <@ ARRAY[t.account_id] AS no_other_owner,
+         COALESCE(live_admins.ids, '{}') <@ ARRAY[t.account_id] AS no_other_admin`;
 
 /**
  * The target is found by person id, by the Helios address (person or
@@ -156,9 +155,9 @@ export const FACTS_SQL = `
       FROM (SELECT person_id, min(rank) AS rank FROM named GROUP BY person_id) n
       JOIN people p ON p.id = n.person_id AND p.organization_id = (SELECT id FROM org)
       LEFT JOIN accounts a ON a.person_id = p.id),
-  ${LIVE_ADMINS}
+  live_admins AS MATERIALIZED (${LIVE_ADMINS})
   SELECT t.person_id, ${CORE_FACTS}, ${LAST_ONE_FACTS}
-    FROM target t
+    FROM target t CROSS JOIN live_admins
    ORDER BY t.by_id DESC, t.by_address DESC, t.rank NULLS LAST, t.deleted_at NULLS FIRST, t.person_id`;
 
 /**
@@ -224,7 +223,7 @@ const FACTS_OF_MANY_SQL = `
       FROM (SELECT DISTINCT person_id FROM named) n
       JOIN people p ON p.id = n.person_id AND p.organization_id = (SELECT id FROM org)
       LEFT JOIN accounts a ON a.person_id = p.id),
-  ${LIVE_ADMINS},
+  live_admins AS MATERIALIZED (${LIVE_ADMINS}),
   core_facts AS MATERIALIZED (
     SELECT t.roles, t.status, ${CORE_FACTS}
       FROM (SELECT DISTINCT ON (roles, status) * FROM target ORDER BY roles, status, person_id) t)
@@ -233,6 +232,7 @@ const FACTS_OF_MANY_SQL = `
     JOIN asked k ON k.ord = n.ord
     JOIN target t ON t.person_id = n.person_id
     JOIN core_facts c ON c.roles = t.roles AND c.status = t.status
+   CROSS JOIN live_admins
    ORDER BY k.ord, COALESCE(t.person_id = k.id, false) DESC,
             COALESCE(t.email = k.name OR t.account_email = k.name, false) DESC,
             n.rank NULLS LAST, t.deleted_at NULLS FIRST, t.person_id`;
