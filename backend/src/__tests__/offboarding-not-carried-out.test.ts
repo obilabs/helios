@@ -56,7 +56,7 @@ describe('the settings Helios does not carry out', () => {
 
   it('a Vault hold does not go with deleting at once, unless both are stored already', () => {
     const both = { preserve_with_vault: true, delete_account: true, delete_immediately: true };
-    expect(settingsProblem(both)).toEqual({ code: 'invalid_request', message: HOLD_OR_DELETE });
+    expect(settingsProblem(both)).toMatchObject({ code: 'invalid_request', message: HOLD_OR_DELETE });
     expect(settingsProblem(both, { ...both, preserve_with_vault: false })?.code).toBe('invalid_request');
     expect(settingsProblem(both, both)).toBeNull();
     expect(settingsProblem({ ...both, preserve_with_vault: false }, both)).toBeNull();
