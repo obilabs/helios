@@ -48,6 +48,7 @@ import { startAlivePing, stopAlivePing } from './services/alive-ping.service.js'
 
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './config/swagger.js';
+import { requireApiDocument } from './middleware/require-api-document.js';
 import { importLegacySmtpEnv } from './services/email-delivery.service.js';
 import { csrfProtection, CSRF_HEADER } from './middleware/csrf.js';
 import { requestIdMiddleware, REQUEST_ID_HEADER } from './middleware/request-id.js';
@@ -392,14 +393,14 @@ const swaggerCustomCss = `
 `;
 
 // API Documentation
-app.use('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+app.use('/api/v1/docs', requireApiDocument, swaggerUi.serve, swaggerUi.setup(swaggerSpec ?? undefined, {
   customCss: swaggerCustomCss,
   customSiteTitle: 'Helios API Documentation',
   customfavIcon: '/favicon.ico'
 }));
 
 // Serve OpenAPI spec as JSON
-app.get('/api/v1/openapi.json', (req, res) => {
+app.get('/api/v1/openapi.json', requireApiDocument, (req, res) => {
   res.setHeader('Content-Type', 'application/json');
   res.send(swaggerSpec);
 });

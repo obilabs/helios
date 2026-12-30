@@ -128,6 +128,7 @@ router.get('/config', requirePermission('admin:full'), async (req: Request, res:
  * @openapi
  * /organization/relay/config:
  *   put:
+ *     operationId: update_relay_config
  *     summary: Update the relay authorization config
  *     description: |
  *       Toggle the per-org relay (`relay_enabled`), the write/delete gate
@@ -138,8 +139,7 @@ router.get('/config', requirePermission('admin:full'), async (req: Request, res:
  *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: "Updated relay config, `{ data }`" }
- *       400: { description: "A toggle is not a boolean (`validation_failed`, `details.fields`)" }
- *       400: { $ref: '#/components/responses/ValidationError' }
+ *       400: { description: "A toggle is not a boolean (`validation_failed`, `details.fields`), or no organization on the session (`no_organization`)" }
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
@@ -231,8 +231,7 @@ router.get('/rules', requirePermission('admin:full'), async (req: Request, res: 
  *     security: [{ SessionCookie: [] }]
  *     responses:
  *       201: { description: "The created rule, `{ data }`" }
- *       400: { description: "A field is invalid (`validation_failed`, `details.fields`)" }
- *       400: { $ref: '#/components/responses/ValidationError' }
+ *       400: { description: "A field is invalid (`validation_failed`, `details.fields`), or no organization on the session (`no_organization`)" }
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
@@ -336,7 +335,6 @@ router.post('/rules', requirePermission('admin:full'), async (req: Request, res:
  *       404: { description: "No such rule (`not_found`)" }
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
- *       404: { $ref: '#/components/responses/NotFound' }
  */
 router.delete('/rules/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {

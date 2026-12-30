@@ -21,6 +21,7 @@
  */
 
 import { requirePermission } from '../middleware/require-permission.js';
+import { apiDocumentMissing, requireApiDocument } from '../middleware/require-api-document.js';
 import { Router, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth.js';
 import { openApiToMcpTools, getToolDefinitions, OpenApiSpec } from '../mcp/openapi-converter.js';
@@ -40,6 +41,7 @@ import { ToolCallError } from '../mcp/openapi-converter.js';
  *                                `details.status` is that call's status when it had one
  *   404 not_found                no such tool or resource
  *   500 internal_error           fixed text
+ *   503 unavailable              this build has no API document
  *
  * A resource read through the API answers what the API answered the caller,
  * refusals included. A failure is logged with fixed text only.
@@ -108,7 +110,7 @@ function getOpenApiSpec(): OpenApiSpec {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/info', requirePermission('ai:write'), async (req: Request, res: Response) => {
+router.get('/info', requirePermission('ai:write'), requireApiDocument, async (req: Request, res: Response) => {
   try {
     const spec = getOpenApiSpec();
     const tools = getToolDefinitions(spec as Parameters<typeof getToolDefinitions>[0]);
@@ -193,7 +195,7 @@ router.get('/info', requirePermission('ai:write'), async (req: Request, res: Res
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/tools', requirePermission('ai:write'), async (req: Request, res: Response) => {
+router.get('/tools', requirePermission('ai:write'), requireApiDocument, async (req: Request, res: Response) => {
   try {
     const q = readListQuery(req, res, MAX_LIMIT);
     if (!q) return;
@@ -291,7 +293,7 @@ router.get('/tools', requirePermission('ai:write'), async (req: Request, res: Re
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.post('/tools/:name', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/tools/:name', requirePermission('admin:full'), requireApiDocument, async (req: Request, res: Response) => {
   try {
     const { name } = req.params;
     const args = req.body || {};
@@ -479,6 +481,7 @@ router.get('/resources/:uri(*)', requirePermission('ai:write'), async (req: Requ
       }
 
       case 'helios://api-schema': {
+        if (!swaggerSpec) return apiDocumentMissing(res);
         data = getOpenApiSpec();
         break;
       }

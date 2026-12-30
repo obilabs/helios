@@ -143,6 +143,11 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The API reference and the assistant tools are complete in the
+  published image.** `/api/v1/docs` and `/api/v1/openapi.json` showed no
+  endpoints there, and `GET /api/v1/mcp/tools` listed no tools. Who may use them
+  has not changed. An assistant connected to Helios should read the tool list
+  again.
 - **A request that cannot be read or carried out says why in the usual error
   shape.**
   - A name in an address is read once. Encode it once

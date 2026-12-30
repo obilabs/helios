@@ -1,6 +1,28 @@
-import swaggerJsdoc from 'swagger-jsdoc';
+/**
+ * The API document: /api/v1/docs, /api/v1/openapi.json and the assistant tools
+ * (routes/mcp.routes.ts) all come from it. Its text is here and in the
+ * `@openapi` comments of the route files.
+ *
+ *   from source (npm run dev, tests)  made from the comments at start-up, so an
+ *                                     edit shows as soon as the server restarts
+ *   built (npm run build, the image)  read from dist/openapi.json, which the
+ *                                     build made the same way
+ *
+ * The build needs the file because the compiled code has no comments and the
+ * image has no source. Both find their files from this one, never from the
+ * working directory.
+ *
+ * A document that cannot be made stops the build, or the server from source.
+ * A build without a usable file still starts, since nothing else needs it:
+ * `swaggerSpec` is null, the log says so, and these routes answer 503
+ * (middleware/require-api-document.ts).
+ */
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type swaggerJsdoc from 'swagger-jsdoc';
+import { buildApiDocument, readApiDocument, type ApiDocument } from '../lib/api-document.js';
 
-const options: swaggerJsdoc.Options = {
+const options: { definition: swaggerJsdoc.OAS3Definition } = {
   definition: {
     openapi: '3.0.0',
     info: {
@@ -576,11 +598,23 @@ For MSP/partner access with human attribution:
       { ServiceApiKey: [] },
       { VendorApiKey: [] }
     ]
-  },
-  apis: [
-    './src/routes/*.ts',
-    './src/middleware/transparent-proxy.ts'
-  ]
+  }
 };
 
-export const swaggerSpec = swaggerJsdoc(options);
+const thisFile = fileURLToPath(import.meta.url);
+const appDir = path.resolve(path.dirname(thisFile), '..', '..');
+
+/** Where a build keeps the document. */
+export const API_DOCUMENT_FILE = path.join(appDir, 'dist', 'openapi.json');
+
+function loadApiDocument(): ApiDocument | null {
+  if (thisFile.endsWith('.ts')) return buildApiDocument(options.definition, path.join(appDir, 'src'));
+  try {
+    return readApiDocument(API_DOCUMENT_FILE);
+  } catch (error) {
+    console.error(`The API reference and the assistant tools are not available: ${(error as Error).message}`);
+    return null;
+  }
+}
+
+export const swaggerSpec = loadApiDocument();
