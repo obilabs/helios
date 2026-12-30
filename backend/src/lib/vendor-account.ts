@@ -71,6 +71,7 @@ interface GoogleUserFields {
   primaryEmail?: string | null;
   aliases?: string[] | null;
   nonEditableAliases?: string[] | null;
+  suspended?: boolean | null;
   name?: { fullName?: string | null } | null;
 }
 
@@ -81,7 +82,7 @@ export interface GoogleAccountReader {
 
 export type GoogleAccountAnswer =
   /** `addresses`: every address the account answers to, the primary one first. */
-  | { ok: true; account: GoogleAccount; addresses: string[]; displayName: string | null }
+  | { ok: true; account: GoogleAccount; addresses: string[]; displayName: string | null; suspended: boolean }
   | { ok: false; code: 'account_gone' | 'lookup_failed'; message: string };
 
 /**
@@ -120,7 +121,7 @@ async function readGoogleUser(
     const account = { id: id!, primaryEmail: data?.primaryEmail as GooglePrimaryAddress };
     if (!id || !asked(account, addresses)) return failed('Google answered with a different account');
     if (!data.primaryEmail) return failed('Google gave no primary address');
-    return { ok: true, account, addresses, displayName: data.name?.fullName || null };
+    return { ok: true, account, addresses, displayName: data.name?.fullName || null, suspended: data.suspended === true };
   } catch (error: any) {
     if (Number(error?.code ?? error?.status ?? error?.response?.status) === 404) {
       return { ok: false, code: 'account_gone', message: gone };
@@ -141,7 +142,7 @@ export type MicrosoftAccountReader = (id: MicrosoftAccountId) => Promise<Microso
 
 export type MicrosoftAccountAnswer =
   /** `addresses`: the sign-in name first, then the mail and proxy addresses. */
-  | { ok: true; account: MicrosoftAccount; addresses: string[]; displayName: string | null }
+  | { ok: true; account: MicrosoftAccount; addresses: string[]; displayName: string | null; suspended: boolean }
   | { ok: false; code: 'account_gone' | 'lookup_failed'; message: string };
 
 /** Asks Microsoft for the account with this id. The codes are those of `readGoogleAccount`. */
@@ -160,6 +161,7 @@ export async function readMicrosoftAccount(read: MicrosoftAccountReader, id: Mic
       account: { id, signInName: found.sign_in_name },
       addresses: distinctAddresses([found.sign_in_name, found.email, ...found.proxy_addresses]),
       displayName: found.display_name || null,
+      suspended: found.is_account_enabled === false,
     };
   } catch (error: any) {
     return failed(error?.message || 'unknown error');

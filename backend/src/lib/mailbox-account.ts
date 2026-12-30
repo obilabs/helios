@@ -16,7 +16,7 @@
  */
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
-import { checkKnownTarget, decideTarget, peopleNamed } from './account-guard.js';
+import { askedOf, checkKnownTarget, decideTarget, peopleNamed } from './account-guard.js';
 import { delegationSubject, inWorkspaceDomains, personSubject } from './google-delegation-subject.js';
 import {
   asGoogleAccountId, linkedId, NOT_AN_ACCOUNT_ID, type GoogleAccount, type GoogleAccountId, type GooglePrimaryAddress,
@@ -72,7 +72,7 @@ export async function refusedOnAccount(
   const people = await peopleNamed(actorAccountId, [live.account.id, ...live.addresses]);
   const decision = people.length > 0 ? decideTarget(people) : { ok: true };
   return decision.ok ? null
-    : refusal(decision.status!, decision.code!, 'This Google Workspace account belongs to someone whose account you cannot change.');
+    : refusal(decision.status!, decision.code!, `This Google Workspace account belongs to someone whose account you cannot change. ${askedOf(decision.code)}`);
 }
 
 async function linkedAccount(organizationId: string, personId: string, use: Use): Promise<LiveAccount | MailboxRefusal> {

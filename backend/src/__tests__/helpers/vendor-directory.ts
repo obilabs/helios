@@ -20,6 +20,7 @@ export interface MicrosoftUser {
   mail: string | null;
   displayName: string;
   proxyAddresses: string[];
+  accountEnabled?: boolean;
 }
 export interface VendorCall { vendor: 'google' | 'proxy' | 'microsoft'; method: string; args: any; subject?: string }
 
@@ -36,7 +37,13 @@ export function vendorDirectory() {
   const refused = new Set<string>();
   /** Google ids of accounts deleted there that can still be brought back. */
   const deleted = new Set<string>();
-  const state = { microsoftConnected: true };
+  const state = {
+    microsoftConnected: true,
+    /** Runs before Google answers a call: what happens elsewhere meanwhile. */
+    onCall: null as ((method: string, args: any) => Promise<void>) | null,
+    /** The aliases Google gives the next account made through the proxy. */
+    createdAliases: [] as string[],
+  };
 
   const findGoogle = (key: unknown): GoogleUser | undefined => {
     const k = String(key).toLowerCase();
@@ -79,6 +86,7 @@ export function vendorDirectory() {
       const method = path.join('.');
       calls.push({ vendor: 'google', method, args: args[0], ...(subject ? { subject } : {}) });
       if (refused.has(method)) throw Object.assign(new Error('Not Authorized to access this resource/api'), { code: 403 });
+      await state.onCall?.(method, args[0]);
       return { data: answers[method]?.(args[0], subject) ?? {} };
     },
   });
@@ -97,6 +105,8 @@ export function vendorDirectory() {
     const data = path.endsWith('/asps') ? { items: [{ codeId: 7 }] }
       : path.endsWith('/tokens') ? { items: [{ clientId: 'client-1' }] }
         : path.endsWith('/transfers') ? { id: 'transfer-1' }
+          : path.endsWith('directory/v1/users') && config.method === 'POST'
+            ? structuredClone(addGoogle(config.data.primaryEmail, { nonEditableAliases: state.createdAliases.splice(0) }))
           : path.endsWith('directory/v1/users') ? { users: [...google.values()].map((user) => structuredClone(user)) } : {};
     return { status: 200, data, headers: {} };
   };
@@ -128,7 +138,7 @@ export function vendorDirectory() {
     calls, google, microsoft, unanswered, refused, deleted, delegates, state, addGoogle, addMicrosoft,
     /** The calls that change something at a vendor. */
     changes: () => calls.filter((c) => !READS.has(c.method) && !c.method.startsWith('GET ')),
-    clear: () => { calls.length = 0; unanswered.clear(); refused.clear(); state.microsoftConnected = true; },
+    clear: () => { calls.length = 0; unanswered.clear(); refused.clear(); state.microsoftConnected = true; state.onCall = null; },
     privateKey: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
     modules: {
       googleapis: () => ({ google: new Proxy({}, { get: () => (options: any) => recorder(options?.auth?.subject) }) }),
@@ -144,10 +154,10 @@ export function vendorDirectory() {
           readAccount: graph('readAccount', (id) => {
             const u = findMicrosoft(id);
             return u && { id: u.id, sign_in_name: u.userPrincipalName, email: u.mail, display_name: u.displayName,
-              proxy_addresses: u.proxyAddresses.map((a) => a.replace(/^smtp:/i, '')) };
+              proxy_addresses: u.proxyAddresses.map((a) => a.replace(/^smtp:/i, '')), is_account_enabled: u.accountEnabled };
           }),
           updateUser: graph('updateUser'), disableUser: graph('disableUser'), enableUser: graph('enableUser'),
-          upsertUserOpenExtension: graph('upsertUserOpenExtension'),
+          upsertUserOpenExtension: graph('upsertUserOpenExtension'), setUserManager: graph('setUserManager'), removeUserManager: graph('removeUserManager'),
         },
       }),
     },

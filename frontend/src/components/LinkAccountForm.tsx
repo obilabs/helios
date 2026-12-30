@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ApiError, messageOf } from '../config/api';
-import { isPartiallyApplied, updatePerson } from '../lib/people';
+import { isPartiallyApplied, loadNotices, updatePerson } from '../lib/people';
 import type { PersonUpdateBody } from '../lib/people';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import './LinkAccountForm.css';
@@ -24,12 +24,12 @@ interface Props {
   platform: keyof typeof PLATFORMS;
   /** What is on record for the person now. While that is an account id, the form opens from a button. */
   heldId?: string | null;
-  /** The link is saved. `warning`: saved, but the platform refused a later step. */
+  /** The link is saved. `warning`: saved, but the platform refused a later step, or the person is still suspended. */
   onLinked: (warning?: string) => void;
 }
 
 /** What the reply asks to be confirmed: the account's address, and the links that are let go with it. */
-interface ToConfirm { email: string; confirm_link_changes?: string[]; message: string }
+interface ToConfirm { email: string; confirm_link_changes?: string[]; account_suspended?: boolean; message: string }
 
 /**
  * Links an existing Google Workspace or Microsoft 365 account to a person by
@@ -46,6 +46,9 @@ export function LinkAccountForm({ personId, personName, platform, heldId, onLink
   const linked = !!heldId && isId.test(heldId);
   const [open, setOpen] = useState(!linked);
 
+  /** What the server noted about this link, such as a person who is still suspended. */
+  const linkNotes = async () => (await loadNotices(personId, 'link')).map((n) => n.message).join(' ');
+
   const link = async (confirmed?: ToConfirm) => {
     setBusy(true);
     setError(null);
@@ -54,13 +57,14 @@ export function LinkAccountForm({ personId, personName, platform, heldId, onLink
       const body: PersonUpdateBody = { [idField]: accountId.trim(), ...(confirmed ? { [confirmField]: confirmed.email } : {}) };
       if (confirmed?.confirm_link_changes) body.confirm_link_changes = confirmed.confirm_link_changes;
       await updatePerson(personId, body);
-      onLinked();
+      const notes = await linkNotes();
+      onLinked(notes ? `Account linked. ${notes}` : undefined);
     } catch (e) {
       const saved = isPartiallyApplied(e);
       const asked = e instanceof ApiError && e.code === 'account_confirmation_required'
         ? (e.details as Partial<ToConfirm> | undefined) : undefined;
-      if (saved) onLinked(saved.message);
-      else if (asked?.email) setToConfirm({ email: asked.email, confirm_link_changes: asked.confirm_link_changes, message: messageOf(e, '') });
+      if (saved) onLinked([saved.message, await linkNotes()].filter(Boolean).join(' '));
+      else if (asked?.email) setToConfirm({ email: asked.email, confirm_link_changes: asked.confirm_link_changes, account_suspended: asked.account_suspended, message: messageOf(e, '') });
       else setError(messageOf(e, 'The account was not linked'));
     } finally {
       setBusy(false);
@@ -98,7 +102,7 @@ export function LinkAccountForm({ personId, personName, platform, heldId, onLink
       </form>
       <ConfirmDialog
         isOpen={!!toConfirm}
-        title={`Link this ${name} account?`}
+        title={`Link this ${toConfirm?.account_suspended ? 'suspended ' : ''}${name} account?`}
         message={`${toConfirm?.message ?? ''} Changes made to ${personName} in Helios will be made to that account.`}
         confirmText={`Link ${toConfirm?.email ?? ''}`}
         variant="warning"

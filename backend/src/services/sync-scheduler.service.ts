@@ -267,7 +267,7 @@ export class SyncSchedulerService {
    * Sync data for a specific organization. Refused before anything is read or
    * recorded while the sync settings need saving again: they say who owns each
    * profile field. Answers the accounts it left unlinked because their
-   * addresses belong to more than one person.
+   * addresses belong to more than one person, or their person has another one.
    */
   async syncOrganizationData(organizationId: string): Promise<{ not_linked: string[] }> {
     const settings = await loadSyncSettings(organizationId);
@@ -383,7 +383,7 @@ export class SyncSchedulerService {
         if (link.created) {
           logger.info('Person added from Google Workspace', { email: account.email, googleId: user.id });
         }
-        if (link.skipped === 'several_people') notLinked.push(account.email);
+        if (link.skipped === 'several_people' || link.skipped === 'person_has_another') notLinked.push(account.email);
         const heliosUserId: string | null = link.personId;
 
         // Profile fields: pull what Google owns, record what differs. Before this the

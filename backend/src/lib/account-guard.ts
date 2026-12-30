@@ -189,6 +189,10 @@ export async function peopleNamed(actorAccountId: string, names: Iterable<string
   return [...people.values()];
 }
 
+/** Who a refused change is for, by the refusal's code: a sentence to put after it. */
+export const askedOf = (code: string | undefined): string =>
+  (code === 'admin_only' ? 'An owner or administrator can do this.' : 'An owner can do this.');
+
 /** Said when the refusal is about someone other than the person named most directly. It does not say who. */
 const SHARED_ADDRESS = 'This address also belongs to someone else, and this cannot be done to them. Name the person by their id.';
 

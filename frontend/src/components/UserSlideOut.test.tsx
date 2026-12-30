@@ -187,10 +187,10 @@ describe('deleting a person with a Google account', () => {
 
 describe('linking an existing Google account', () => {
   const ID = '113344556677889900112';
-  const link = (replies: Array<() => { status: number; body?: unknown }>, permissions = ['admin:full'], held?: string) => {
+  const link = (replies: Array<() => { status: number; body?: unknown }>, permissions = ['admin:full'], held?: string, notices: object[] = []) => {
     const api = fakeApi({
       [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
-      [`PUT ${ORG}/users/p1`]: () => replies.shift()!(),
+      [`PUT ${ORG}/users/p1`]: () => replies.shift()!(), [`GET ${ORG}/users/p1/details`]: ok({ id: 'p1', notices }),
     });
     const view = renderPage(<UserSlideOut user={{ ...PERSON, ...(held ? { googleWorkspaceId: held } : {}) }} organizationId="org-1" onClose={() => undefined} />, { permissions });
     const puts = () => api.calls.filter((call) => call.method === 'PUT').map((call) => call.body);
@@ -215,6 +215,20 @@ describe('linking an existing Google account', () => {
     await user.click(screen.getByRole('button', { name: 'Link p.lee@example.com' }));
     expect(await screen.findByText('Account linked')).toBeInTheDocument();
     expect(puts()[1]).toEqual({ google_workspace_id: ID, confirm_google_workspace_email: 'p.lee@example.com' });
+  });
+
+  it('says that an account is suspended, and afterwards that the person still is', async () => {
+    const said = 'This is the Google Workspace account pat@example.com. It is suspended in Google Workspace, so this person will be suspended in Helios too. Confirm that it is this person\'s.';
+    const still = 'This person is still suspended in Helios: linking the account did not change that. Activate them if they should have access.';
+    const { user } = link([
+      () => refused('account_confirmation_required', said, { email: 'pat@example.com', account_suspended: true }),
+      () => ok({ id: 'p1' }),
+    ], ['admin:full'], undefined, [{ action: 'link', code: 'still_suspended', message: still, created_at: '2026-01-01T00:00:00.000Z' }]);
+    await enter(user);
+    expect(await screen.findByText('Link this suspended Google Workspace account?')).toBeInTheDocument();
+    expect(screen.getByText(/this person will be suspended in Helios too/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Link pat@example.com' }));
+    expect(await screen.findByText(`Account linked. ${still}`)).toBeInTheDocument();
   });
 
   it('says why an account was not linked', async () => {

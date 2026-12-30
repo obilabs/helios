@@ -1461,7 +1461,7 @@ router.get('/users/:person_id/details', requirePermission('people:read'), async 
     const [details] = await withGoogleCache(
       organizationId, [personDetails(row)], new Map(row.email ? [[row.id, String(row.email)]] : []),
     );
-    // What the latest create, delete or restore of this person left for the
+    // What the latest create, delete, restore or link of this person left for the
     // admin (lib/person-notices.ts). That a first Google password can be
     // revealed is said only to a caller who may reveal it, and the password
     // itself is never in this reply.
@@ -1497,6 +1497,7 @@ async function linksToStore(
     const answer = await checkAccountLink({
       organizationId, actorAccountId: req.user!.userId, source, value, personId: person.id, personEmail: person.email,
       confirmedEmail, confirmedChanges: body.confirm_link_changes,
+      withGoogle: links.some((l) => l.source === 'google_workspace'),
     });
     if (answer.ok === false) {
       fail(res, answer.status, answer.code, answer.message, answer.details);
@@ -1646,7 +1647,8 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
     }
 
     // Which outside account is a person's asks for admin:full, as on an edit.
-    if ((googleWorkspaceId !== undefined || microsoft365Id !== undefined) && !sessionHolds(req.user, 'admin:full')) {
+    // Null links nothing.
+    if (((googleWorkspaceId ?? null) !== null || (microsoft365Id ?? null) !== null) && !sessionHolds(req.user, 'admin:full')) {
       return refusePermission(res, 'admin:full', 'You do not have permission to set this field.');
     }
 
@@ -1775,7 +1777,6 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
             sync_status: 'synced',
           });
         }
-        for (const { link } of links) await storeAccountLink(organizationId, personId, link);
 
         // The Helios account. D-084 (1): an admin-set password must be
         // replaced at the person's first Helios sign-in.
@@ -1795,6 +1796,8 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
         if (method === 'admin_set' && password && !signsInWithGoogle) {
           await setPassword(personId, password);
         }
+        // After the Helios account, which follows the state of a suspended one.
+        for (const { link } of links) await storeAccountLink(organizationId, personId, link);
 
         const created = await db.query(
           `SELECT id, email, first_name, last_name, role, is_active, alternate_email, status AS user_status,
@@ -2368,6 +2371,7 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       }
     });
     for (const link of links) await link.saved(userId);
+    if (links.some(({ link }) => link.suspends)) forgetRequestAccess(userId);
 
     // Role: only a demotion reaches here (a grant was refused above).
     if (isDemotion) {
@@ -2554,6 +2558,17 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
         // Continue - don't fail the whole request if the Graph sync fails
         platformWarnings.push('Microsoft 365 refused the change');
       }
+    }
+
+    // A person suspended with their former account is not reinstated by the new
+    // one: an administrator decides. Served on GET /users/:id/details (the reply is core's item).
+    if (links.length > 0) {
+      const toActive = links.every(({ link }) => !link.suspends);
+      const account = toActive ? (await db.query('SELECT status FROM accounts WHERE person_id = $1', [userId])).rows[0] : null;
+      setNotices(organizationId, userId, 'link', account?.status !== 'suspended' ? [] : [{
+        code: 'still_suspended',
+        message: 'This person is still suspended in Helios: linking the account did not change that. Activate them if they should have access.',
+      }]);
     }
 
     // AUDIT TRAIL: surface the profile/role/status edit in core's `audit_logs`.

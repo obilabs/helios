@@ -185,6 +185,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     another person in Helios, the reply is 409 `account_confirmation_required`
     and names the account. Send the request again with that address in
     `confirm_google_workspace_email` or `confirm_microsoft_365_email`.
+  - An account that is suspended at the platform is confirmed the same way
+    (`account_suspended` in `details`), and suspends the person in Helios too, when
+    creating them as well. The only active owner stays active, and a suspended
+    Microsoft 365 account changes nothing for someone who has a Google account.
+    A person who was suspended with their former account stays suspended when the
+    link is corrected to an active one: `notices` in
+    `GET /organization/users/{id}/details` says so (`still_suspended`). Activate
+    them if they should have access.
   - The same request corrects a link: it replaces the account a person has, and
     moves an account from someone else, a deleted person included. The same rules
     apply to that person and to everyone the replaced account names. It is always
@@ -196,8 +204,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `already_linked`) and nothing is saved.
   - `null`, or the id the person already has, changes nothing and asks nothing. A
     link cannot be cleared.
-  - Both fields need `admin:full`, also when creating a person. One request cannot
-    both give an id and ask for a new account there.
+  - Both fields need `admin:full`, also when creating a person (`null` does not).
+    One request cannot both give an id and ask for a new account there.
   - Administrators can link an account, or a different one, from a person's
     Connections tab.
 - **These act on the linked account by its id**: block, status, delete, restore,
@@ -226,10 +234,11 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     account: 404 when there is no such person, 409 `already_linked` when they
     have an account.
 - **A directory sync leaves an account alone when its addresses belong to two
-  people.** The reply of `POST /google-workspace/sync-now` lists such accounts in
-  `not_linked`, and Settings shows them after "Sync Now". A scheduled sync and the
-  Microsoft 365 sync write them to the server log only. Link each one from the
-  person's Connections tab.
+  people, or when it had been deleted and its person has another one by now.** The
+  reply of `POST /google-workspace/sync-now` lists such accounts in `not_linked`,
+  and Settings shows them after "Sync Now". A scheduled sync and the Microsoft 365
+  sync write them to the server log only. Link each one from the person's
+  Connections tab.
 - **A request that cannot be read or carried out says why in the usual error
   shape.**
   - A name in an address is read once. Encode it once
