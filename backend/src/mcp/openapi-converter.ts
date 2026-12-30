@@ -420,6 +420,8 @@ export function openApiToMcpTools(
         get inputSchema() { return buildToolInputSchema(operation, pathParams, spec.components?.schemas); },
         handler: async (input: unknown) => {
           const params = (input ?? {}) as Record<string, unknown>;
+          // Not the name of an input: JavaScript gives it a meaning of its own.
+          if (Object.hasOwn(params, '__proto__')) throw new ToolCallError(`${toolName} does not take __proto__.`);
 
           // An argument the tool does not have is refused. Left out unseen, an
           // old or misspelt filter would answer with everything. A tool with a
@@ -442,6 +444,8 @@ export function openApiToMcpTools(
             if (value === undefined || value === null || value === '') {
               throw new ToolCallError(`Missing required path parameter: ${param}`);
             }
+            // A list or an object would become an address nobody wrote.
+            if (typeof value !== 'string' && typeof value !== 'number') throw new ToolCallError(`${param} must be text or a number`);
             if (value === '.' || value === '..') throw new ToolCallError(`${param} cannot be ${value}`);
             url = url.replace(`{${param}}`, encodeURIComponent(String(value)));
           }

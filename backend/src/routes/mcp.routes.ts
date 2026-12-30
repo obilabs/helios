@@ -240,7 +240,7 @@ router.get('/tools', requirePermission('ai:write'), requireApiDocument, async (r
  *
  *       Example:
  *       ```json
- *       POST /api/v1/mcp/tools/helios_list_groups
+ *       POST /api/v1/mcp/tools/helios_list_departments
  *       {
  *         "limit": 10
  *       }
@@ -254,8 +254,8 @@ router.get('/tools', requirePermission('ai:write'), requireApiDocument, async (r
  *         required: true
  *         schema:
  *           type: string
- *         description: Tool name (e.g., helios_list_groups)
- *         example: helios_list_groups
+ *         description: Tool name (e.g., helios_list_departments)
+ *         example: helios_list_departments
  *     requestBody:
  *       description: Tool arguments (varies by tool)
  *       content:

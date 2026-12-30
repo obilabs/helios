@@ -139,6 +139,12 @@ describe('route location: one API mount, /api/v1', () => {
     expect(own.sort()).toEqual(['/api/v1/docs', '/api/v1/openapi.json']);
   });
 
+  it('both answer 503 when the build has no API document', () => {
+    const own = pathCalls(readFileSync(INDEX_TS, 'utf8'), 'app', 'index.ts').filter((m) => m.path.startsWith('/api/v1/'));
+    expect(own.map((m) => [m.path, /^requireApiDocument,/.test(m.rest)]))
+      .toEqual([['/api/v1/docs', true], ['/api/v1/openapi.json', true]]);
+  });
+
   it('finds the mounts to check', () => {
     expect(mounts.some((m) => m.path === '/api/v1')).toBe(true);
     expect(mounts.some((m) => m.path === '/api/t')).toBe(true);

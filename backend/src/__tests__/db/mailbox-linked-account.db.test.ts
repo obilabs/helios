@@ -164,6 +164,8 @@ type Fields = Record<string, unknown>;
       takesAddressOf(swapped);
       const quiet = await world.person('quiet', { google: true });
       vendors.unanswered.add(quiet.email);
+      const suspended = await world.person('suspended', { google: true });
+      vendors.google.get(suspended.googleId)!.suspended = true;
       const removed = await world.person('removed', { google: true });
       await world.db.query('UPDATE people SET deleted_at = now() WHERE id = $1', [removed.id]);
       const cases: Array<[string, number, string]> = [
@@ -175,6 +177,7 @@ type Fields = Record<string, unknown>;
         [swapped.email, 409, 'account_mismatch'],
         [person.email, 400, 'invalid_request'],
         [quiet.email, 502, 'upstream_error'],
+        [suspended.email, 409, 'delegate_suspended'],
       ];
       for (const [email, status, why] of cases) {
         expect([email, ...code(await delegation('post', person.email, email))]).toEqual([email, status, why]);
@@ -205,6 +208,23 @@ type Fields = Record<string, unknown>;
           expect([gmailAs(), delegatesSent()]).toEqual([[acts], [helper.email]]);
         }
       }
+    });
+
+    it('is refused for someone the caller may not change, also at an address only Google knows; at one Helios knows, Google is not asked', async () => {
+      const boss = await world.person('boss', { google: true, role: 'owner' });
+      const live = at('boss.live');
+      vendors.google.get(boss.googleId)!.primaryEmail = live;
+      const helper = await world.person('helper', { google: true });
+      for (const verb of ['post', 'delete'] as const) {
+        expect(code(await delegation(verb, boss.email, helper.email))).toEqual([403, 'owner_only']);
+        expect(vendors.calls).toEqual([]);
+        expect(code(await delegation(verb, live, helper.email))).toEqual([403, 'owner_only']);
+        expect(gmailAs()).toEqual([]);
+        vendors.clear();
+      }
+      const listed = (await request(app).get(`${ORG}/delegations`).set(as(world.admin))).body.data;
+      expect(listed.errors).toContainEqual({ mailbox: boss.email, error: 'You cannot see the mail settings of this person.' });
+      expect(gmailAs()).not.toContain(live);
     });
 
     it('is refused when the address is someone else\'s at Google, or nobody\'s', async () => {
@@ -246,6 +266,29 @@ type Fields = Record<string, unknown>;
       const owners = (await list(world.owner)).body.data;
       expect(owners.delegations.map((d: any) => d.mailbox)).toEqual(expect.arrayContaining([person.live, world.owner.email]));
     });
+  });
+
+  it('the list: an account with an alias of someone the caller may not change is not read; one Google fails for without a reason is named', async () => {
+    const person = await renamed('alias', { aliases: [world.owner.email.toUpperCase()] });
+    const list = async (who: TestPerson) => (await request(app).get(`${ORG}/delegations`).set(as(who))).body.data;
+    let first = true;
+    vendors.state.onCall = async (method) => {
+      if (method !== 'users.settings.delegates.list' || !first) return;
+      first = false;
+      throw new Error('');
+    };
+    const query = jest.spyOn(world.db, 'query');
+    const data = await list(world.admin);
+    // The target rule is asked once about everyone, not once for each name.
+    expect(query.mock.calls.filter(([sql]) => String(sql).includes('core_may_act_on_person'))).toHaveLength(1);
+    query.mockRestore();
+    expect(data.errors).toContainEqual({ mailbox: person.email, error: 'You cannot see the mail settings of this person.' });
+    expect(gmailAs()).not.toContain(person.live);
+    expect(data.errors.filter((e: any) => e.error === 'The delegates could not be read.')).toHaveLength(1);
+    expect(data.mailboxes_checked).toBe(gmailAs().length - 1);
+    vendors.clear();
+    await list(world.owner);
+    expect(gmailAs()).toContain(person.live);
   });
 
   describe('a block', () => {

@@ -3,8 +3,8 @@
  * @obilabs/core's reply shapes, against a real database (CI "Seed Schema
  * Contract" job). Skipped unless HELIOS_DB_TESTS=1 and DB_* name that database.
  *
- *   success  { data }                          count, stats, validate-delegate, status,
- *                                              reset-password, role, block, transfer,
+ *   success  { data }                          count, stats, status, reset-password,
+ *                                              role, block, transfer,
  *                                              reassign-reports, email-settings, google-license
  *   list     { data, next_cursor }             snapshots, activity, groups (bounded limit,
  *                                              the caller's organization only)
@@ -190,13 +190,10 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
     expect(stats.body.data.by_role).toMatchObject({ owner: 1, technician: 1, reader: 1 });
   });
 
-  it('export is still a file; validate-delegate without an email is an error reply', async () => {
+  it('export is still a file', async () => {
     const file = await call('get', '/users/export?person_type=staff&format=json', ids.owner);
     expect(file.status).toBe(200);
     expect(file.headers['content-disposition']).toMatch(/attachment/);
-
-    const missing = await call('get', '/users/validate-delegate', ids.owner);
-    expect([missing.status, code(missing.body)]).toEqual([400, 'invalid_request']);
   });
 
   it('snapshots, activity and groups are paged lists of this organization only', async () => {
@@ -336,7 +333,6 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
       ['get', '/users/stats'],
       ['get', '/users/export?person_type=staff&format=json'],
       ['get', '/users/export?person_type=staff&format=csv'],
-      ['get', '/users/validate-delegate'],
       ['get', `/users/${ids.second}/snapshots`],
       ['get', `/users/${ids.second}/activity`],
       ['get', `/users/${ids.second}/groups`],
