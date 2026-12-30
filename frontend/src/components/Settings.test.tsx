@@ -14,6 +14,7 @@ vi.mock('./settings/RelayAccessSettings', () => ({ RelayAccessSettings: () => nu
 vi.mock('./settings/EntityLabelSettings', () => ({ EntityLabelSettings: () => null }));
 vi.mock('./integrations/ApiKeyList', () => ({ ApiKeyList: () => null }));
 vi.mock('./LicenseLimitsSection', () => ({ LicenseLimitsSection: () => null }));
+vi.mock('./modules/GooglePermissionsPanel', () => ({ GooglePermissionsPanel: () => null }));
 
 const { Settings } = await import('./Settings');
 
@@ -80,5 +81,31 @@ describe('the sync settings', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Enable automatic synchronization' }));
     await user.click(saveButton());
     await waitFor(() => expect(saves()).toEqual([{ ...CHOSEN, auto_sync_enabled: true }]));
+  });
+});
+
+describe('a Google sync', () => {
+  const sync = async (notLinked: string[]) => {
+    localStorage.setItem('helios_settings_tab', 'modules');
+    fakeApi({
+      [`GET ${PATH}`]: ok(CHOSEN),
+      'GET /api/v1/google-workspace/module-status/org-1': ok({ is_enabled: true, user_count: 2, last_sync: null, configuration: null }),
+      'GET /api/v1/microsoft/status': ok({ is_configured: false }),
+      'POST /api/v1/google-workspace/sync-now': ok({ message: 'Done', stats: { total_users: 2 }, not_linked: notLinked }),
+    });
+    const { user } = renderPage(<Settings organizationName="Acme" domain="example.com" organizationId="org-1" />, { permissions: ['admin:full'] });
+    await user.click(await screen.findByRole('button', { name: 'Sync Now' }));
+    expect(await screen.findByText('Total users: 2')).toBeInTheDocument();
+  };
+  const LINE = /^Not linked, because their addresses belong to more than one person: /;
+
+  it('names the accounts it left alone', async () => {
+    await sync(['a@example.com', 'b@example.com']);
+    expect(screen.getByText(LINE)).toHaveTextContent('a@example.com, b@example.com. Link each one from the person\'s Connections tab.');
+  });
+
+  it('says nothing of it when there are none', async () => {
+    await sync([]);
+    expect(screen.queryByText(LINE)).toBeNull();
   });
 });

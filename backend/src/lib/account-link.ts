@@ -9,20 +9,23 @@
  *   2. the vendor has an account with that id;
  *   3. it is not the Google admin Helios connects with;
  *   4. the target rule allows every person the account's id or addresses name;
- *   5. nobody else is linked to it, and this person has no other account there;
- *   6. when the account is not plainly this person's (another address, or an
+ *   5. when the account is not plainly this person's (another address, or an
  *      address someone else has in Helios), the caller confirms it by naming
- *      its address.
+ *      its address;
+ *   6. a link is corrected the same way: when the person has another account
+ *      there, or someone else is linked to this one, the target rule is asked
+ *      about them and about everyone the account that is let go names, and the
+ *      caller always confirms, naming what is let go.
  *
- * `checkAccountLink` asks and decides; `storeAccountLink` writes, and only an
- * account that is still free. The link a person already has is not checked
- * again.
+ * `checkAccountLink` asks and decides; `storeAccountLink` writes, and only
+ * while the links are still what the caller confirmed. The link a person
+ * already has is not checked again.
  */
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { microsoftGraphService } from '../services/microsoft-graph.service.js';
 import { decideTarget, targetFacts, type TargetFacts } from './account-guard.js';
-import { unlinkPlatformAccount, type PlatformSource, type Queryable } from './person-store.js';
+import type { PlatformSource, Queryable } from './person-store.js';
 import { asGoogleAccountId, asMicrosoftAccountId, readMicrosoftAccount } from './vendor-account.js';
 
 /** Per platform: its name, what its id looks like, and the request field that confirms an account. */
@@ -41,10 +44,12 @@ const PLATFORMS = {
 export interface CheckedAccount {
   readonly source: PlatformSource;
   readonly externalId: string;
-  /** The account's own address at the vendor; undefined for the link the person already has. */
-  readonly email?: string;
-  /** The person's present link on this platform is let go first. */
-  readonly replacesLink?: boolean;
+  /** The account's own address at the vendor. */
+  readonly email: string;
+  /** The account the person was linked to until now; let go with this link. */
+  readonly replaces: string | null;
+  /** The people linked to this account until now; let go with this link. */
+  readonly takenFrom: string[];
 }
 
 export interface LinkRefusal {
@@ -55,7 +60,8 @@ export interface LinkRefusal {
   details?: Record<string, unknown>;
 }
 
-export type LinkAnswer = { ok: true; link: CheckedAccount } | LinkRefusal;
+/** `link` is null when it is the one the person already has: there is nothing to store. */
+export type LinkAnswer = { ok: true; link: CheckedAccount | null } | LinkRefusal;
 
 export interface LinkRequest {
   organizationId: string;
@@ -65,24 +71,53 @@ export interface LinkRequest {
   /** The person the account is for; null while they are being created. */
   personId: string | null;
   personEmail: string | null;
-  /** The person's account at the vendor is gone and this one takes its place. */
-  replacesLink?: boolean;
+  /** Helios found this account itself, in place of the person's own that is gone: it is never taken from someone else. */
+  inPlaceOfGone?: boolean;
   /** The account's address, as the caller confirmed it. */
   confirmedEmail?: unknown;
+  /** The links that are let go, as the caller confirmed them (`confirm_link_changes`). */
+  confirmedChanges?: unknown;
 }
 
 const refusal = (status: number, code: string, message: string, details?: Record<string, unknown>): LinkRefusal =>
   ({ ok: false, status, code, message, ...(details ? { details } : {}) });
 
-/** The account at the vendor, or why there is none to link. */
-async function lookUp(source: PlatformSource, organizationId: string, externalId: string) {
+/** The account at the vendor, or why there is none. With `action`, the Google admin Helios connects with is refused. */
+async function lookUp(source: PlatformSource, organizationId: string, externalId: string, action?: 'link') {
   if (source === 'google_workspace') {
-    return googleWorkspaceService.readAccount(organizationId, asGoogleAccountId(externalId)!, 'link');
+    return googleWorkspaceService.readAccount(organizationId, asGoogleAccountId(externalId)!, action);
   }
   if (!(await microsoftGraphService.initialize(organizationId))) {
     return { ok: false as const, code: 'not_configured' as const, message: 'Microsoft 365 is not connected.' };
   }
   return readMicrosoftAccount((id) => microsoftGraphService.readAccount(id), asMicrosoftAccountId(externalId)!);
+}
+
+const nothingSaved = 'Nothing was saved.';
+
+interface LinkHolder { id: string; name: string; email: string | null; is_deleted: boolean }
+
+/** Everyone else linked to this account, in whatever state their link is. */
+async function holdersOf(organizationId: string, source: PlatformSource, externalId: string, personId: string | null): Promise<LinkHolder[]> {
+  const r = await db.query(
+    `SELECT DISTINCT p.id, trim(concat_ws(' ', p.first_name, p.last_name)) AS name, p.email, p.deleted_at IS NOT NULL AS is_deleted
+       FROM platform_accounts pa JOIN people p ON p.id = pa.person_id
+      WHERE pa.organization_id = $1 AND pa.source = $2 AND lower(pa.external_id) = lower($3)
+        AND pa.person_id IS DISTINCT FROM $4::uuid
+      ORDER BY p.id`,
+    [organizationId, source, externalId, personId],
+  );
+  return r.rows;
+}
+
+/** The account the person is linked to now, as the vendor has it, or as Helios has it when the vendor has none. */
+async function accountLetGo(organizationId: string, source: PlatformSource, held: { external_id: string; email: string | null }) {
+  const onRecord = { externalId: held.external_id, email: held.email, displayName: null as string | null, names: [held.external_id, held.email ?? ''] };
+  // What is no account id is named as it is on record.
+  if (!PLATFORMS[source].asId(held.external_id)) return { ...onRecord, email: null };
+  const answer = await lookUp(source, organizationId, held.external_id);
+  if (answer.ok === false) return answer.code === 'account_gone' ? onRecord : null;
+  return { externalId: held.external_id, email: answer.addresses[0]!, displayName: answer.displayName, names: [...onRecord.names, ...answer.addresses] };
 }
 
 export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer> {
@@ -91,22 +126,17 @@ export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer
 
   const held = personId
     ? (await db.query(
-      `SELECT external_id FROM platform_accounts
+      `SELECT external_id, email FROM platform_accounts
         WHERE organization_id = $1 AND person_id = $2 AND source = $3 AND platform_state <> 'deleted'`,
       [organizationId, personId, source],
-    )).rows[0]?.external_id as string | undefined
+    )).rows[0] as { external_id: string; email: string | null } | undefined
     : undefined;
-  if (held && held.toLowerCase() === String(request.value).trim().toLowerCase()) {
-    return { ok: true, link: { source, externalId: held } };
-  }
+  if (held && held.external_id.toLowerCase() === String(request.value).trim().toLowerCase()) return { ok: true, link: null };
 
   const externalId = platform.asId(request.value);
   if (!externalId) {
     return refusal(400, 'invalid_request', `${platform.field} must be the ${platform.name} account id (${platform.idIs}), not an address.`);
   }
-  // A link on record that is not an account id names no account, so it can be replaced.
-  const replacesLink = !!held && (request.replacesLink === true || !platform.asId(held));
-  if (held && !replacesLink) return refusal(409, 'already_linked', alreadyLinked(source));
 
   // Everyone else this account's id or one of its addresses names, under the target rule.
   const others = new Map<string, TargetFacts>();
@@ -127,17 +157,11 @@ export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer
   // What Helios knows already needs no vendor.
   const known = await refusedByName([externalId]);
   if (known) return known;
-  const holder = await db.query(
-    `SELECT 1 FROM platform_accounts
-      WHERE organization_id = $1 AND source = $2 AND lower(external_id) = lower($3)
-        AND person_id IS NOT NULL AND person_id IS DISTINCT FROM $4::uuid AND platform_state <> 'deleted'`,
-    [organizationId, source, externalId, personId],
-  );
-  if (holder.rows.length) return refusal(409, 'account_linked_elsewhere', linkedElsewhere(source));
+  const holders = await holdersOf(organizationId, source, externalId, personId);
+  if (holders.length && request.inPlaceOfGone) return refusal(409, 'account_linked_elsewhere', linkedElsewhere(source));
 
-  const answer = await lookUp(source, organizationId, externalId);
+  const answer = await lookUp(source, organizationId, externalId, 'link');
   if (answer.ok === false) {
-    const nothingSaved = 'Nothing was saved.';
     switch (answer.code) {
       case 'account_gone':
         return refusal(404, 'account_not_found', `${platform.name} has no account with this id. ${nothingSaved}`);
@@ -154,29 +178,57 @@ export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer
   const named = await refusedByName(answer.addresses);
   if (named) return named;
 
-  const sameAddress = !!request.personEmail && email === request.personEmail.trim().toLowerCase();
-  const confirmed = String(request.confirmedEmail ?? '').trim().toLowerCase() === email;
-  if ((!sameAddress || others.size > 0) && !confirmed) {
-    const account = answer.displayName ? `${email} (${answer.displayName})` : email;
-    return refusal(409, 'account_confirmation_required',
-      sameAddress
-        ? `The ${platform.name} account ${account} also has an address of another person in Helios. Confirm that it is this person's.`
-        : `This is the ${platform.name} account ${account}, not ${request.personEmail || 'an address of this person'}. Confirm that it is this person's.`,
-      {
-        source, external_id: externalId, email, display_name: answer.displayName,
-        other_addresses: answer.addresses.slice(1), confirm_field: platform.confirmField,
-      });
+  const link: CheckedAccount = {
+    source, externalId, email, replaces: held?.external_id ?? null, takenFrom: holders.map((h) => h.id),
+  };
+
+  // The account that is let go: the people it names are asked about too.
+  const correcting = !!held && !request.inPlaceOfGone;
+  const old = correcting ? await accountLetGo(organizationId, source, held) : null;
+  if (correcting && !old) {
+    return refusal(502, 'upstream_error', `Helios could not look up the ${platform.name} account this person is linked to now. ${nothingSaved} Try again.`);
   }
-  return { ok: true, link: { source, externalId, email, replacesLink } };
+  for (const name of old?.names ?? []) {
+    const people = (await targetFacts(actorAccountId, name)).filter((facts) => facts.personId !== personId);
+    const decision = people.length > 0 ? decideTarget(people) : { ok: true };
+    if (!decision.ok) {
+      return refusal(decision.status!, decision.code!, `The ${platform.name} account this person is linked to now also belongs to someone whose account you cannot change. ${nothingSaved}`);
+    }
+  }
+
+  const said = (address: string, name: string | null) => (name ? `${address} (${name})` : address);
+  const sameAddress = !!request.personEmail && email === request.personEmail.trim().toLowerCase();
+  const alsoNamed = [...others.keys()].some((id) => !link.takenFrom.includes(id));
+  const letGo = [...(old ? [old.externalId] : []), ...link.takenFrom];
+  const confirmedChanges = new Set((Array.isArray(request.confirmedChanges) ? request.confirmedChanges : []).map(String));
+  const confirmed = String(request.confirmedEmail ?? '').trim().toLowerCase() === email && letGo.every((id) => confirmedChanges.has(id));
+  if (!confirmed && (!sameAddress || others.size > 0 || letGo.length > 0)) {
+    const otherAddresses = answer.addresses.slice(1);
+    return refusal(409, 'account_confirmation_required', [
+      `This is the ${platform.name} account ${said(email, answer.displayName)}${sameAddress ? '' : `, not ${request.personEmail || 'an address of this person'}`}.`,
+      otherAddresses.length ? `It also has the ${otherAddresses.length === 1 ? 'address' : 'addresses'} ${otherAddresses.join(', ')}.` : '',
+      alsoNamed ? 'One of its addresses is another person\'s in Helios.' : '',
+      ...holders.map((h) => `${said(h.name || h.email || 'Someone', h.is_deleted ? 'deleted in Helios' : h.name ? h.email : null)} is linked to it now, and will no longer be.`),
+      old ? `This person is linked to ${said(old.email || old.externalId, old.displayName)} now, and will no longer be.` : '',
+      'Confirm that it is this person\'s.',
+    ].filter(Boolean).join(' '), {
+      source, external_id: externalId, email, display_name: answer.displayName,
+      other_addresses: otherAddresses, confirm_field: platform.confirmField,
+      ...(old ? { replaces: { external_id: old.externalId, email: old.email, display_name: old.displayName } } : {}),
+      ...(holders.length ? { taken_from: holders } : {}),
+      ...(letGo.length ? { confirm_link_changes: letGo } : {}),
+    });
+  }
+  return { ok: true, link };
 }
 
 const linkedElsewhere = (source: PlatformSource) =>
-  `Someone else is linked to this ${PLATFORMS[source].name} account. Nothing was saved.`;
+  `Someone else is linked to this ${PLATFORMS[source].name} account. ${nothingSaved}`;
 
-const alreadyLinked = (source: PlatformSource) =>
-  `This person is already linked to another ${PLATFORMS[source].name} account. Nothing was saved.`;
+const linkedMeanwhile = (source: PlatformSource) =>
+  `This person was linked to another ${PLATFORMS[source].name} account meanwhile. ${nothingSaved}`;
 
-/** Thrown by `storeAccountLink` when the account, or the person, was linked meanwhile; routes answer 409. */
+/** Thrown by `storeAccountLink` when the links are no longer what was checked; routes answer 409. */
 export class AccountLinkTakenError extends Error {
   constructor(readonly linkCode: 'account_linked_elsewhere' | 'already_linked', message: string) {
     super(message);
@@ -185,16 +237,37 @@ export class AccountLinkTakenError extends Error {
 }
 
 /**
- * Files a checked account as the person's. The state of an account Helios had
- * marked deleted becomes active: the vendor has just answered for it.
+ * Files a checked account as the person's, and lets go of the links it was
+ * checked against, in one statement: it writes only while the person's link and
+ * the account's holders are still those, so nobody ends with two accounts and no
+ * account with two people. The state of an account Helios had marked deleted
+ * becomes active: the vendor has just answered for it. Call it in a transaction.
  */
 export async function storeAccountLink(
   organizationId: string, personId: string, link: CheckedAccount, q: Queryable = db,
 ): Promise<void> {
-  if (link.replacesLink) await unlinkPlatformAccount(personId, link.source, q);
+  const { source, externalId, replaces } = link;
+  // One link is written at a time, so two that swap accounts do not wait for each other.
+  await q.query(`SELECT pg_advisory_xact_lock(hashtext('helios.account_link:' || $1))`, [organizationId]);
   const stored = await q.query(
-    `INSERT INTO platform_accounts (organization_id, source, external_id, person_id, email, state_changed_at, last_synced_at)
-     VALUES ($1, $2, $3, $4, $5, now(), now())
+    `WITH known AS (
+       SELECT id, person_id, external_id, platform_state FROM platform_accounts
+        WHERE organization_id = $1 AND source = $2 AND (person_id = $4::uuid OR lower(external_id) = lower($3))
+          FOR UPDATE),
+     unchanged AS (
+       SELECT 1 WHERE NOT EXISTS (
+         SELECT 1 FROM known
+          WHERE (person_id = $4::uuid AND platform_state <> 'deleted' AND external_id <> $3 AND external_id IS DISTINCT FROM $6::text)
+             OR (person_id <> $4::uuid AND NOT person_id = ANY($7::uuid[])))),
+     let_go AS (
+       UPDATE platform_accounts SET person_id = NULL
+        WHERE EXISTS (SELECT 1 FROM unchanged)
+          AND id IN (SELECT id FROM known
+                      WHERE external_id <> $3 AND person_id IS NOT NULL
+                        AND ($6::text IS NOT NULL OR lower(external_id) = lower($3)))
+       RETURNING id)
+     INSERT INTO platform_accounts (organization_id, source, external_id, person_id, email, state_changed_at, last_synced_at)
+     SELECT $1, $2, $3, $4::uuid, $5, now(), now() FROM unchanged WHERE (SELECT count(*) FROM let_go) >= 0
      ON CONFLICT (organization_id, source, external_id) DO UPDATE SET
        person_id = EXCLUDED.person_id,
        email = COALESCE(EXCLUDED.email, platform_accounts.email),
@@ -202,12 +275,19 @@ export async function storeAccountLink(
        state_changed_at = CASE WHEN platform_accounts.platform_state = 'deleted' THEN now() ELSE platform_accounts.state_changed_at END,
        last_synced_at = EXCLUDED.last_synced_at
      WHERE platform_accounts.person_id IS NULL OR platform_accounts.person_id = EXCLUDED.person_id
-        OR platform_accounts.platform_state = 'deleted'
+        OR platform_accounts.person_id = ANY($7::uuid[])
      RETURNING id`,
-    [organizationId, link.source, link.externalId, personId, link.email ?? null],
+    [organizationId, source, externalId, personId, link.email, replaces, link.takenFrom],
   ).catch((error: any) => {
     if (error?.code !== '23505') throw error;
-    throw new AccountLinkTakenError('already_linked', alreadyLinked(link.source));
+    throw new AccountLinkTakenError('already_linked', linkedMeanwhile(source));
   });
-  if (!stored.rows.length) throw new AccountLinkTakenError('account_linked_elsewhere', linkedElsewhere(link.source));
+  if (stored.rows.length) return;
+  const own = await q.query(
+    `SELECT 1 FROM platform_accounts
+      WHERE person_id = $1 AND source = $2 AND platform_state <> 'deleted' AND external_id <> $3 AND external_id IS DISTINCT FROM $4::text`,
+    [personId, source, externalId, replaces],
+  );
+  if (own.rows.length) throw new AccountLinkTakenError('already_linked', linkedMeanwhile(source));
+  throw new AccountLinkTakenError('account_linked_elsewhere', linkedElsewhere(source));
 }

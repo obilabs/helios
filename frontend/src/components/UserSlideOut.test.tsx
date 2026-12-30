@@ -187,12 +187,12 @@ describe('deleting a person with a Google account', () => {
 
 describe('linking an existing Google account', () => {
   const ID = '113344556677889900112';
-  const link = (replies: Array<() => { status: number; body?: unknown }>, permissions = ['admin:full']) => {
+  const link = (replies: Array<() => { status: number; body?: unknown }>, permissions = ['admin:full'], held?: string) => {
     const api = fakeApi({
       [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
       [`PUT ${ORG}/users/p1`]: () => replies.shift()!(),
     });
-    const view = renderPage(<UserSlideOut user={PERSON} organizationId="org-1" onClose={() => undefined} />, { permissions });
+    const view = renderPage(<UserSlideOut user={{ ...PERSON, ...(held ? { googleWorkspaceId: held } : {}) }} organizationId="org-1" onClose={() => undefined} />, { permissions });
     const puts = () => api.calls.filter((call) => call.method === 'PUT').map((call) => call.body);
     return { ...view, puts };
   };
@@ -224,7 +224,41 @@ describe('linking an existing Google account', () => {
     expect(puts()).toHaveLength(1);
   });
 
-  it('is offered for a link on record that is not an account id, and not for a real one', async () => {
+  it('sends the id without the spaces around it, and a link that is saved with a warning says so', async () => {
+    const { user, puts } = link([() => ({ status: 502, body: { error: {
+      code: 'partially_applied', message: 'Saved in Helios, but Google Workspace refused the change.', details: { person_id: 'p1', warnings: ['Google Workspace refused the change'] },
+    } } })]);
+    await user.click(screen.getByRole('button', { name: 'Connections' }));
+    await user.type(await screen.findByLabelText(/Google user ID/), `  ${ID} `);
+    await user.click(screen.getByRole('button', { name: 'Link' }));
+    expect(await screen.findByText(/Saved in Helios, but Google Workspace refused the change\./)).toBeInTheDocument();
+    expect(puts()).toEqual([{ google_workspace_id: ID }]);
+    expect(screen.queryByText('The account was not linked')).toBeNull();
+    expect(document.querySelector('.link-account-error')).toBeNull();
+  });
+
+  it('replaces a wrong link: says what changes, and sends back what was confirmed', async () => {
+    const said = 'This is the Google Workspace account pat@example.com. Bo Ash (bo@example.com) is linked to it now, and will no longer be. This person is linked to old@example.com now, and will no longer be. Confirm that it is this person\'s.';
+    const { user, puts } = link([
+      () => refused('account_confirmation_required', said, { email: 'pat@example.com', confirm_link_changes: ['999', 'p2'] }),
+      () => ok({ id: 'p1' }),
+    ], ['admin:full'], '999');
+    await user.click(screen.getByRole('button', { name: 'Connections' }));
+    expect(screen.queryByLabelText(/Google user ID/)).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Link a different Google Workspace account' }));
+    expect(screen.getByText(/^Use this when Pat .* is linked to the wrong Google Workspace account\./)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Link a different account: Google user ID'), ID);
+    await user.click(screen.getByRole('button', { name: 'Link' }));
+    expect(await screen.findByText(/Bo Ash \(bo@example\.com\) is linked to it now.*This person is linked to old@example\.com now/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Link pat@example.com' }));
+    expect(await screen.findByText('Account linked')).toBeInTheDocument();
+    expect(puts()).toEqual([
+      { google_workspace_id: ID },
+      { google_workspace_id: ID, confirm_google_workspace_email: 'pat@example.com', confirm_link_changes: ['999', 'p2'] },
+    ]);
+  });
+
+  it('is open, and says why, for a link on record that is not an account id; for a real one it is behind a button', async () => {
     for (const [held, offered] of [['pat@example.com', true], [ID, false]] as const) {
       fakeApi({ [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }) });
       const { user, unmount } = renderPage(
@@ -233,6 +267,8 @@ describe('linking an existing Google account', () => {
       await user.click(screen.getByRole('button', { name: 'Connections' }));
       expect(await screen.findByText(held, { selector: 'code' })).toBeInTheDocument();
       expect([held, screen.queryByLabelText(/Google user ID/) !== null]).toEqual([held, offered]);
+      expect(screen.queryAllByText('What is on record here is not a Google Workspace account id, so changes are not sent there. Link the right account.')).toHaveLength(offered ? 1 : 0);
+      expect(screen.queryAllByRole('button', { name: 'Link a different Google Workspace account' })).toHaveLength(offered ? 0 : 1);
       unmount();
     }
   });

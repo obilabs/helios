@@ -22,51 +22,65 @@ interface Props {
   personId: string;
   personName: string;
   platform: keyof typeof PLATFORMS;
-  /** What is on record for the person now. The form is shown only while that is no account id. */
+  /** What is on record for the person now. While that is an account id, the form opens from a button. */
   heldId?: string | null;
   /** The link is saved. `warning`: saved, but the platform refused a later step. */
   onLinked: (warning?: string) => void;
 }
 
+/** What the reply asks to be confirmed: the account's address, and the links that are let go with it. */
+interface ToConfirm { email: string; confirm_link_changes?: string[]; message: string }
+
 /**
  * Links an existing Google Workspace or Microsoft 365 account to a person by
- * its id. Helios looks the account up first; when it is not plainly this
- * person's, the reply names it and the administrator confirms that account.
+ * its id, also in place of the one they have. Helios looks the account up
+ * first; when it is not plainly this person's, or a link is let go, the reply
+ * says what changes and the administrator confirms it.
  */
 export function LinkAccountForm({ personId, personName, platform, heldId, onLinked }: Props) {
   const { name, idField, confirmField, idLabel, hint, isId } = PLATFORMS[platform];
   const [accountId, setAccountId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toConfirm, setToConfirm] = useState<{ email: string; message: string } | null>(null);
+  const [toConfirm, setToConfirm] = useState<ToConfirm | null>(null);
+  const linked = !!heldId && isId.test(heldId);
+  const [open, setOpen] = useState(!linked);
 
-  const link = async (confirmedEmail?: string) => {
+  const link = async (confirmed?: ToConfirm) => {
     setBusy(true);
     setError(null);
     setToConfirm(null);
     try {
-      const body: PersonUpdateBody = { [idField]: accountId.trim(), ...(confirmedEmail ? { [confirmField]: confirmedEmail } : {}) };
+      const body: PersonUpdateBody = { [idField]: accountId.trim(), ...(confirmed ? { [confirmField]: confirmed.email } : {}) };
+      if (confirmed?.confirm_link_changes) body.confirm_link_changes = confirmed.confirm_link_changes;
       await updatePerson(personId, body);
       onLinked();
     } catch (e) {
       const saved = isPartiallyApplied(e);
-      const email = e instanceof ApiError && e.code === 'account_confirmation_required'
-        ? (e.details as { email?: string } | undefined)?.email : undefined;
+      const asked = e instanceof ApiError && e.code === 'account_confirmation_required'
+        ? (e.details as Partial<ToConfirm> | undefined) : undefined;
       if (saved) onLinked(saved.message);
-      else if (email) setToConfirm({ email, message: messageOf(e, '') });
+      else if (asked?.email) setToConfirm({ email: asked.email, confirm_link_changes: asked.confirm_link_changes, message: messageOf(e, '') });
       else setError(messageOf(e, 'The account was not linked'));
     } finally {
       setBusy(false);
     }
   };
 
-  if (heldId && isId.test(heldId)) return null;
+  if (!open) {
+    return (
+      <div className="link-account">
+        <button type="button" className="btn-secondary" onClick={() => setOpen(true)}>Link a different {name} account</button>
+      </div>
+    );
+  }
   const inputId = `link-${platform}`;
   return (
     <div className="link-account">
-      {heldId && <p className="help-text">What is on record here is not a {name} account id, so changes are not sent there. Link the right account.</p>}
+      {linked && <p className="help-text">Use this when {personName} is linked to the wrong {name} account. You see both accounts before anything changes.</p>}
+      {heldId && !linked && <p className="help-text">What is on record here is not a {name} account id, so changes are not sent there. Link the right account.</p>}
       <form onSubmit={(e) => { e.preventDefault(); void link(); }}>
-        <label htmlFor={inputId}>Link an existing account: {idLabel}</label>
+        <label htmlFor={inputId}>{linked ? 'Link a different account' : 'Link an existing account'}: {idLabel}</label>
         <div className="link-account-row">
           <input
             id={inputId}
@@ -88,7 +102,7 @@ export function LinkAccountForm({ personId, personName, platform, heldId, onLink
         message={`${toConfirm?.message ?? ''} Changes made to ${personName} in Helios will be made to that account.`}
         confirmText={`Link ${toConfirm?.email ?? ''}`}
         variant="warning"
-        onConfirm={() => void link(toConfirm?.email)}
+        onConfirm={() => void link(toConfirm ?? undefined)}
         onCancel={() => setToConfirm(null)}
       />
     </div>

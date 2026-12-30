@@ -128,23 +128,12 @@ type Fields = Record<string, unknown>;
       await refuses({ google_workspace_id: world.connectedAdmin.id, confirm_google_workspace_email: world.workspaceAdmin }, [409, 'protected_admin']);
     });
 
-    it('an account someone else is linked to, and a person who has another account', async () => {
-      const holder = await world.person('holder', { google: true, microsoft: true });
-      await refuses({ google_workspace_id: holder.googleId, confirm_google_workspace_email: holder.email }, [409, 'account_linked_elsewhere']);
-      await refuses({ microsoft_365_id: holder.microsoftId }, [409, 'account_linked_elsewhere']);
-      const another = world.accountAt(holder.email);
-      // Helios knows both without asking the vendor.
-      vendors.clear();
-      await refuses({ google_workspace_id: another.id }, [409, 'already_linked'], holder);
-      expect(vendors.calls).toEqual([]);
-    });
-
     it('an account at another address is named, and linked once that address is confirmed', async () => {
       const target = await world.person('target');
       const account = world.accountAt(at('real'), { name: { fullName: 'Real Name' }, aliases: [at('other')] });
       const asked = await refuses({ google_workspace_id: account.id }, [409, 'account_confirmation_required'], target);
       expect(asked.body.error).toMatchObject({
-        message: `This is the Google Workspace account ${account.primaryEmail} (Real Name), not ${target.email}. Confirm that it is this person's.`,
+        message: `This is the Google Workspace account ${account.primaryEmail} (Real Name), not ${target.email}. It also has the address ${account.aliases[0]}. Confirm that it is this person's.`,
         details: {
           source: 'google_workspace', external_id: account.id, email: account.primaryEmail, display_name: 'Real Name',
           other_addresses: account.aliases, confirm_field: 'confirm_google_workspace_email',
@@ -174,7 +163,7 @@ type Fields = Record<string, unknown>;
       const shared = await world.person('shared');
       const account = world.accountAt(shared.email, { aliases: [other.email] });
       const asked = await refuses({ google_workspace_id: account.id }, [409, 'account_confirmation_required'], shared);
-      expect(asked.body.error.message).toContain('also has an address of another person in Helios');
+      expect(asked.body.error.message).toContain(`It also has the address ${other.email}. One of its addresses is another person's in Helios.`);
       expect((await edit(world.admin, shared, { google_workspace_id: account.id, confirm_google_workspace_email: shared.email })).status).toBe(200);
     });
 
@@ -204,30 +193,240 @@ type Fields = Record<string, unknown>;
       expect(code(await request(app).delete(`${USERS}/${target.id}`).set(as(world.admin)).send({ google_action: 'delete' }))).toEqual([409, 'not_linked']);
       expect(vendors.calls).toEqual([]);
       const account = world.accountAt(target.email);
-      expect((await edit(world.admin, target, { google_workspace_id: account.id })).status).toBe(200);
+      const held = (await world.linksOf(target.id)).google_workspace!;
+      const asked = await refuses({ google_workspace_id: account.id, confirm_google_workspace_email: target.email }, [409, 'account_confirmation_required'], target);
+      expect(asked.body.error.message).toContain(`This person is linked to ${held} now, and will no longer be.`);
+      expect((await edit(world.admin, target, { google_workspace_id: account.id, confirm_google_workspace_email: target.email, confirm_link_changes: [held] })).status).toBe(200);
       expect(await world.linksOf(target.id)).toEqual({ google_workspace: account.id });
     });
 
-    it('editing it is an administrator\'s; the account of a person who was deleted at the platform can be linked again', async () => {
+    it('editing it is an administrator\'s', async () => {
       const target = await world.person('target');
-      const account = world.accountAt(target.email);
-      expect(code(await edit(world.technician, target, { google_workspace_id: account.id }))).toEqual([403, 'forbidden']);
-      const gone = await world.person('gone');
-      await world.link(gone, 'google_workspace', account.id);
-      await world.db.query(`UPDATE platform_accounts SET platform_state = 'deleted' WHERE external_id = $1`, [account.id]);
-      expect((await edit(world.admin, target, { google_workspace_id: account.id, confirm_google_workspace_email: target.email })).status).toBe(200);
-      expect(await world.linksOf(target.id)).toEqual({ google_workspace: account.id });
-      expect(await world.linksOf(gone.id)).toEqual({});
+      expect(code(await edit(world.technician, target, { google_workspace_id: world.accountAt(target.email).id }))).toEqual([403, 'forbidden']);
+      expect(await world.linksOf(target.id)).toEqual({});
+    });
+  });
+
+  describe('correcting a link', () => {
+    type Source = 'google_workspace' | 'microsoft_365';
+    const FIELDS = {
+      google_workspace: { id: 'google_workspace_id', confirm: 'confirm_google_workspace_email', name: 'Google Workspace' },
+      microsoft_365: { id: 'microsoft_365_id', confirm: 'confirm_microsoft_365_email', name: 'Microsoft 365' },
+    } as const;
+    const SOURCES: Source[] = ['google_workspace', 'microsoft_365'];
+    const accountOf = (source: Source, address: string, others: string[] = []) => (source === 'google_workspace'
+      ? world.accountAt(address, { aliases: others }).id
+      : vendors.addMicrosoft({ id: randomUUID(), userPrincipalName: address, proxyAddresses: others.map((a) => `smtp:${a}`) }).id);
+    /** Every link in the organization: who is linked to what. */
+    const allLinks = async () => (await world.db.query(
+      'SELECT source, external_id, person_id FROM platform_accounts WHERE organization_id = $1 AND person_id IS NOT NULL ORDER BY source, external_id', [org],
+    )).rows;
+    const heldBy = async (source: Source, id: string) => (await world.db.query(
+      'SELECT person_id FROM platform_accounts WHERE source = $1 AND lower(external_id) = lower($2) AND person_id IS NOT NULL', [source, id],
+    )).rows.map((r: { person_id: string }) => r.person_id);
+    /** Asks for the change with everything confirmed but `changes`: refused, and nothing is different. */
+    async function asked(person: TestPerson, body: Fields, expected: [number, string] = [409, 'account_confirmation_required']) {
+      const before = await allLinks();
+      const res = await edit(world.admin, person, body);
+      expect(code(res)).toEqual(expected);
+      expect(await allLinks()).toEqual(before);
+      expect(vendors.changes()).toEqual([]);
+      return res.body.error;
+    }
+
+    it.each(SOURCES)('%s: another account replaces the one the person has, once both are confirmed', async (source) => {
+      const { id, confirm, name } = FIELDS[source];
+      const person = await world.person('wrong', { google: true, microsoft: true });
+      const before = await world.linksOf(person.id);
+      const right = accountOf(source, person.email.replace('wrong', 'right'));
+      const address = person.email.replace('wrong', 'right');
+      const error = await asked(person, { [id]: right, [confirm]: address });
+      expect(error.message).toBe(`This is the ${name} account ${address} (Stand In), not ${person.email}. `
+        + `This person is linked to ${person.email} (Stand In) now, and will no longer be. Confirm that it is this person's.`);
+      expect(error.details).toEqual({
+        source, external_id: right, email: address, display_name: 'Stand In', other_addresses: [], confirm_field: confirm,
+        replaces: { external_id: before[source], email: person.email, display_name: 'Stand In' }, confirm_link_changes: [before[source]],
+      });
+      for (const changes of [[], ['yes'], [right], before[source], [person.id]]) {
+        await asked(person, { [id]: right, [confirm]: address, confirm_link_changes: changes });
+      }
+      await asked(person, { [id]: right, confirm_link_changes: [before[source]] });
+
+      expect((await edit(world.admin, person, { [id]: right, [confirm]: address, confirm_link_changes: [before[source]] })).status).toBe(200);
+      expect(await world.linksOf(person.id)).toEqual({ ...before, [source]: right });
+      expect(await heldBy(source, before[source]!)).toEqual([]);
     });
 
-    it('of two people linked to one account at once, the first keeps it', async () => {
-      const { storeAccountLink } = await import('../../lib/account-link.js');
-      const [first, second] = [await world.person('first'), await world.person('second')];
-      const account = { source: 'google_workspace' as const, externalId: world.accountAt(first.email).id, email: first.email };
-      await storeAccountLink(org, first.id, account);
-      await expect(storeAccountLink(org, second.id, account)).rejects.toMatchObject({ linkCode: 'account_linked_elsewhere' });
-      await expect(storeAccountLink(org, first.id, { ...account, externalId: '123' })).rejects.toMatchObject({ linkCode: 'already_linked' });
-      expect([await world.linksOf(first.id), await world.linksOf(second.id)]).toEqual([{ google_workspace: account.externalId }, {}]);
+    it.each(SOURCES)('%s: an account moves to this person from the one who has it, also a deleted one', async (source) => {
+      const { id, confirm, name } = FIELDS[source];
+      for (const state of ['there', 'deleted here', 'deleted there'] as const) {
+        const [holder, person] = [await world.person('holder', { google: true, microsoft: true }), await world.person('person')];
+        const held = await world.linksOf(holder.id);
+        if (state === 'deleted here') await world.db.query('UPDATE people SET deleted_at = now() WHERE id = $1', [holder.id]);
+        if (state === 'deleted there') await world.db.query(`UPDATE platform_accounts SET platform_state = 'deleted' WHERE person_id = $1 AND source = $2`, [holder.id, source]);
+        vendors.clear();
+        const error = await asked(person, { [id]: held[source], [confirm]: holder.email });
+        expect(error.message).toBe(`This is the ${name} account ${holder.email} (Stand In), not ${person.email}. `
+          + `holder Test (${state === 'deleted here' ? 'deleted in Helios' : holder.email}) is linked to it now, and will no longer be. Confirm that it is this person's.`);
+        expect(error.details).toMatchObject({
+          taken_from: [{ id: holder.id, name: 'holder Test', email: holder.email, is_deleted: state === 'deleted here' }], confirm_link_changes: [holder.id],
+        });
+        expect((await edit(world.admin, person, { [id]: held[source], [confirm]: holder.email, confirm_link_changes: [holder.id] })).status).toBe(200);
+        expect(await world.linksOf(person.id)).toEqual({ [source]: held[source] });
+        expect(await heldBy(source, held[source]!)).toEqual([person.id]);
+      }
+    });
+
+    it('two people swap: both links and both holders are confirmed, and the audit log has the old and new ids', async () => {
+      const [ann, bob] = [await world.person('ann', { google: true }), await world.person('bob', { google: true })];
+      const error = await asked(ann, { google_workspace_id: bob.googleId });
+      expect(error.details.confirm_link_changes).toEqual([ann.googleId, bob.id]);
+      expect(error.message).toContain(`bob Test (${bob.email}) is linked to it now, and will no longer be. This person is linked to ${ann.email} (Stand In) now, and will no longer be.`);
+      for (const part of [[ann.googleId], [bob.id]]) {
+        await asked(ann, { google_workspace_id: bob.googleId, confirm_google_workspace_email: bob.email, confirm_link_changes: part });
+      }
+      expect((await edit(world.admin, ann, {
+        google_workspace_id: bob.googleId, confirm_google_workspace_email: bob.email, confirm_link_changes: error.details.confirm_link_changes,
+      })).status).toBe(200);
+      expect([await world.linksOf(ann.id), await world.linksOf(bob.id)]).toEqual([{ google_workspace: bob.googleId }, {}]);
+      const rows = (await world.db.query(
+        `SELECT action, outcome, changes_before, changes_after FROM audit_logs WHERE target_id = $1 AND action LIKE 'person.linked_account.update%' ORDER BY action DESC`, [ann.id],
+      )).rows;
+      const before = { source: 'google_workspace', external_id: ann.googleId, linked_person_ids: [bob.id] };
+      expect(rows).toEqual([
+        expect.objectContaining({ action: 'person.linked_account.update.requested', changes_before: before }),
+        expect.objectContaining({
+          action: 'person.linked_account.update', outcome: 'success', changes_before: before,
+          changes_after: expect.objectContaining({ source: 'google_workspace', external_id: bob.googleId, linked_person_ids: [ann.id] }),
+        }),
+      ]);
+    });
+
+    it('nothing is asked for less because the account is at the person\'s own address', async () => {
+      const person = await world.person('moved', { google: true });
+      const own = vendors.google.get(person.googleId)!;
+      own.primaryEmail = at('elsewhere');
+      const right = world.accountAt(person.email);
+      const error = await asked(person, { google_workspace_id: right.id });
+      expect(error.message).toBe(`This is the Google Workspace account ${person.email} (Stand In). This person is linked to ${own.primaryEmail} (Stand In) now, and will no longer be. Confirm that it is this person's.`);
+    });
+
+    it.each(SOURCES)('%s: everyone it concerns is under the target rule, and a refusal names nobody', async (source) => {
+      const { id, confirm } = FIELDS[source];
+      const boss = await world.person('boss', { role: 'owner' });
+      const bossName = new RegExp(`boss|${boss.email}`, 'i');
+      const free = () => accountOf(source, at('free'));
+      const refused = async (person: TestPerson, body: Fields) => {
+        const error = await asked(person, body, [403, 'owner_only']);
+        expect(error.message).not.toMatch(bossName);
+        expect(error.details).toBeUndefined();
+      };
+      // The holder, there or deleted.
+      const bosses = accountOf(source, at('b'));
+      await world.link(boss, source, bosses);
+      const person = await world.person('person');
+      await refused(person, { [id]: bosses, confirm_link_changes: [boss.id] });
+      await world.db.query('UPDATE people SET deleted_at = now() WHERE id = $1', [boss.id]);
+      await refused(person, { [id]: bosses, confirm_link_changes: [boss.id] });
+      await world.db.query('UPDATE people SET deleted_at = NULL WHERE id = $1', [boss.id]);
+      // Someone the account that is let go names, at the vendor or on record.
+      const lets = await world.person('lets');
+      const address = at('old');
+      const old = accountOf(source, address, [boss.email]);
+      await world.link(lets, source, old);
+      await refused(lets, { [id]: free(), confirm_link_changes: [old] });
+      if (source === 'google_workspace') vendors.google.delete(old); else vendors.microsoft.delete(old);
+      await world.db.query('UPDATE platform_accounts SET email = $2 WHERE external_id = $1', [old, boss.email]);
+      await refused(lets, { [id]: free(), confirm_link_changes: [old] });
+      // An owner may; the account the vendor no longer has is named as it is on record.
+      const right = accountOf(source, at('right'));
+      const said = await edit(world.owner, lets, { [id]: right });
+      expect(said.body.error.message).toContain(`This person is linked to ${boss.email} now`);
+      expect((await edit(world.owner, lets, { [id]: right, [confirm]: said.body.error.details.email, confirm_link_changes: [old] })).status).toBe(200);
+      expect(await world.linksOf(lets.id)).toEqual({ [source]: right });
+      // The person themself, and the caller's own account.
+      expect(code(await edit(world.admin, boss, { [id]: free(), confirm_link_changes: [bosses] }))).toEqual([403, 'owner_only']);
+    });
+
+    it('the caller\'s own account is not moved to someone else', async () => {
+      const second = await world.person('second', { google: true, role: 'admin' });
+      const person = await world.person('person');
+      const res = await edit(second, person, { google_workspace_id: second.googleId, confirm_google_workspace_email: second.email, confirm_link_changes: [second.id] });
+      expect(code(res)).toEqual([403, 'own_account']);
+      expect(await world.linksOf(second.id)).toEqual({ google_workspace: second.googleId });
+    });
+
+    it('when the vendor does not answer for the account that is let go, nothing is saved', async () => {
+      const person = await world.person('person', { google: true });
+      const right = world.accountAt(at('right'));
+      vendors.unanswered.add(person.googleId);
+      const error = await asked(person, { google_workspace_id: right.id, confirm_google_workspace_email: right.primaryEmail, confirm_link_changes: [person.googleId] }, [502, 'upstream_error']);
+      expect(error.message).toBe('Helios could not look up the Google Workspace account this person is linked to now. Nothing was saved. Try again.');
+    });
+
+    it('a person being created can take an account over', async () => {
+      const holder = await world.person('holder', { google: true });
+      const body = { email: at('hire'), google_workspace_id: holder.googleId, confirm_google_workspace_email: holder.email };
+      expect(code(await newPerson(body))).toEqual([409, 'account_confirmation_required']);
+      const res = await newPerson({ ...body, confirm_link_changes: [holder.id] });
+      expect(res.status).toBe(201);
+      expect(await heldBy('google_workspace', holder.googleId)).toEqual([res.body.data.id]);
+      const audit = (await world.db.query(
+        `SELECT target_id, changes_after FROM audit_logs WHERE action = 'person.linked_account.update' AND target_id = $1`, [res.body.data.id],
+      )).rows;
+      expect(audit).toEqual([{ target_id: res.body.data.id, changes_after: expect.objectContaining({ source: 'google_workspace', external_id: holder.googleId, linked_person_ids: [res.body.data.id] }) }]);
+    });
+
+    describe('storing it', () => {
+      const store = async (person: TestPerson, externalId: string, was: { replaces?: string; takenFrom?: string[] } = {}, source: Source = 'google_workspace') => {
+        const { storeAccountLink } = await import('../../lib/account-link.js');
+        const { db } = await import('../../database/connection.js');
+        return db.inTransaction(() => storeAccountLink(org, person.id, { source, externalId, email: person.email, replaces: was.replaces ?? null, takenFrom: was.takenFrom ?? [] }));
+      };
+
+      it('only while the links are what was confirmed; nothing is let go otherwise', async () => {
+        const [first, second, third] = [await world.person('first', { google: true }), await world.person('second', { google: true }), await world.person('third')];
+        const before = await allLinks();
+        const free = '123456';
+        await expect(store(third, first.googleId)).rejects.toMatchObject({ linkCode: 'account_linked_elsewhere' });
+        await expect(store(third, first.googleId, { takenFrom: [second.id] })).rejects.toMatchObject({ linkCode: 'account_linked_elsewhere' });
+        await expect(store(first, free)).rejects.toMatchObject({ linkCode: 'already_linked' });
+        await expect(store(first, free, { replaces: second.googleId })).rejects.toMatchObject({ linkCode: 'already_linked' });
+        await expect(store(first, second.googleId, { replaces: first.googleId })).rejects.toMatchObject({ linkCode: 'account_linked_elsewhere' });
+        expect(await allLinks()).toEqual(before);
+        await store(third, free);
+        await store(third, free);
+        expect(await world.linksOf(third.id)).toEqual({ google_workspace: free });
+      });
+
+      it('an account on record twice, its id written two ways, ends with one person', async () => {
+        const [first, second, third] = [await world.person('first'), await world.person('second'), await world.person('third')];
+        const id = randomUUID();
+        await world.link(first, 'microsoft_365', id.toUpperCase());
+        await world.link(second, 'microsoft_365', id);
+        await store(third, id, { takenFrom: [first.id, second.id] }, 'microsoft_365');
+        expect(await heldBy('microsoft_365', id)).toEqual([third.id]);
+      });
+
+      it('requests at the same time: one account never has two people, and a person never two accounts', async () => {
+        for (let round = 0; round < 6; round++) {
+          const [ann, bob, cat] = [await world.person('ann', { google: true }), await world.person('bob', { google: true }), await world.person('cat')];
+          const free = String(700000 + round);
+          const outcomes = await Promise.allSettled([
+            store(ann, bob.googleId, { replaces: ann.googleId, takenFrom: [bob.id] }),
+            store(bob, ann.googleId, { replaces: bob.googleId, takenFrom: [ann.id] }),
+            store(cat, ann.googleId, { takenFrom: [ann.id] }),
+            store(cat, free),
+            store(ann, free, { replaces: ann.googleId }),
+          ]);
+          for (const o of outcomes) if (o.status === 'rejected') expect(o.reason).toMatchObject({ linkCode: expect.stringMatching(/^(already_linked|account_linked_elsewhere)$/) });
+          expect(outcomes.some((o) => o.status === 'fulfilled')).toBe(true);
+          const links = (await allLinks()).filter((l: { source: string }) => l.source === 'google_workspace');
+          const mine = links.filter((l: { person_id: string }) => [ann.id, bob.id, cat.id].includes(l.person_id));
+          expect(new Set(mine.map((l: { person_id: string }) => l.person_id)).size).toBe(mine.length);
+          expect(new Set(links.map((l: { external_id: string }) => l.external_id)).size).toBe(links.length);
+        }
+      });
     });
   });
 
@@ -262,6 +461,20 @@ type Fields = Record<string, unknown>;
       expect(res.status).toBe(201);
       expect(await world.linksOf((await found(email))!)).toEqual({ google_workspace: google.id, microsoft_365: microsoft.id });
       expect(vendors.changes()).toEqual([]);
+    });
+
+    it('a link field asks for admin:full, as on an edit', async () => {
+      const role = (await world.db.query(`INSERT INTO roles (organization_id, name) VALUES ($1, 'Hiring') RETURNING id`, [org])).rows[0].id;
+      await world.db.query(`INSERT INTO role_permissions (role_id, permission) SELECT $1, unnest(ARRAY['people:read', 'people:write', 'passwords:write'])`, [role]);
+      const hiring = await world.person('hiring');
+      await world.db.query('INSERT INTO account_roles (account_id, role_id, granted_by) VALUES ($1, $2, $3)', [hiring.id, role, world.owner.id]);
+      const person = () => ({ email: at('hire'), first_name: 'New', last_name: 'Person', password: 'password-1' });
+      for (const body of [{ google_workspace_id: world.accountAt(at('free')).id }, { microsoft_365_id: randomUUID() }] as Fields[]) {
+        const res = await post(hiring, 'organization/users', { ...person(), ...body });
+        expect([res.status, res.body.error.details]).toEqual([403, expect.objectContaining({ permission: 'admin:full' })]);
+      }
+      expect(vendors.calls).toEqual([]);
+      expect((await post(hiring, 'organization/users', person())).status).toBe(201);
     });
 
     it('needs people:write and passwords:write', async () => {
@@ -373,6 +586,36 @@ type Fields = Record<string, unknown>;
       await world.db.query('UPDATE platform_accounts SET email = (SELECT email FROM people WHERE id = $2) WHERE external_id = $1', [world.owner.googleId, boss.id]);
       expect((await add(boss.id)).status).toBe(502);
       expect(keys('members.insert')).toEqual([outside.email]);
+
+      // A link on record that is not an account id: neither it nor the address is sent.
+      vendors.clear();
+      const typed = await world.person('typed');
+      await world.link(typed, 'google_workspace', world.owner.email);
+      const refused = await add(typed.id);
+      expect([refused.status, refused.body.error.message]).toEqual([502, expect.stringContaining('is not an account id. Link the account again.')]);
+      await world.db.query(`INSERT INTO group_members (group_id, person_id, membership_source) VALUES ($1, $2, 'synced')`, [group, typed.id]);
+      expect((await request(app).delete(`${members}/${typed.id}`).set(as(world.admin))).status).toBe(502);
+      expect(vendors.calls).toEqual([]);
+    });
+
+    it('a difference between Helios and Google: Helios\'s value goes to the account by its id, and nowhere when what is on record is no id', async () => {
+      const difference = async (person: TestPerson) => (await world.db.query(
+        `INSERT INTO user_field_drift (organization_id, user_id, platform, field, helios_value, platform_value, owner)
+         VALUES ($1, $2, 'google', 'department', 'Sales', 'Support', 'helios') RETURNING id`, [org, person.id],
+      )).rows[0].id;
+      const keep = (id: string) => post(world.admin, `organization/field-drift/${id}/resolve`, { keep: 'helios' });
+      const linked = await sharesAddress();
+      expect((await keep(await difference(linked))).status).toBe(200);
+      expect(keys('users.update')).toEqual([linked.googleId]);
+
+      vendors.clear();
+      const typed = await world.person('typed');
+      await world.link(typed, 'google_workspace', world.owner.email.toUpperCase());
+      const id = await difference(typed);
+      const res = await keep(id);
+      expect([res.status, res.body.error.message]).toEqual([409, 'The account Helios has on record for this person is not an account id. Link the account again. Nothing was changed.']);
+      expect(vendors.calls).toEqual([]);
+      expect((await world.db.query('SELECT resolved_at FROM user_field_drift WHERE id = $1', [id])).rows).toEqual([{ resolved_at: null }]);
     });
 
     it('transfer: from a person the actor may change, to anyone else in the organization with a linked account', async () => {
@@ -447,6 +690,9 @@ type Fields = Record<string, unknown>;
         for (const body of [one, each]) {
           const res = await send(manager, body(second.id, next.id)).set(as(actor()));
           expect(code(res)).toEqual([403, 'owner_only']);
+          expect(res.body.error).toMatchObject({
+            message: 'second Test is one of the reports, and you cannot change them: an owner has to move them. Nothing was changed.', details: { report_id: second.id },
+          });
           expect([await managerOf(second), await world.statusOf(manager.id)]).toEqual([manager.id, 'active']);
         }
       });
@@ -504,6 +750,15 @@ type Fields = Record<string, unknown>;
       expect(await world.linksOf(first.id)).toEqual({ google_workspace: both.id });
       const { targetFacts } = await import('../../lib/account-guard.js');
       expect((await targetFacts(world.admin.id, second.email)).map((f) => f.personId).sort()).toEqual([first.id, second.id].sort());
+    });
+
+    it('a listing read through the Google proxy: the same', async () => {
+      const [first, second, alone] = [await world.person('first'), await world.person('second'), await world.person('alone')];
+      world.accountAt(first.email, { nonEditableAliases: [second.email] });
+      const plain = world.accountAt(alone.email);
+      expect((await request(app).get('/api/v1/google/admin/directory/v1/users').set(as(world.admin))).status).toBe(200);
+      for (let i = 0; i < 100 && !(await world.linksOf(alone.id)).google_workspace; i++) await new Promise((r) => setTimeout(r, 100));
+      expect([await world.linksOf(first.id), await world.linksOf(second.id), await world.linksOf(alone.id)]).toEqual([{}, {}, { google_workspace: plain.id }]);
     });
 
     it('Microsoft: the same, by sign-in name, mail and proxy addresses', async () => {

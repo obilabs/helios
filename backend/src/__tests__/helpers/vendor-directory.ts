@@ -90,7 +90,8 @@ export function vendorDirectory() {
     }
     const data = path.endsWith('/asps') ? { items: [{ codeId: 7 }] }
       : path.endsWith('/tokens') ? { items: [{ clientId: 'client-1' }] }
-        : path.endsWith('/transfers') ? { id: 'transfer-1' } : {};
+        : path.endsWith('/transfers') ? { id: 'transfer-1' }
+          : path.endsWith('directory/v1/users') ? { users: [...google.values()].map((user) => structuredClone(user)) } : {};
     return { status: 200, data, headers: {} };
   };
   const googleHttp = Object.assign(proxied, { post: async () => ({ data: { access_token: 'stand-in', expires_in: 3600 } }) });

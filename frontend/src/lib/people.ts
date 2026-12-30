@@ -394,6 +394,8 @@ export interface PersonUpdateBody {
   confirm_google_workspace_email?: string;
   microsoft_365_id?: string;
   confirm_microsoft_365_email?: string;
+  /** The links that are let go, as `details.confirm_link_changes` of that reply lists them. */
+  confirm_link_changes?: string[];
 }
 
 /** What POST /organization/users takes on top. */

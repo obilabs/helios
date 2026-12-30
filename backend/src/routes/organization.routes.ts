@@ -1476,6 +1476,59 @@ router.get('/users/:person_id/details', requirePermission('people:read'), async 
   }
 });
 
+/** A checked account to store, and its audit row to close once it is stored. */
+interface LinkToStore { link: CheckedAccount; saved: (personId: string) => Promise<void> }
+
+/**
+ * The Google Workspace and Microsoft 365 accounts this request links to a
+ * person (lib/account-link.ts): each is looked up at the vendor, and the change
+ * is recorded before anything is stored. A field that is left out, null, or the
+ * link the person has changes nothing. Null when the request was answered.
+ */
+async function linksToStore(
+  req: Request, res: Response, organizationId: string, person: { id: string | null; email: string | null },
+): Promise<LinkToStore[] | null> {
+  const body = req.body ?? {};
+  const links: CheckedAccount[] = [];
+  for (const [source, value, confirmedEmail] of [
+    ['google_workspace', body.google_workspace_id, body.confirm_google_workspace_email],
+    ['microsoft_365', body.microsoft_365_id, body.confirm_microsoft_365_email],
+  ] as const) {
+    if (value === undefined || value === null) continue;
+    const answer = await checkAccountLink({
+      organizationId, actorAccountId: req.user!.userId, source, value, personId: person.id, personEmail: person.email,
+      confirmedEmail, confirmedChanges: body.confirm_link_changes,
+    });
+    if (answer.ok === false) {
+      fail(res, answer.status, answer.code, answer.message, answer.details);
+      return null;
+    }
+    if (answer.link) links.push(answer.link);
+  }
+  const toStore: LinkToStore[] = [];
+  for (const link of links) {
+    const audit = await beginAudit(req, {
+      action: 'person.linked_account.update',
+      targetType: 'person',
+      ...(person.id ? { targetId: person.id } : {}),
+      targetIdentifier: person.email ?? person.id ?? '',
+      changesBefore: { source: link.source, external_id: link.replaces, linked_person_ids: link.takenFrom },
+    });
+    if (!audit) {
+      serverError(res, AUDIT_REFUSAL);
+      return null;
+    }
+    closeAuditOnFinish(res, audit);
+    toStore.push({
+      link,
+      saved: (personId) => audit.done('success', {
+        targetId: personId, changesAfter: { source: link.source, external_id: link.externalId, linked_person_ids: [personId] },
+      }),
+    });
+  }
+  return toStore;
+}
+
 /**
  * POST /api/v1/organization/users
  * Create a new organization user (manual account creation)
@@ -1511,8 +1564,6 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
       // Platform integration
       google_workspace_id: googleWorkspaceId,
       microsoft_365_id: microsoft365Id,
-      confirm_google_workspace_email: confirmGoogleEmail,
-      confirm_microsoft_365_email: confirmMicrosoftEmail,
       github_username: githubUsername,
       slack_user_id: slackUserId,
       jumpcloud_user_id: jumpcloudUserId,
@@ -1595,6 +1646,11 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
       return unauthorized(res, 'Not authenticated');
     }
 
+    // Which outside account is a person's asks for admin:full, as on an edit.
+    if ((googleWorkspaceId !== undefined || microsoft365Id !== undefined) && !sessionHolds(req.user, 'admin:full')) {
+      return refusePermission(res, 'admin:full', 'You do not have permission to set this field.');
+    }
+
     // Check if user already exists
     const existingUser = await db.query(
       'SELECT id FROM person_directory WHERE lower(email) = $1 AND organization_id = $2',
@@ -1605,18 +1661,8 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
       return conflict(res, 'User with this email already exists');
     }
 
-    // An outside account given by its id is looked up at the vendor first (lib/account-link.ts).
-    const links: CheckedAccount[] = [];
-    for (const [source, value, confirmedEmail] of [
-      ['google_workspace', googleWorkspaceId, confirmGoogleEmail], ['microsoft_365', microsoft365Id, confirmMicrosoftEmail],
-    ] as const) {
-      if (!value) continue;
-      const answer = await checkAccountLink({
-        organizationId, actorAccountId: req.user!.userId, source, value, personId: null, personEmail: email, confirmedEmail,
-      });
-      if (answer.ok === false) return fail(res, answer.status, answer.code, answer.message, answer.details);
-      links.push(answer.link);
-    }
+    const links = await linksToStore(req, res, organizationId, { id: null, email });
+    if (!links) return;
 
     // Google first. When the admin asks for a Google account, Helios adds the
     // person only once Google has accepted it. Until 2026-12-05 the Helios row
@@ -1730,7 +1776,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
             sync_status: 'synced',
           });
         }
-        for (const link of links) await storeAccountLink(organizationId, personId, link);
+        for (const { link } of links) await storeAccountLink(organizationId, personId, link);
 
         // The Helios account. D-084 (1): an admin-set password must be
         // replaced at the person's first Helios sign-in.
@@ -1759,6 +1805,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
         );
         return created.rows[0];
       });
+      for (const link of links) await link.saved(newUser.id);
     } catch (insertError: any) {
       if (insertError instanceof AccountLinkTakenError) return fail(res, 409, insertError.linkCode, insertError.message);
       if (insertError instanceof PersonWriteError && insertError.code === 'reports_to_loop') {
@@ -2162,8 +2209,6 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       // Platform integration
       google_workspace_id: googleWorkspaceId,
       microsoft_365_id: microsoft365Id,
-      confirm_google_workspace_email: confirmGoogleEmail,
-      confirm_microsoft_365_email: confirmMicrosoftEmail,
       github_username: githubUsername,
       slack_user_id: slackUserId,
       jumpcloud_user_id: jumpcloudUserId,
@@ -2303,26 +2348,14 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       return fail(res, 409, 'account_blocked', BLOCKED_MESSAGE);
     }
 
-    // A newly linked outside account is looked up at the vendor first
-    // (lib/account-link.ts); null leaves the link as it is.
-    const links: CheckedAccount[] = [];
-    for (const [source, value, confirmedEmail] of [
-      ['google_workspace', googleWorkspaceId, confirmGoogleEmail], ['microsoft_365', microsoft365Id, confirmMicrosoftEmail],
-    ] as const) {
-      if (!given(value)) continue;
-      const answer = await checkAccountLink({
-        organizationId, actorAccountId: req.user!.userId, source, value, personId: userId,
-        personEmail: email ?? existingUser.rows[0].email, confirmedEmail,
-      });
-      if (answer.ok === false) return fail(res, answer.status, answer.code, answer.message, answer.details);
-      links.push(answer.link);
-    }
+    const links = await linksToStore(req, res, organizationId, { id: userId, email: email ?? existingUser.rows[0].email });
+    if (!links) return;
 
     let purposeChanged = false;
     await db.inTransaction(async () => {
       await updatePerson(userId, personFields);
 
-      for (const link of links) await storeAccountLink(organizationId, userId, link);
+      for (const { link } of links) await storeAccountLink(organizationId, userId, link);
 
       // Account purpose lives on the person's platform accounts.
       if (accountPurpose !== undefined) {
@@ -2335,6 +2368,7 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
         purposeChanged = p.rows.length > 0;
       }
     });
+    for (const link of links) await link.saved(userId);
 
     // Role: only a demotion reaches here (a grant was refused above).
     if (isDemotion) {
@@ -2503,9 +2537,11 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
               'SELECT microsoft_365_id FROM person_directory WHERE id = $1 AND organization_id = $2',
               [reportsTo, organizationId]
             );
-            const managerMsId = mgr.rows[0]?.microsoft_365_id;
+            const managerMsId = asMicrosoftAccountId(mgr.rows[0]?.microsoft_365_id);
             if (managerMsId) {
               await microsoftGraphService.setUserManager(linkedMs365Id, managerMsId);
+            } else if (mgr.rows[0]?.microsoft_365_id) {
+              platformWarnings.push('Microsoft 365 was not told the manager, because the account on record for the manager is not an account id');
             } else {
               logger.warn('M365 manager not set: manager has no microsoft_365_id', { userId, reportsTo });
             }
@@ -2572,9 +2608,6 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
     // An address or another id names the person to the target rule above; the first query here takes their id only.
     if (error?.code === '22P02' && !isUuid(req.params.person_id)) {
       return fail(res, 400, 'invalid_id', 'Name the person by their Helios id, not by an address or another id.');
-    }
-    if (error?.constraint === 'platform_accounts_one_live_per_person') {
-      return conflict(res, 'This person already has a linked account on that platform, so another one cannot be linked to them. Nothing was changed.');
     }
     return serverError(res, 'Failed to update user');
   }
@@ -3194,10 +3227,11 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
           // address is this person's: that is how it was found.
           const answer = await checkAccountLink({
             organizationId, actorAccountId: req.user!.userId, source: 'google_workspace', value: live.googleId,
-            personId: userId, personEmail: user.email, confirmedEmail: user.email, replacesLink: true,
+            personId: userId, personEmail: user.email, confirmedEmail: user.email, inPlaceOfGone: true,
           });
           if (answer.ok === false) return fail(res, answer.status, answer.code, answer.message, answer.details);
-          await db.inTransaction(() => storeAccountLink(organizationId, userId, answer.link));
+          const { link } = answer;
+          if (link) await db.inTransaction(() => storeAccountLink(organizationId, userId, link));
           user.google_workspace_id = live.googleId;
         }
         heliosOnly = { suspended: live.suspended, relinked };
@@ -3814,7 +3848,7 @@ async function transferReceiver(
 
 /**
  * Moving a manager's reports changes each report, so the target rule applies to
- * each of them. A new manager is a person in this organization; they receive
+ * each of them; a refusal names the report to a caller who may read people. A new manager is a person in this organization; they receive
  * the reports and are not changed, so an owner may be one. True when the
  * request was refused.
  */
@@ -3830,7 +3864,14 @@ async function refusedReassignment(
   for (const report of reports) {
     const decision = await checkTarget(req.user!.userId, report);
     if (!decision.ok && decision.status !== 404) {
-      refuseTarget(res, decision);
+      const person = sessionHolds(req.user, 'people:read')
+        ? (await db.query('SELECT id, first_name, last_name, email FROM people WHERE id::text = lower($1) AND organization_id = $2', [report, organizationId])).rows[0]
+        : undefined;
+      const name = person && ([person.first_name, person.last_name].filter(Boolean).join(' ') || person.email);
+      const by = decision.code === 'admin_only' ? 'an owner or administrator' : 'an owner';
+      fail(res, decision.status!, decision.code!,
+        `${name ? `${name} is one of the reports, and` : 'One of the reports is someone'} you cannot change${name ? ' them' : ''}: ${by} has to move them. Nothing was changed.`,
+        person ? { report_id: person.id } : undefined);
       return true;
     }
   }

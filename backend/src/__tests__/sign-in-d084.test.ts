@@ -143,13 +143,13 @@ describe('the setup link sets the Google password too', () => {
   });
 
   it('sets it on Google with no forced change, then in Helios, and clears the stored first password', async () => {
-    account('g-123');
+    account('100123');
     setUserPassword.mockResolvedValue({ success: true });
     flag = true;
     const res = await request(app()).post('/api/v1/auth/setup-password').send({ token: 'tok', password: CHOSEN });
     expect(res.status).toBe(200);
     expect(res.body.data.google_password_set).toBe(true);
-    expect(setUserPassword).toHaveBeenCalledWith('org-1', 'g-123', CHOSEN);
+    expect(setUserPassword).toHaveBeenCalledWith('org-1', '100123', CHOSEN);
     const cleared = mockQuery.mock.calls.find(([t]) => String(t).includes('UPDATE user_initial_passwords'));
     expect(cleared?.[1]).toEqual(['org-1', 'new.hire@example.com', USER]);
     expect(mockQuery.mock.calls.some(([t]) => String(t).includes('UPDATE auth_accounts SET password'))).toBe(true);
@@ -159,11 +159,21 @@ describe('the setup link sets the Google password too', () => {
   });
 
   it('changes nothing when Google refuses the password, and the link still works', async () => {
-    account('g-123');
+    account('100123');
     setUserPassword.mockResolvedValue({ success: false, error: 'Password is too weak' });
     const res = await request(app()).post('/api/v1/auth/setup-password').send({ token: 'tok', password: CHOSEN });
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(JSON.stringify(res.body)).toMatch(/Google did not accept/);
+    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('UPDATE auth_accounts SET password'))).toBe(false);
+    expect(markTokenAsUsed).not.toHaveBeenCalled();
+  });
+
+  it('a Google link on record that is not an account id is not used: nothing changes, the reply says why, and the link still works', async () => {
+    account('someone@example.com');
+    const res = await request(app()).post('/api/v1/auth/setup-password').send({ token: 'tok', password: CHOSEN });
+    expect([res.status, res.body.error.code]).toEqual([409, 'not_linked']);
+    expect(res.body.error.message).toContain('Ask your administrator to link your Google account, then use this link again.');
+    expect(setUserPassword).not.toHaveBeenCalled();
     expect(mockQuery.mock.calls.some(([t]) => String(t).includes('UPDATE auth_accounts SET password'))).toBe(false);
     expect(markTokenAsUsed).not.toHaveBeenCalled();
   });
