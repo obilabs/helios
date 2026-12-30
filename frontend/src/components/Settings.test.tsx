@@ -89,7 +89,7 @@ describe('a Google sync', () => {
     localStorage.setItem('helios_settings_tab', 'modules');
     fakeApi({
       [`GET ${PATH}`]: ok(CHOSEN),
-      'GET /api/v1/google-workspace/module-status/org-1': ok({ is_enabled: true, user_count: 2, last_sync: null, configuration: null }),
+      'GET /api/v1/google-workspace/module-status/org-1': ok({ is_enabled: true, platform_account_count: 2, last_sync: null, configuration: null }),
       'GET /api/v1/microsoft/status': ok({ is_configured: false }),
       'POST /api/v1/google-workspace/sync-now': ok({ message: 'Done', stats: { total_users: 2 }, not_linked: notLinked }),
     });

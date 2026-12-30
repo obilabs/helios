@@ -269,7 +269,7 @@ type Fields = Record<string, unknown>;
         expect(error.message).toBe(`This is the ${name} account ${holder.email} (Stand In), not ${person.email}. `
           + `holder Test (${state === 'deleted here' ? 'deleted in Helios' : holder.email}) is linked to it now, and will no longer be. Confirm that it is this person's.`);
         expect(error.details).toMatchObject({
-          taken_from: [{ id: holder.id, name: 'holder Test', email: holder.email, is_deleted: state === 'deleted here' }], confirm_link_changes: [holder.id],
+          taken_from: [{ id: holder.id, name: 'holder Test', email: holder.email, deleted_at: state === 'deleted here' ? expect.any(String) : null }], confirm_link_changes: [holder.id],
         });
         expect((await edit(world.admin, person, { [id]: held[source], [confirm]: holder.email, confirm_link_changes: [holder.id] })).status).toBe(200);
         expect(await world.linksOf(person.id)).toEqual({ [source]: held[source] });
@@ -406,6 +406,26 @@ type Fields = Record<string, unknown>;
         await world.link(second, 'microsoft_365', id);
         await store(third, id, { takenFrom: [first.id, second.id] }, 'microsoft_365');
         expect(await heldBy('microsoft_365', id)).toEqual([third.id]);
+      });
+
+      it('one at a time in an organization: the next waits until the first is saved', async () => {
+        const { storeAccountLink } = await import('../../lib/account-link.js');
+        const { db } = await import('../../database/connection.js');
+        const [first, second] = [await world.person('first'), await world.person('second')];
+        const done: string[] = [];
+        let next: Promise<unknown> = Promise.resolve();
+        await db.transaction(async (client) => {
+          await storeAccountLink(org, first.id, { source: 'google_workspace', externalId: '810001', email: first.email, replaces: null, takenFrom: [] }, client);
+          next = store(second, '810002').then(() => done.push('second'));
+          const waits = async () => (await world.db.query(
+            `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+          )).rows.length > 0;
+          while (!done.length && !(await waits())) await new Promise((r) => setTimeout(r, 20));
+          done.push('first');
+        });
+        await next;
+        expect(done).toEqual(['first', 'second']);
+        expect([await world.linksOf(first.id), await world.linksOf(second.id)]).toEqual([{ google_workspace: '810001' }, { google_workspace: '810002' }]);
       });
 
       it('requests at the same time: one account never has two people, and a person never two accounts', async () => {

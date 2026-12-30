@@ -176,8 +176,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     Connections tab.
 - **These act on the linked account by its id**: block, status, delete, restore,
   data transfer, Google licences and group members. Where Google takes only an
-  address, Helios reads the account's primary address first. Email settings and
-  mail delegations go by the address Helios has on file, as before.
+  address, Helios reads the account's primary address first. The email settings and
+  mail delegation routes go by the address Helios has on file, as before.
   - When what Helios has on record is not an account id, no change is sent to
     Google or Microsoft: a suspend, restore or bulk row fails and says so, and a
     delete is 409 `not_linked` unless `google_action` is `keep`. The same goes for

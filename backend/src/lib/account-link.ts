@@ -95,19 +95,19 @@ async function lookUp(source: PlatformSource, organizationId: string, externalId
 
 const nothingSaved = 'Nothing was saved.';
 
-interface LinkHolder { id: string; name: string; email: string | null; is_deleted: boolean }
+interface LinkHolder { id: string; name: string; email: string | null; deleted_at: string | null }
 
 /** Everyone else linked to this account, in whatever state their link is. */
 async function holdersOf(organizationId: string, source: PlatformSource, externalId: string, personId: string | null): Promise<LinkHolder[]> {
   const r = await db.query(
-    `SELECT DISTINCT p.id, trim(concat_ws(' ', p.first_name, p.last_name)) AS name, p.email, p.deleted_at IS NOT NULL AS is_deleted
+    `SELECT DISTINCT p.id, trim(concat_ws(' ', p.first_name, p.last_name)) AS name, p.email, p.deleted_at
        FROM platform_accounts pa JOIN people p ON p.id = pa.person_id
       WHERE pa.organization_id = $1 AND pa.source = $2 AND lower(pa.external_id) = lower($3)
         AND pa.person_id IS DISTINCT FROM $4::uuid
       ORDER BY p.id`,
     [organizationId, source, externalId, personId],
   );
-  return r.rows;
+  return r.rows.map((h: LinkHolder) => ({ ...h, deleted_at: h.deleted_at ? new Date(h.deleted_at).toISOString() : null }));
 }
 
 /** The account the person is linked to now, as the vendor has it, or as Helios has it when the vendor has none. */
@@ -208,7 +208,7 @@ export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer
       `This is the ${platform.name} account ${said(email, answer.displayName)}${sameAddress ? '' : `, not ${request.personEmail || 'an address of this person'}`}.`,
       otherAddresses.length ? `It also has the ${otherAddresses.length === 1 ? 'address' : 'addresses'} ${otherAddresses.join(', ')}.` : '',
       alsoNamed ? 'One of its addresses is another person\'s in Helios.' : '',
-      ...holders.map((h) => `${said(h.name || h.email || 'Someone', h.is_deleted ? 'deleted in Helios' : h.name ? h.email : null)} is linked to it now, and will no longer be.`),
+      ...holders.map((h) => `${said(h.name || h.email || 'Someone', h.deleted_at ? 'deleted in Helios' : h.name ? h.email : null)} is linked to it now, and will no longer be.`),
       old ? `This person is linked to ${said(old.email || old.externalId, old.displayName)} now, and will no longer be.` : '',
       'Confirm that it is this person\'s.',
     ].filter(Boolean).join(' '), {

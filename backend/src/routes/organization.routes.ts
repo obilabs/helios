@@ -3848,17 +3848,17 @@ async function transferReceiver(
 
 /**
  * Moving a manager's reports changes each report, so the target rule applies to
- * each of them; a refusal names the report to a caller who may read people. A new manager is a person in this organization; they receive
- * the reports and are not changed, so an owner may be one. True when the
- * request was refused.
+ * each of them; a refusal names the report to a caller who may read people. A new
+ * manager is a person in this organization; they receive the reports and are not
+ * changed, so an owner may be one. True when the request was refused.
  */
 async function refusedReassignment(
-  req: Request, res: Response, organizationId: string, managerId: string, input: ReassignInput,
+  req: Request, res: Response, organizationId: string, leavingId: string, input: ReassignInput,
 ): Promise<boolean> {
   const reports: string[] = input.mode === 'all_to_one'
     ? (await db.query(
       'SELECT id FROM people WHERE reports_to_id = $1 AND organization_id = $2 AND deleted_at IS NULL',
-      [managerId, organizationId],
+      [leavingId, organizationId],
     )).rows.map((r: { id: string }) => r.id)
     : input.assignments.map((a) => String(a?.report_id ?? '')).filter(Boolean);
   for (const report of reports) {

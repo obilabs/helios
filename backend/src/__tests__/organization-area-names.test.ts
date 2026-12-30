@@ -185,14 +185,14 @@ describe('what the screens send is read', () => {
 
   /** No link yet, nobody else has these addresses, and the vendors keep the links they are given. */
   const LINKS: Array<[RegExp, Row[]]> = [
-    [/^SELECT external_id FROM platform_accounts/, []], [/^INSERT INTO platform_accounts/, [{ id: 'pa-1' }]],
+    [/^SELECT external_id, email FROM platform_accounts/, []], [/^WITH known AS .*INSERT INTO platform_accounts/s, [{ id: 'pa-1' }]],
   ];
 
   it('a new person already linked to a platform account', async () => {
     answers = [NOBODY, ...LINKS];
     const res = await send('post', '/users', { email: 'n@example.test', first_name: 'N', last_name: 'H', password_setup_method: 'admin_set', password: 'x'.repeat(12), google_workspace_id: '100009', microsoft_365_id: GUID, confirm_google_workspace_email: PERSON.email, confirm_microsoft_365_email: PERSON.email });
     expect([res.body.error, res.status]).toEqual([undefined, 201]);
-    expect(sent.filter((q) => /^INSERT INTO platform_accounts/.test(q.sql)).map((q) => q.params.slice(1, 3))).toEqual([['google_workspace', '100009'], ['microsoft_365', GUID]]);
+    expect(sent.filter((q) => /^WITH known AS .*INSERT INTO platform_accounts/s.test(q.sql)).map((q) => q.params.slice(1, 3))).toEqual([['google_workspace', '100009'], ['microsoft_365', GUID]]);
   });
 
   it('a change of a person', async () => {
@@ -200,7 +200,7 @@ describe('what the screens send is read', () => {
     await data('put', ON, { first_name: 'Pat', last_name: 'Li', is_active: true, account_purpose: 'person', google_workspace_id: '100001', microsoft_365_id: GUID, confirm_google_workspace_email: PERSON.email, confirm_microsoft_365_email: PERSON.email, ...PROFILE });
     const stored = Object.assign({}, ...store.updatePerson.mock.calls.map(([, p]: any[]) => p));
     expect(stored).toMatchObject({ first_name: 'Pat', last_name: 'Li', ...PROFILE });
-    expect(sent.filter((q) => /^INSERT INTO platform_accounts/.test(q.sql)).map((q) => q.params[2])).toEqual(['100001', GUID]);
+    expect(sent.filter((q) => /^WITH known AS .*INSERT INTO platform_accounts/s.test(q.sql)).map((q) => q.params[2])).toEqual(['100001', GUID]);
     const wrong = await send('put', ON, { account_purpose: 'robot' });
     expect([wrong.status, wrong.body.error.message]).toEqual([400, expect.stringMatching(/^account_purpose must be/)]);
   });
