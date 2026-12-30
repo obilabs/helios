@@ -137,7 +137,7 @@ const NO_MICROSOFT_CONNECTION =
 const DONE_EARLIER = 'Done by an earlier try of this scheduled offboarding, so it was not repeated.';
 const DELETED_EARLIER = 'The Google Workspace account was deleted by an earlier try of this scheduled offboarding.';
 const KEPT_IN_HELIOS =
-  'The person was not deleted in Helios: Helios deletes a person together with their Google Workspace account. Delete them in Helios once you know no account is left.';
+  'The person was not deleted in Helios: Helios deletes a person together with their Google Workspace account, or with their Microsoft 365 account when that is the only one. Delete them in Helios once you know no account is left.';
 /** The Licences permission is optional: a snapshot without it is complete for this install, and says what it lacks. */
 const NO_LICENCES_PERMISSION =
   'Licences were not recorded, because Helios does not have the Licences permission in Google. A restore from this snapshot would not put them back.';
@@ -175,13 +175,6 @@ interface ServiceAccountCredentials {
 }
 
 class UserOffboardingService {
-  /**
-   * Whether "delete now" for someone whose only account is a Microsoft 365 one
-   * also deletes the person in Helios, as it does with a Google Workspace
-   * account. The one place this is decided.
-   */
-  deletesPersonWithOnlyMicrosoft = false;
-
   // ==========================================
   // TEMPLATE CRUD OPERATIONS
   // ==========================================
@@ -626,7 +619,7 @@ class UserOffboardingService {
         const active = now.status === 'active' || now.status === 'invited';
         const why = now.action === 'cancelled' ? 'This scheduled offboarding was cancelled.'
           : now.status === 'deleted' && before.status !== 'deleted' ? 'The person was removed from Helios while this offboarding was running.'
-          : now.status && now.status !== 'deleted' && earlier.steps.has('delete_account') ? RESTORED
+          : now.status && now.status !== 'deleted' && (earlier.steps.has('delete_account') || earlier.steps.has('delete_helios_account')) ? RESTORED
           // Google's own state, as the last sync recorded it, counts too.
           : away && active || earlier.steps.get('suspend_account')?.status === 'success' && now.google === 'active' ? MADE_ACTIVE
           : null;
@@ -1613,12 +1606,26 @@ class UserOffboardingService {
         // Reported, not repeated.
       } else if (deletes && !google) {
         await accountStepWithoutGoogle('delete_account');
-        const onlyMicrosoft = microsoftOnly && result.stepsCompleted.includes('m365_offboard');
-        if (onlyMicrosoft && this.deletesPersonWithOnlyMicrosoft) {
-          await this.updateHeliosUserStatus(config.person_id, 'deleted', options.triggeredByUserId || null);
+        // Their only account was the Microsoft 365 one, and Microsoft has
+        // deleted it, in this try or an earlier one: the person goes too.
+        const microsoftDeleted = microsoftOnly && !googleSide.failed
+          && (result.stepsCompleted.includes('m365_offboard') || earlier.steps.get('m365_offboard')?.status === 'success');
+        if (await doneEarlier('delete_helios_account')) {
+          // Reported, not repeated.
+        } else if (microsoftDeleted) {
+          await stopIfOver();
           stepOrder++;
-          await lifecycleLogService.logSuccess(organizationId, 'offboard', 'delete_helios_account', { ...logOptions, stepOrder });
-          result.stepsCompleted.push('delete_helios_account');
+          const personStart = Date.now();
+          try {
+            await this.updateHeliosUserStatus(config.person_id, 'deleted', options.triggeredByUserId || null);
+            if ((await this.standing(organizationId, logOptions.userId)).status !== 'deleted') throw new Error('Helios kept the person');
+            await lifecycleLogService.logSuccess(organizationId, 'offboard', 'delete_helios_account', { ...logOptions, stepOrder, durationMs: Date.now() - personStart });
+            result.stepsCompleted.push('delete_helios_account');
+          } catch (error: any) {
+            result.errors.push(`The Microsoft 365 account was deleted, but the person was not deleted in Helios: ${error.message}`);
+            await lifecycleLogService.logFailure(organizationId, 'offboard', 'delete_helios_account', error, { ...logOptions, stepOrder, durationMs: Date.now() - personStart });
+            failedStep('delete_helios_account', error);
+          }
         } else {
           await skipWithReason('delete_helios_account', KEPT_IN_HELIOS);
           result.errors.push(KEPT_IN_HELIOS);
@@ -1695,6 +1702,8 @@ class UserOffboardingService {
       result.final = partlyDone.size > 0 && result.stepsFailed.every((s) => partlyDone.has(s) || s === 'resolve_account');
       // The Google account is gone: another try could only do something at Microsoft.
       if (result.stepsCompleted.includes('delete_account') && !result.stepsFailed.includes('m365_offboard')) result.final = true;
+      // Their only account and the person are gone.
+      if (result.stepsCompleted.includes('delete_helios_account')) result.final = true;
 
     } catch (error: any) {
       if (error instanceof StoppedError) {

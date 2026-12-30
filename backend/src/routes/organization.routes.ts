@@ -3040,7 +3040,8 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
               COALESCE(pd.google_workspace_id,
                        (SELECT pa.external_id FROM platform_accounts pa
                          WHERE pa.person_id = pd.id AND pa.source = 'google_workspace'
-                         ORDER BY pa.state_changed_at DESC NULLS LAST, pa.updated_at DESC LIMIT 1)) AS google_workspace_id
+                         ORDER BY pa.state_changed_at DESC NULLS LAST, pa.updated_at DESC LIMIT 1)) AS google_workspace_id,
+              EXISTS (SELECT 1 FROM platform_accounts ms WHERE ms.person_id = pd.id AND ms.source = 'microsoft_365') AS has_microsoft_account
          FROM person_directory pd WHERE pd.id = $1 AND pd.organization_id = $2`,
       [userId, organizationId]
     );
@@ -3238,6 +3239,12 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
       if (recreated.failures.length) parts.push(`not restored: ${recreated.failures.map((f) => String(f).split(':')[0]).join(', ')}`);
       parts.push('The user signs in with a one-time password set by an admin');
       restoreNotices.push({ code: 'recreated_from_snapshot', message: `${parts.join('. ')}.` });
+    }
+    if (user.has_microsoft_account) {
+      restoreNotices.push({
+        code: 'microsoft_not_restored',
+        message: 'Nothing was changed in Microsoft 365. If their Microsoft 365 account was deleted, restore it in the Microsoft 365 admin center.',
+      });
     }
     if (stopped.length) restoreNotices.push({ code: 'offboarding_cancelled', message: OFFBOARDING_CANCELLED });
     setNotices(organizationId, userId, 'restore', restoreNotices);

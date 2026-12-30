@@ -163,6 +163,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - When one provider makes the account active and the other refuses, the reply is
     still 502. Its message says which one did it, that account's state is
     recorded, and an offboarding that was under way is cancelled.
+- **"Delete now" for someone with only a Microsoft 365 account deletes the
+  person in Helios too**, once Microsoft has deleted the account. They can be
+  restored in Helios; that changes nothing in Microsoft 365, and the restore says
+  so (notice `microsoft_not_restored`).
 - **A template that something still needs is not deleted.** `DELETE` on an
   onboarding or offboarding template answers 409 `template_in_use`, and
   `details.waiting` lists the scheduled offboardings and the undecided requests
@@ -485,8 +489,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     step, `suspend_helios_account`. If someone has an account that is not linked
     yet, run a sync first.
   - Deleting at once deletes the person in Helios together with their Google
-    Workspace account. Without that account the person is kept in Helios, and
-    the reply says so (`delete_helios_account`).
+    Workspace account, or with their Microsoft 365 account when that is the only
+    one. When neither was deleted, the person is kept in Helios and the reply
+    says so (`delete_helios_account`).
   - A linked Microsoft 365 account while Helios has no working Microsoft 365
     connection is recorded as skipped with the reason, and is not a success
     either.
