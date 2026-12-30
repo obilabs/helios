@@ -23,6 +23,12 @@ jest.unstable_mockModule('googleapis', vendors.modules.googleapis);
 jest.unstable_mockModule('google-auth-library', vendors.modules.googleAuth);
 jest.unstable_mockModule('../../testing/google-replay.js', vendors.modules.googleReplay);
 jest.unstable_mockModule('../../services/microsoft-graph.service.js', vendors.modules.microsoftGraph);
+/** What the Microsoft relay passes on. */
+const relayed: string[] = [];
+jest.unstable_mockModule('../../testing/graph-replay.js', () => ({
+  graphHttp: Object.assign(async (config: { method: string; url: string }) => { relayed.push(`${config.method} ${config.url}`); return { status: 200, data: {}, headers: {} }; },
+    { post: async () => ({ data: { access_token: 'stand-in', expires_in: 3600 } }) }),
+}));
 jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
 /** No Redis here: what is asked of the cache is kept. */
 const cacheCleared: string[] = [];
@@ -375,8 +381,9 @@ type Fields = Record<string, any>;
     });
 
     describe('no answer', () => {
+      // Reads have this limit too, so it is long enough for a busy machine.
       let limit: { timeoutMs: number };
-      beforeAll(async () => { limit = (await import('../../lib/email-change.js')).vendorAnswer; limit.timeoutMs = 300; });
+      beforeAll(async () => { limit = (await import('../../lib/email-change.js')).vendorAnswer; limit.timeoutMs = 5_000; });
       afterAll(() => { limit.timeoutMs = 30_000; });
 
       it('but the change was made: found by reading the account again', async () => {
@@ -873,6 +880,21 @@ type Fields = Record<string, any>;
       expect(await relay(p.email, { mail: p.email, jobTitle: 'x' })).toBeNull(); // vocabulary-allow: Microsoft Graph user field
       expect(await relay(p.email, { mail: at('new') }, 'POST')).toBeNull();
       expect(await relay(randomUUID(), { mail: at('new') })).toBeNull();
+    });
+
+    it('the Microsoft relay passes on what renames nobody, and refuses the rest', async () => {
+      app.use((await import('../../middleware/microsoft-transparent-proxy.js')).default);
+      const { encryptionService } = await import('../../services/encryption.service.js');
+      await world.db.query(
+        `INSERT INTO ms_credentials (organization_id, microsoft_tenant_id, client_id, client_secret_encrypted, access_token_encrypted) VALUES ($1, $2, 'c-1', $3, $3)`,
+        [org, randomUUID(), encryptionService.encrypt('stand-in')]);
+      const p = await both();
+      const relay = (body: Fields) => request(app).patch(`/api/v1/microsoft/graph/v1.0/users/${p.microsoftId}`).set(as(world.admin)).send(body);
+      expect(code(await relay({ userPrincipalName: at('new') }))).toEqual([409, 'use_person_email']); // vocabulary-allow: Microsoft Graph user field
+      expect(relayed).toEqual([]);
+      expect((await relay({ jobTitle: 'x' })).status).toBe(200); // vocabulary-allow: Microsoft Graph user field
+      expect(relayed).toEqual([expect.stringMatching(new RegExp(`^PATCH .*/users/${p.microsoftId}$`))]);
+      expect(await stored(p)).toEqual(all(p.email));
     });
   });
 });
