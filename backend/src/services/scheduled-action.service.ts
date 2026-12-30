@@ -9,6 +9,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { deletePerson, restorePerson } from '../lib/person-store.js';
 import { suspendAccount, reinstateAccount } from '../lib/accounts.js';
+import { REMOVED_ACCOUNTS_KEPT, RESTORED, stopOffboardings } from '../lib/unfinished-offboardings.js';
 import { endSessions } from '../lib/session-gate.js';
 import { checkActionTarget, missingActionPermission } from '../lib/offboarding-target.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
@@ -523,8 +524,11 @@ class ScheduledActionService {
       result.processed++;
 
       try {
-        // Mark as in progress
-        await this.updateStatus(action.id, 'in_progress');
+        // Mark as in progress. Cancelled since the list was read: not run.
+        if (!(await this.updateStatus(action.id, 'in_progress'))) {
+          result.skipped++;
+          continue;
+        }
 
         // Execute based on action type
         const execResult = await this.executeAction(action);
@@ -726,6 +730,7 @@ class ScheduledActionService {
         triggeredBy: 'system',
         configOverrides: action.config_overrides as Partial<OffboardingConfig>,
         recurredAt: action.last_recurrence_at,
+        attempt: action.retry_count,
       }
     );
 
@@ -778,7 +783,7 @@ class ScheduledActionService {
       return { success: false, error: 'User ID required' };
     }
 
-    await reinstateAccount(action.person_id);
+    await reinstateAccount(action.person_id, { by: action.created_by });
 
     await lifecycleLogService.logSuccess(
       action.organization_id,
@@ -802,7 +807,12 @@ class ScheduledActionService {
 
     // Soft delete - mark as deleted instead of removing
     // Deleting suspends the account, ends its sessions and unlinks its Google sign-in.
-    await deletePerson(action.person_id, action.created_by ?? null, null);
+    // Google is not touched, so neither may an offboarding touch it later.
+    const personId = action.person_id;
+    await db.inTransaction(async () => {
+      await deletePerson(personId, action.created_by ?? null, null);
+      await stopOffboardings(personId, { reason: REMOVED_ACCOUNTS_KEPT, by: action.created_by, notBegun: true });
+    });
 
     await lifecycleLogService.logSuccess(
       action.organization_id,
@@ -824,7 +834,12 @@ class ScheduledActionService {
       return { success: false, error: 'User ID required' };
     }
 
-    await restorePerson(action.person_id, action.created_by ?? null);
+    const personId = action.person_id;
+    await db.inTransaction(async () => {
+      if (await restorePerson(personId, action.created_by ?? null)) {
+        await stopOffboardings(personId, { reason: RESTORED, by: action.created_by });
+      }
+    });
 
     await lifecycleLogService.logSuccess(
       action.organization_id,
@@ -843,11 +858,12 @@ class ScheduledActionService {
   // HELPER METHODS
   // ==========================================
 
+  /** False when the action was cancelled in the meantime: it stays cancelled. */
   private async updateStatus(
     id: string,
     status: ActionStatus,
     errorMessage?: string
-  ): Promise<void> {
+  ): Promise<boolean> {
     const updates = ['status = $1'];
     const values: (string | null)[] = [status];
     let paramIndex = 2;
@@ -859,10 +875,11 @@ class ScheduledActionService {
     }
 
     values.push(id);
-    await db.query(
-      `UPDATE scheduled_user_actions SET ${updates.join(', ')} WHERE id = $${paramIndex}`,
+    const r = await db.query(
+      `UPDATE scheduled_user_actions SET ${updates.join(', ')} WHERE id = $${paramIndex} AND status <> 'cancelled'`,
       values
     );
+    return r?.rowCount !== 0;
   }
 
   private async scheduleRetry(action: ScheduledUserAction): Promise<void> {
@@ -876,7 +893,7 @@ class ScheduledActionService {
           retry_count = retry_count + 1,
           next_retry_at = $1,
           started_at = NULL
-      WHERE id = $2
+      WHERE id = $2 AND status <> 'cancelled'
     `, [nextRetryAt, action.id]);
 
     logger.info('Scheduled retry', {
@@ -917,7 +934,7 @@ class ScheduledActionService {
           started_at = NULL,
           completed_at = NULL,
           last_recurrence_at = NOW()
-      WHERE id = $2
+      WHERE id = $2 AND status <> 'cancelled'
     `, [nextScheduled, action.id]);
 
     logger.info('Scheduled next recurrence', {

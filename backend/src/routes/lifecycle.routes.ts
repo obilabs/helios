@@ -755,7 +755,10 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
  *       It cannot be combined with `preserve_with_vault` (400
  *       `invalid_request`): Google does not delete an account on a Vault hold.
  *       A scheduled offboarding that is tried again does not repeat the steps
- *       that are done: they are skipped, and their log rows say so.
+ *       that are done: they are skipped, and their log rows say so. It is
+ *       cancelled when the person is made active, restored, or removed from
+ *       Helios with their Google account kept.
+ *       `config_overrides` goes with `template_id`; with `config` it is refused.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -783,7 +786,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
  *       207:
  *         description: Partial success
  *       400:
- *         description: Missing or invalid fields, or a `config` sent with `scheduled_for`, or a setting Helios does not carry out, or a Vault hold with "delete now"
+ *         description: Missing or invalid fields, or a `config` sent with `scheduled_for` or `config_overrides`, or a setting Helios does not carry out, or a Vault hold with "delete now"
  */
 router.post('/offboard', requirePermission('people:offboard'), refuseRetiredNames(OFFBOARD_NAMES), async (req: Request, res: Response) => {
   try {
@@ -818,6 +821,11 @@ router.post('/offboard', requirePermission('people:offboard'), refuseRetiredName
     if (config && typeof config === 'object' && !Array.isArray(config)) {
       const personEmail = (config.person_email || config.email)?.trim();
       if (!personEmail) return badRequest(res, 'config.person_email is required.');
+      // Per-run settings go over a template's. A config is all there is to its
+      // run, so a second set of settings beside it is refused, not left out.
+      if (configOverrides && typeof configOverrides === 'object' && Object.keys(configOverrides).length > 0) {
+        return badRequest(res, 'config_overrides goes with template_id, not with config. Put those settings in config.');
+      }
       // Only a template offboarding is stored to run later.
       if (scheduledFor) {
         return badRequest(res, 'config runs at once and cannot be scheduled. Schedule with person_id and template_id.');

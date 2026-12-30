@@ -74,7 +74,7 @@ const google: Record<string, (args: any) => unknown> = {
   'tokens.list': () => ({ items: [{ clientId: 'client-1' }] }),
   'events.list': () => ({ items: [] }),
   'transfers.insert': () => ({ id: 'transfer-1' }),
-  'transfers.get': () => ({ overallTransferStatusCode: 'completed', applicationDataTransfers: [] }),
+  'transfers.get': () => ({ overallTransferStatusCode: 'completed', applicationDataTransfers: ['55656082996', '435070579839'].map((applicationId) => ({ applicationId, applicationTransferStatus: 'completed' })) }),
   'matters.create': () => ({ matterId: 'matter-1' }),
   // An edition with Vault in it (Business Plus).
   'licenseAssignments.listForProduct': ({ productId }) =>

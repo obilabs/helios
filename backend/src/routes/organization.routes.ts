@@ -62,6 +62,7 @@ import {
   suspendAccount, reinstateAccount, isBlocked, settleNewAccount,
 } from '../lib/accounts.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
+import { REMOVED_ACCOUNTS_KEPT, RESTORED, stopOffboardings } from '../lib/unfinished-offboardings.js';
 import { syncBuiltInRoles, setBuiltInRole } from '../lib/role-store.js';
 import { GRANTABLE_BUILT_IN_ROLES, type BuiltInRoleName } from '../lib/roles.js';
 import { checkTarget, checkPlatformRelink } from '../lib/account-guard.js';
@@ -2340,7 +2341,7 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       await suspendAccount(userId, req.user?.userId || null, 'Deactivated by an administrator');
       await endSessions(userId);
     } else if (isActive === true) {
-      await reinstateAccount(userId, { unblock });
+      await reinstateAccount(userId, { unblock, by: req.user?.userId });
       forgetRequestAccess(userId);
     }
 
@@ -2801,7 +2802,13 @@ router.delete('/users/:person_id', requirePermission('people:delete'), guardTarg
     // and their Google sign-in link removed, in one statement (deleted_at feeds
     // the 20-day Google undelete window shown on restore).
     const deleteReason = typeof req.body?.reason === 'string' && req.body.reason.trim() ? req.body.reason.trim() : null;
-    await deletePerson(userId, req.user?.userId || null, deleteReason);
+    await db.inTransaction(async () => {
+      await deletePerson(userId, req.user?.userId || null, deleteReason);
+      // Their accounts stay as they are: no scheduled offboarding may change that later.
+      if (googleAction === 'keep') {
+        await stopOffboardings(userId, { reason: REMOVED_ACCOUNTS_KEPT, by: req.user?.userId, notBegun: true });
+      }
+    });
     await endSessions(userId);
     await cancelUnusedSetupLinks(userId);
 
@@ -3004,7 +3011,7 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
       if (userResult.rows[0].microsoft_365_id) await setPlatformState(userId, 'microsoft_365', status);
     }
     if (isActive) {
-      await reinstateAccount(userId, { unblock });
+      await reinstateAccount(userId, { unblock, by: req.user?.userId, wasAway: oldStatus !== 'active' });
       await userSnapshotService.endDeparture(organizationId, userId);
       forgetRequestAccess(userId);
     } else {
@@ -3235,7 +3242,10 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
     // Restore the person (lifts only the suspension their deletion made), then
     // record the Google account's state: a suspended one keeps the person
     // suspended in Helios too.
-    await restorePerson(userId, req.user?.userId || null);
+    await db.inTransaction(async () => {
+      await restorePerson(userId, req.user?.userId || null);
+      await stopOffboardings(userId, { reason: RESTORED, by: req.user?.userId });
+    });
     if (user.google_workspace_id) {
       await upsertPlatformAccount({
         organization_id: organizationId, source: 'google_workspace',

@@ -176,19 +176,20 @@ export class UserSnapshotService {
     )).rows as UserSnapshotRow[];
     if (!older.some((row) => row.reason === 'offboard')) return newest;
     const done = (await db.query(
-      `SELECT action_step, details->>'group' AS group_email, executed_at FROM user_lifecycle_logs
+      `SELECT action_step, details->>'group' AS group_email, details->>'snapshot_id' AS snapshot_id FROM user_lifecycle_logs
         WHERE organization_id = $1 AND user_id = $2 AND action_type = 'offboard' AND status = 'success'
-          AND action_step IN ('suspend_account', 'add_to_offboarded_group')`,
-      [organizationId, newest.user_id],
-    )).rows as Array<{ action_step: string; group_email: string | null; executed_at: Date }>;
+          AND action_step IN ('suspend_account', 'add_to_offboarded_group') AND details->>'snapshot_id' = ANY($3)`,
+      [organizationId, newest.user_id, older.map((row) => row.id)],
+    )).rows as Array<{ action_step: string; group_email: string | null; snapshot_id: string }>;
 
     let first = newest;
     let later = newest;
     for (const row of older) {
       if (row.restored_at) break;
-      const between = done.filter((d) => new Date(d.executed_at) >= new Date(row.taken_at) && new Date(d.executed_at) <= new Date(later.taken_at));
-      const suspended = row.snapshot.profile.suspended === true || between.some((d) => d.action_step === 'suspend_account');
-      const had = new Set([...row.snapshot.groups.map((g) => g.email), ...between.map((d) => d.group_email)]);
+      // What the run that took this snapshot did after it.
+      const ofRun = done.filter((d) => d.snapshot_id === row.id);
+      const suspended = row.snapshot.profile.suspended === true || ofRun.some((d) => d.action_step === 'suspend_account');
+      const had = new Set([...row.snapshot.groups.map((g) => g.email), ...ofRun.map((d) => d.group_email)]);
       const inUseAgain = suspended
         ? later.snapshot.profile.suspended !== true
         : later.snapshot.groups.some((g) => !had.has(g.email));

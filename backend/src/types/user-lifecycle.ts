@@ -458,6 +458,8 @@ export interface CreateLifecycleLogDTO {
   status: LogStatus;
   durationMs?: number;
   details?: Record<string, unknown>;
+  /** What every row of one run carries in its details, beside the step's own. */
+  runDetails?: Record<string, unknown>;
   apiRequest?: {
     method?: string;
     endpoint?: string;
@@ -788,6 +790,7 @@ export const OFFBOARDING_STEPS = [
   'preserve_vault',
   'delete_account',
   'delete_helios_account',
+  'stop_offboarding',
   'schedule_account_deletion',
   'send_notifications',
   'finalize',

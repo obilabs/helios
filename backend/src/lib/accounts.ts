@@ -14,6 +14,7 @@
 import bcrypt from 'bcryptjs';
 import { db } from '../database/connection.js';
 import type { Queryable } from './person-store.js';
+import { MADE_ACTIVE, stopOffboardings } from './unfinished-offboardings.js';
 
 export interface NewAccount {
   personId: string;
@@ -183,12 +184,31 @@ export async function suspendAccount(
  * with `unblock`. A cause that remains (the block, a suspension in Google
  * Workspace or Microsoft 365, the person's deletion) keeps the account
  * suspended. Returns true when the account is no longer suspended.
+ *
+ * Someone made active again is not to be offboarded by a run that was half
+ * done: it is stopped in the same transaction. Saving a person who was active
+ * all along stops nothing, and an offboarding planned for a later day stays.
  */
 export async function reinstateAccount(
-  accountId: string, options: { unblock?: boolean } = {}, q: Queryable = db,
+  accountId: string,
+  options: {
+    unblock?: boolean;
+    by?: string | null;
+    /** The person was not active, though the account may be by now (the caller reactivated a platform first). */
+    wasAway?: boolean;
+  } = {},
 ): Promise<boolean> {
-  const r = await q.query('SELECT helios_reinstate_account($1, $2) AS active', [accountId, options.unblock === true]);
-  return r?.rows?.[0]?.active === true;
+  return db.inTransaction(async () => {
+    const before = await db.query('SELECT status FROM accounts WHERE id = $1', [accountId]);
+    const r = await db.query('SELECT helios_reinstate_account($1, $2) AS active', [accountId, options.unblock === true]);
+    const active = r?.rows?.[0]?.active === true;
+    // Someone without a Helios account can still have been away on a platform.
+    const account = before?.rows?.[0];
+    if (options.wasAway && !account || active && (options.wasAway || account?.status === 'suspended')) {
+      await stopOffboardings(accountId, { reason: MADE_ACTIVE, by: options.by });
+    }
+    return active;
+  });
 }
 
 /** True when the account is blocked (lifted only by an explicit unblock). */

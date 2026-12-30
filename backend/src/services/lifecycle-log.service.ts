@@ -63,7 +63,7 @@ class LifecycleLogService {
       dto.stepOrder || 0,
       dto.status,
       dto.durationMs || null,
-      JSON.stringify(dto.details || {}),
+      JSON.stringify({ ...dto.runDetails, ...dto.details }),
       dto.apiRequest ? JSON.stringify(dto.apiRequest) : null,
       dto.apiResponse ? JSON.stringify(dto.apiResponse) : null,
       dto.targetResourceType || null,

@@ -63,6 +63,7 @@ import { trimTrailing } from '../utils/strings.js';
 import { OFFBOARDING_POLICY_NAMES, retiredStoredName } from '../lib/lifecycle-names.js';
 import { notCarriedOut, OffboardingSettingError, settingsProblem, unknownValues } from '../lib/offboarding-not-carried-out.js';
 import { deletesNow, HOLD_OR_DELETE, HOLD_STEP, holdsAndDeletes, stepsThatKeepData } from '../lib/offboarding-keeps-data.js';
+import { MADE_ACTIVE, RESTORED } from '../lib/unfinished-offboardings.js';
 import { readAllPages } from '../lib/list-paging.js';
 
 /** A step that did part of what was asked: failed, and not worth running everything again for. */
@@ -76,11 +77,15 @@ class PartlyDoneError extends Error {
 /** On the row of a step that must not be done a second time, though it failed. */
 const NOT_AGAIN = { repeat: false };
 
-/** What earlier tries of one scheduled run did, by step, and the Google account they did it on. */
+/** What earlier tries of one scheduled run did, by step. Its row says with which settings and on which accounts. */
 interface EarlierTries {
   steps: Map<string, UserLifecycleLog>;
-  googleAccountId?: string;
+  /** One of them suspended the person, whatever its settings were. */
+  suspended: boolean;
 }
+
+/** The run is over before its end: what was decided about the person since says so. */
+class StoppedError extends Error {}
 
 interface OffboardingResult {
   success: boolean;
@@ -485,6 +490,8 @@ class UserOffboardingService {
       policy?: OffboardingPolicy;
       /** When the scheduled action last recurred: what it did before that is another run's. */
       recurredAt?: Date | null;
+      /** Which try of the scheduled action this is, counted from 0. */
+      attempt?: number;
     } = {}
   ): Promise<OffboardingResult> {
     // Apply org-policy defaults before anything else touches the config, so every
@@ -509,6 +516,10 @@ class UserOffboardingService {
       userEmail: config.person_email,
       triggeredBy: options.triggeredBy as any || 'system',
       triggeredByUserId: options.triggeredByUserId,
+      retryAttempt: options.attempt,
+      isRetry: !!options.attempt,
+      // On every row of a scheduled run, for a later try: `earlierTries`.
+      runDetails: undefined as Record<string, unknown> | undefined,
     };
 
     let stepOrder = 0;
@@ -540,15 +551,20 @@ class UserOffboardingService {
       // person's link and read from Google by its id. A run that will not start
       // (orphans) asks Google nothing.
       let googleSide: GoogleSide = { account: null, reason: NO_GOOGLE_ACCOUNT };
-      const settings = this.settingsKey(config, options.recurredAt);
+      const microsoftId = await microsoftAccountIdOf(organizationId, config.person_id);
+      const run = { settings: this.settingsKey(config), recurred_at: options.recurredAt?.toISOString() };
       const earlier: EarlierTries = options.actionId
-        ? await this.earlierTries(organizationId, options.actionId, settings) : { steps: new Map() };
+        ? await this.earlierTries(organizationId, options.actionId, run) : { steps: new Map(), suspended: false };
       if (!orphans || orphans.ok) {
         googleSide = earlier.steps.has('delete_account')
           ? { account: null, reason: DELETED_EARLIER }
           : await this.resolveGoogleSide(organizationId, config.person_id);
         // Linked to another account since: nothing is done on that one yet.
-        if (googleSide.account && googleSide.account.id !== earlier.googleAccountId) earlier.steps.clear();
+        for (const [step, row] of earlier.steps) {
+          const [linked, actedOn] = step === 'm365_offboard'
+            ? [microsoftId, row.details?.microsoft_account_id] : [googleSide.account?.id, row.details?.google_account_id];
+          if (linked && linked !== actedOn) earlier.steps.delete(step);
+        }
         if (googleSide.stop) {
           result.success = false;
           result.errors.push(googleSide.reason);
@@ -563,16 +579,15 @@ class UserOffboardingService {
         }
       }
 
+      if (options.actionId) {
+        logOptions.runDetails = { ...run, google_account_id: googleSide.account?.id, microsoft_account_id: microsoftId ?? undefined };
+      }
       stepOrder++;
       await lifecycleLogService.logSuccess(
         organizationId,
         'offboard',
         'validate_config',
-        {
-          ...logOptions, stepOrder, durationMs: Date.now() - validateStart,
-          // For a later try of this action: `earlierTries`.
-          ...(options.actionId ? { details: { settings, google_account_id: googleSide.account?.id ?? earlier.googleAccountId } } : {}),
-        }
+        { ...logOptions, stepOrder, durationMs: Date.now() - validateStart }
       );
       result.stepsCompleted.push('validate_config');
 
@@ -588,8 +603,25 @@ class UserOffboardingService {
         return result;
       }
 
+      // Someone made active again, restored or removed since this offboarding
+      // began is not suspended or deleted by it. Active all along is no reason
+      // to stop, and neither is having been made active before it began.
+      const before = await this.standing(organizationId, logOptions.userId, options.actionId);
+      let away = earlier.suspended || before.status === 'suspended' || before.status === 'deleted';
+      const stopIfOver = async () => {
+        const now = await this.standing(organizationId, logOptions.userId, options.actionId);
+        const active = now.status === 'active' || now.status === 'invited';
+        const why = now.action === 'cancelled' ? 'This scheduled offboarding was cancelled.'
+          : now.status === 'deleted' && before.status !== 'deleted' ? 'The person was removed from Helios while this offboarding was running.'
+          : now.status && now.status !== 'deleted' && earlier.steps.has('delete_account') ? RESTORED
+          // Google's own state, as the last sync recorded it, counts too.
+          : away && active || earlier.steps.get('suspend_account')?.status === 'success' && now.google === 'active' ? MADE_ACTIVE
+          : null;
+        if (why) throw new StoppedError(`${why} The offboarding stopped here; what it had already done stays as it is.`);
+      };
+      await stopIfOver();
+
       let google = googleSide.account;
-      const microsoftId = await microsoftAccountIdOf(organizationId, config.person_id);
       const microsoftOnly = !google && !!microsoftId;
 
       // Steps that failed with part of their work done. Running everything again
@@ -669,6 +701,8 @@ class UserOffboardingService {
       // Step 1b: Snapshot the Google account BEFORE anything changes, so a
       // Restore after Google's 20-day undelete window can re-create it.
       // A failed snapshot is recorded but does not block the offboarding.
+      // On the rows `beforeDeparture` reads: the snapshot this run started from.
+      let snapshotId = earlier.steps.get('snapshot_account')?.details?.snapshot_id;
       if (await doneEarlier('snapshot_account')) {
         // A second one would read an account already changed.
       } else if (google) {
@@ -682,6 +716,7 @@ class UserOffboardingService {
             reason: 'offboard',
             takenBy: options.triggeredByUserId || null,
           });
+          snapshotId = snap.snapshot?.id;
           const missing = snap.success ? missingFromSnapshot(snap.snapshot?.snapshot?.partial ?? [], snap.licensesUnread) : [];
           const note = snap.licensesUnread?.refusal === 'permission' ? NO_LICENCES_PERMISSION : undefined;
           if (missing.length > 0) {
@@ -1090,7 +1125,7 @@ class UserOffboardingService {
               ...logOptions,
               stepOrder,
               durationMs: Date.now() - addGroupStart,
-              details: { group: config.offboarded_group_email },
+              details: { group: config.offboarded_group_email, snapshot_id: snapshotId },
             }
           );
           result.stepsCompleted.push('add_to_offboarded_group');
@@ -1291,7 +1326,9 @@ class UserOffboardingService {
           const settle = async (status: 'success' | 'warning' | 'failed', message?: string) => {
             const durationMs = Date.now() - relStart;
             if (recordId) {
-              await lifecycleLogService.updateLog(organizationId, recordId, { status, errorMessage: message ?? null, details, durationMs, stepOrder });
+              await lifecycleLogService.updateLog(organizationId, recordId, {
+                status, errorMessage: message ?? null, details: { ...logOptions.runDetails, ...details }, durationMs, stepOrder,
+              });
             } else if (status === 'warning') {
               await lifecycleLogService.logWarning(organizationId, 'offboard', 'release_address', message!, { ...logOptions, stepOrder, durationMs, details });
             } else if (status === 'success') {
@@ -1404,6 +1441,9 @@ class UserOffboardingService {
       const suspendNote = config.account_action !== 'suspend_immediately' && keptBack
         ? { stepDescription: 'Suspended because the account was not deleted.' } : {};
 
+      // Read again here and before the deletion: the steps above can take minutes.
+      if (suspends || deletes) await stopIfOver();
+
       // Step 9: Suspend account (if immediate)
       if (await doneEarlier('suspend_account')) {
         // Reported, not repeated.
@@ -1436,12 +1476,13 @@ class UserOffboardingService {
             organizationId,
             'offboard',
             'suspend_account',
-            { ...logOptions, stepOrder, durationMs: Date.now() - suspendStart, ...suspendNote }
+            { ...logOptions, stepOrder, durationMs: Date.now() - suspendStart, ...suspendNote, details: { snapshot_id: snapshotId } }
           );
           result.stepsCompleted.push('suspend_account');
 
           // Update Helios user status
           await this.updateHeliosUserStatus(config.person_id, 'suspended', options.triggeredByUserId || null);
+          away = true;
         } catch (error: any) {
           result.errors.push(`Failed to suspend account: ${error.message}`);
           await lifecycleLogService.logFailure(
@@ -1462,6 +1503,7 @@ class UserOffboardingService {
       // of config.licenseAction. Skips cleanly when the user has no M365 link or
       // M365 isn't configured; its own try/catch so an M365 failure never rolls
       // back completed Google steps.
+      if (microsoftId && (suspends || deletes)) await stopIfOver();
       if (!(await doneEarlier('m365_offboard'))) {
         stepOrder++;
         const msStart = Date.now();
@@ -1558,6 +1600,7 @@ class UserOffboardingService {
           result.notDone = true;
         }
       } else if (config.delete_account) {
+        await stopIfOver();
         stepOrder++;
         const deleteStart = Date.now();
         try {
@@ -1629,6 +1672,16 @@ class UserOffboardingService {
       if (result.stepsCompleted.includes('delete_account') && !result.stepsFailed.includes('m365_offboard')) result.final = true;
 
     } catch (error: any) {
+      if (error instanceof StoppedError) {
+        logger.warn('Offboarding stopped', { organizationId, email: config.person_email, reason: error.message });
+        await lifecycleLogService.logFailure(organizationId, 'offboard', 'stop_offboarding', error, { ...logOptions, stepOrder: stepOrder + 1 });
+        result.success = false;
+        result.final = true;
+        result.stepsFailed.push('stop_offboarding');
+        result.errors.push(error.message);
+        await activityTracker.trackLifecycleRun(organizationId, 'offboarded', { userId: logOptions.userId, email: config.person_email }, result, options.triggeredByUserId);
+        return result;
+      }
       logger.error('Offboarding failed', {
         organizationId,
         email: config.person_email,
@@ -1674,6 +1727,7 @@ class UserOffboardingService {
       /** Pre-resolved org policy; resolved from the DB when omitted. */
       policy?: OffboardingPolicy;
       recurredAt?: Date | null;
+      attempt?: number;
     } = {}
   ): Promise<OffboardingResult> {
     const template = await this.getTemplate(templateId);
@@ -1793,7 +1847,7 @@ class UserOffboardingService {
   private async runWithPolicy(
     organizationId: string,
     config: OffboardingConfig,
-    options: { actionId?: string; triggeredBy?: string; triggeredByUserId?: string; policy?: OffboardingPolicy; recurredAt?: Date | null },
+    options: { actionId?: string; triggeredBy?: string; triggeredByUserId?: string; policy?: OffboardingPolicy; recurredAt?: Date | null; attempt?: number },
   ): Promise<OffboardingResult> {
     let policy = options.policy;
     if (!policy) {
@@ -1809,6 +1863,7 @@ class UserOffboardingService {
       triggeredByUserId: options.triggeredByUserId,
       policy,
       recurredAt: options.recurredAt,
+      attempt: options.attempt,
     });
   }
 
@@ -2133,6 +2188,9 @@ class UserOffboardingService {
     if (!newOwnerUserId) {
       throw new Error('Could not resolve the new owner\'s Google user ID for Drive transfer');
     }
+    if (linked && newOwnerUserId !== linked) {
+      throw new Error('Google answered with another account than the one linked to the person who gets the files, so no transfer was asked for. Run a sync and try again.');
+    }
     if (newOwnerUserId === oldOwnerUserId) {
       throw new Error('The files were to go to the account of the person who is leaving. Choose someone else.');
     }
@@ -2181,7 +2239,7 @@ class UserOffboardingService {
     // honest state; it is not reported as completed.
     const transferId = transferResponse.data.id ?? null;
     const confirmation = transferId
-      ? await this.awaitTransferCompletion(datatransfer, transferId).catch((error: any) => {
+      ? await this.awaitTransferCompletion(datatransfer, transferId, applicationIds).catch((error: any) => {
         // Google has the transfer: a second one is not asked for.
         throw new PartlyDoneError(
           `Google accepted the transfer (${transferId}), but Helios could not read whether it finished: ${error.message}. Follow it in the Google Admin console.`,
@@ -2218,25 +2276,33 @@ class UserOffboardingService {
    * `failed`, or the bounded window elapses. Interval / window are env-tunable
    * (HELIOS_TRANSFER_POLL_INTERVAL_MS, HELIOS_TRANSFER_POLL_WINDOW_MS) so tests
    * and small tenants can shorten them; defaults 5 s / 120 s.
+   *
+   * Confirmed means that Google says so of the transfer as a whole, of each
+   * application asked for (`applicationIds`) and of every other one it lists. An
+   * empty or missing list says nothing about the applications: not confirmed.
    */
   private async awaitTransferCompletion(
     datatransfer: { transfers: { get: (p: { dataTransferId: string }) => Promise<{ data: any }> } },
-    transferId: string
+    transferId: string,
+    applicationIds: string[]
   ): Promise<{ status: string; confirmed: boolean; applications: Array<{ applicationId: string; status: string }> }> {
     const intervalMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_INTERVAL_MS || '5000', 10));
     const windowMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_WINDOW_MS || '120000', 10));
     const deadline = Date.now() + windowMs;
     for (;;) {
       const res = await datatransfer.transfers.get({ dataTransferId: transferId });
-      const status = String(res?.data?.overallTransferStatusCode || 'unknown');
+      const status = String(res?.data?.overallTransferStatusCode || 'unknown').toLowerCase();
       const applications: Array<{ applicationId: string; status: string }> = (res?.data?.applicationDataTransfers || []).map((a: any) => ({
         applicationId: String(a.applicationId),
-        status: String(a.applicationTransferStatus || 'unknown'),
+        status: String(a.applicationTransferStatus || 'unknown').toLowerCase(),
       }));
+      const completed = applications.filter((a) => a.status === 'completed').map((a) => a.applicationId);
       if (status === 'failed' || applications.some((a) => a.status === 'failed')) {
         return { status: 'failed', confirmed: false, applications };
       }
-      if (status === 'completed') return { status, confirmed: true, applications };
+      if (status === 'completed' && completed.length === applications.length && applicationIds.every((id) => completed.includes(id))) {
+        return { status, confirmed: true, applications };
+      }
       if (Date.now() >= deadline) return { status, confirmed: false, applications };
       await new Promise((r) => setTimeout(r, intervalMs));
     }
@@ -2379,7 +2445,7 @@ class UserOffboardingService {
     /** Who and what the step's log record belongs to (the executor's log options). */
     logContext: {
       actionId?: string; userId?: string; userEmail?: string; stepOrder?: number;
-      triggeredBy?: TriggeredBy; triggeredByUserId?: string;
+      triggeredBy?: TriggeredBy; triggeredByUserId?: string; runDetails?: Record<string, unknown>;
     } = {},
   ): Promise<{
     success: boolean; old_email?: string; new_email?: string; group_email?: string | null; group_member?: string | null;
@@ -2454,7 +2520,7 @@ class UserOffboardingService {
           actionType: 'offboard', actionStep: 'release_address', status: 'pending',
           actionId: logContext.actionId, userId: logContext.userId, userEmail: logContext.userEmail ?? currentEmail,
           stepOrder: logContext.stepOrder, triggeredBy: logContext.triggeredBy, triggeredByUserId: logContext.triggeredByUserId,
-          details: { ...base, phase: 'renamed' },
+          runDetails: logContext.runDetails, details: { ...base, phase: 'renamed' },
         });
         recordId = pending?.id;
 
@@ -3091,30 +3157,50 @@ class UserOffboardingService {
   }
 
   /** What a run was asked to do, as one short text: the same for the next try unless something changed. */
-  private settingsKey(config: OffboardingConfig, recurredAt?: Date | null): string {
+  private settingsKey(config: OffboardingConfig): string {
     // The address changes in a run that releases it.
     const { person_email: _address, ...asked } = config;
-    return createHash('sha256').update(JSON.stringify({ ...asked, recurredAt })).digest('hex').slice(0, 32);
+    return createHash('sha256').update(JSON.stringify(asked)).digest('hex').slice(0, 32);
+  }
+
+  /** Where the person and the scheduled action stand now, as far as that can stop a run. */
+  private async standing(
+    organizationId: string, personId?: string, actionId?: string,
+  ): Promise<{ status?: string; google?: string; action?: string }> {
+    if (!personId) return {};
+    const r = await db.query(
+      `SELECT pd.status, pd.google_workspace_state AS google,
+              (SELECT a.status FROM scheduled_user_actions a WHERE a.id = $3) AS action
+         FROM person_directory pd WHERE pd.id = $1 AND pd.organization_id = $2`,
+      [personId, organizationId, actionId ?? null],
+    );
+    return r?.rows?.[0] ?? {};
   }
 
   /**
    * What earlier tries of this scheduled run did, from its own log: the steps
-   * that succeeded, and those that failed but must not be done again. Only tries
-   * with the same settings count.
+   * that succeeded, and those that failed but must not be done again. Every row
+   * says which settings, which occurrence and which try it belongs to, so the
+   * time it was written plays no part. A step counts as its latest try left it,
+   * and not at all when a try with other settings came after.
    */
-  private async earlierTries(organizationId: string, actionId: string, settings: string): Promise<EarlierTries> {
-    const found: EarlierTries = { steps: new Map() };
-    const rows = await lifecycleLogService.getLogsForAction(actionId, organizationId);
-    let same = false;
-    for (const row of [...rows].sort((a, b) => a.executed_at.getTime() - b.executed_at.getTime())) {
-      if (row.action_step === 'validate_config') {
-        same = row.status === 'success' && row.details?.settings === settings;
-        if (!same) found.steps.clear();
-        else found.googleAccountId = (row.details?.google_account_id as string | undefined) ?? undefined;
-      } else if (same && (row.status === 'success' || row.details?.repeat === false)) {
-        found.steps.set(row.action_step, row);
-      } else if (same && row.status !== 'skipped') {
-        found.steps.delete(row.action_step);
+  private async earlierTries(
+    organizationId: string, actionId: string, run: { settings: string; recurred_at?: string },
+  ): Promise<EarlierTries> {
+    const rows = (await lifecycleLogService.getLogsForAction(actionId, organizationId))
+      .filter((row) => row.details?.settings && row.details.recurred_at === run.recurred_at && row.status !== 'skipped')
+      .sort((a, b) => a.retry_attempt - b.retry_attempt);
+    const found: EarlierTries = { steps: new Map(), suspended: false };
+    for (const attempt of new Set(rows.map((row) => row.retry_attempt))) {
+      const ofTry = rows.filter((row) => row.retry_attempt === attempt);
+      if (ofTry.some((row) => row.details?.settings !== run.settings)) found.steps.clear();
+      for (const step of new Set(ofTry.map((row) => row.action_step))) {
+        const ofStep = ofTry.filter((row) => row.action_step === step);
+        // Suspended in Google but not in Helios, say: one row of each kind, and not done.
+        const undone = ofStep.some((row) => row.status !== 'success' && row.details?.repeat !== false);
+        if (!undone && step === 'suspend_account') found.suspended = true;
+        if (undone) found.steps.delete(step);
+        else if (ofStep[0].details?.settings === run.settings) found.steps.set(step, ofStep.find((row) => row.details?.repeat === false) ?? ofStep[0]);
       }
     }
     return found;
