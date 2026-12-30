@@ -19,6 +19,10 @@
  * matches) and only when the sync or a disconnect deleted them
  * (RESTORABLE_REASONS); never by email, never when an administrator did.
  *
+ * A listing that still shows the address Helios changed a short while ago is
+ * read as the new one (lib/account-address.ts), so a sync that began before the
+ * change, or a vendor that is behind, does not take it back.
+ *
  * Whether the vendor reports the account as a guest is written on the
  * platform account, and the person is then filed staff or contact from all
  * their live platform accounts (filePersonByPlatformAccounts): a person whose
@@ -35,6 +39,7 @@ import {
   createPerson, deletePerson, filePersonByPlatformAccounts, restorePerson, updatePerson, upsertPlatformAccount,
   type PersonFields, type PlatformSource, type PlatformState, type Queryable,
 } from './person-store.js';
+import { namesAfterChange, storeAccountNames, type AccountNamesNow } from './account-address.js';
 import { forgetRequestAccess } from './session-gate.js';
 import { ABSENT_FROM_GOOGLE } from './sync-absence.js';
 
@@ -119,12 +124,13 @@ export async function liveHolderOfEmail(
 /** Files one platform account into Helios (see the file comment). */
 export async function linkDirectoryAccount(input: DirectoryAccount, q: Queryable = db): Promise<LinkResult> {
   const { organizationId, source, externalId } = input;
-  const email = String(input.email || '').trim();
+  let email = String(input.email || '').trim();
+  let platformEmail = input.platformEmail || email || null;
   const result: LinkResult = { personId: null, created: false, restored: false, stateChanged: false };
 
   // 1. The platform account already names a person.
   const linked = await q.query(
-    `SELECT pa.person_id, pa.platform_state, pd.id, pd.email, pd.deleted_at, pd.deleted_reason,
+    `SELECT pa.person_id, pa.platform_state, pa.email AS platform_email, pd.id, pd.email, pd.deleted_at, pd.deleted_reason,
             (pd.google_workspace_id IS NOT NULL) AS has_google,
             EXISTS (SELECT 1 FROM platform_accounts other
                      WHERE other.person_id = pa.person_id AND other.source = pa.source AND other.id <> pa.id
@@ -146,6 +152,19 @@ export async function linkDirectoryAccount(input: DirectoryAccount, q: Queryable
     return result;
   }
   let person: MatchedPerson | null = row?.id ? row : null;
+
+  const differs = (a: unknown, b: unknown) => String(a ?? '').toLowerCase() !== String(b ?? '').toLowerCase();
+  let current: AccountNamesNow | null = null;
+  if (person && (differs(row.platform_email, platformEmail) || (differs(person.email, email) && (input.renames?.(person) ?? true)))) {
+    current = await namesAfterChange(
+      organizationId, source, externalId, { email, signInName: platformEmail ?? email }, q,
+    );
+    if (current) {
+      logger.info('The platform still lists the address Helios changed; kept the new one', { source, externalId, listed: email });
+      email = current.email ?? current.signInName;
+      platformEmail = current.signInName;
+    }
+  }
 
   // 2. No person through the platform id: a live person with this email who
   //    has no live account on this platform.
@@ -240,13 +259,15 @@ export async function linkDirectoryAccount(input: DirectoryAccount, q: Queryable
     source,
     external_id: externalId,
     person_id: result.personId,
-    email: input.platformEmail || email || null,
+    email: platformEmail,
     account_purpose: input.accountPurpose ?? undefined,
     platform_state: state,
     is_guest_account: input.isGuestAccount,
     sync_status: input.syncStatus ?? 'synced',
     last_synced_at: new Date(),
   }, q);
+  // The synced copy was written from the same listing.
+  if (current) await storeAccountNames(organizationId, source, externalId, current, q);
 
   // Staff or contact follows the person's live accounts (a deleted person is left as they are).
   let filingChanged = false;

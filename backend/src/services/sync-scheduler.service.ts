@@ -18,6 +18,7 @@ import { loginActivitySync } from './login-activity-sync.service.js';
 import { appAccessActivitySync } from './app-access-activity-sync.service.js';
 import { googleScopeGrants } from './google-scope-grants.service.js';
 import { ABSENT_FROM_GOOGLE, shouldMarkDeleted, withinAbsenceGrace } from '../lib/sync-absence.js';
+import { correctStaleCopies } from '../lib/account-address.js';
 import { linkDirectoryAccount, markPlatformAccountGone } from '../lib/directory-link.js';
 import { isGoogleGuest } from '../lib/google-classification.js';
 import { fromGoogleAccount } from '../lib/google-user.js';
@@ -398,6 +399,8 @@ export class SyncSchedulerService {
           }
         }
       }
+      // An address Helios changed while this sync was writing.
+      await correctStaleCopies(organizationId, 'google_workspace');
       const closed = await fieldDriftService.closeUnknownFields(organizationId);
       logger.info('Field ownership applied', { organizationId, ...ownershipTotals, closedUnknownFields: closed });
 

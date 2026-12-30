@@ -1238,6 +1238,23 @@ export class GoogleWorkspaceService {
     }
   }
 
+  /**
+   * The group that has this address now, as its main one or an alias:
+   * `{ group: null }` when Google answers not found.
+   */
+  async groupAt(organizationId: string, address: string): Promise<{ ok: true; group: { email: string; name: string | null } | null } | { ok: false; message: string }> {
+    try {
+      const credentials = await this.getCredentials(organizationId);
+      const adminEmail = await this.getAdminEmail(organizationId);
+      if (!credentials || !adminEmail) return { ok: false, message: 'Google Workspace is not connected.' };
+      const { data } = await this.createAdminClient(credentials, adminEmail).groups.get({ groupKey: address });
+      return { ok: true, group: { email: String(data?.email || address), name: data?.name || null } };
+    } catch (error: any) {
+      if (googleStatusOf(error) === 404) return { ok: true, group: null };
+      return { ok: false, message: error?.message || String(error) };
+    }
+  }
+
   async createGroup(organizationId: string, email: string, name: string, description: string): Promise<any> {
     try {
       const credResult = await db.query(
@@ -2021,7 +2038,7 @@ export class GoogleWorkspaceService {
   }
 
   /** Rename the primary address. Google keeps the old one as an alias. */
-  async renameUserPrimaryEmail(organizationId: string, userKey: string, newPrimaryEmail: string): Promise<{ success: boolean; error?: string }> {
+  async renameUserPrimaryEmail(organizationId: string, userKey: string, newPrimaryEmail: string): Promise<{ success: boolean; error?: string; status?: number }> {
     try {
       const credentials = await this.getCredentials(organizationId);
       const adminEmail = await this.getAdminEmail(organizationId);
@@ -2032,7 +2049,7 @@ export class GoogleWorkspaceService {
       return { success: true };
     } catch (error: any) {
       const msg = error?.response?.data?.error?.message || error?.message || String(error);
-      return { success: false, error: msg };
+      return { success: false, error: msg, status: googleStatusOf(error) };
     }
   }
 

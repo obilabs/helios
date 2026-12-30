@@ -1,0 +1,44 @@
+.email-change {
+  max-height: 85vh;
+  overflow-y: auto;
+}
+
+.email-change ul {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.email-change li {
+  padding: 0.75rem;
+  font-size: 0.875rem;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.email-change li strong {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+}
+
+.email-change li p {
+  margin: 0.375rem 0 0;
+}
+
+.email-change-good svg {
+  color: var(--color-success);
+}
+
+.email-change-bad svg {
+  color: var(--color-error);
+}
+
+.email-change-unfinished {
+  margin-top: 0.375rem;
+  font-size: 0.875rem;
+}
