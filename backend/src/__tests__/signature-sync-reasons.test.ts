@@ -10,6 +10,10 @@ const query = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
 const logged = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
 jest.unstable_mockModule('../utils/logger.js', () => ({ logger: logged }));
+/** The person's mailbox: their linked account's address now, not the one on file. */
+const LIVE = 'pat.live@example.com';
+const linkedMailbox = jest.fn<(...a: any[]) => Promise<any>>();
+jest.unstable_mockModule('../lib/mailbox-account.js', () => ({ linkedMailbox }));
 const setUserSignature = jest.fn<(org: string, email: string, html: string) => Promise<{ success: boolean; error?: string }>>();
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: { setUserSignature },
@@ -53,6 +57,7 @@ beforeEach(() => {
   getTemplate.mockReset().mockResolvedValue({ id: 't-1' });
   renderTemplateWithTracking.mockReset().mockResolvedValue({ html: '<p>Pat</p>', hasUserTracking: false });
   setUserSignature.mockReset().mockResolvedValue({ success: true });
+  linkedMailbox.mockReset().mockResolvedValue({ ok: true, mailbox: { id: '1001', address: LIVE } });
 });
 
 describe('signature sync: the reason for a failure', () => {
@@ -65,6 +70,24 @@ describe('signature sync: the reason for a failure', () => {
     expect(lastUpsert()).toMatchObject({ sync_error: reason });
     expect(JSON.stringify([result, lastUpsert()])).not.toContain('Mail service');
     expect(logText()).not.toContain('Mail service');
+  });
+
+  it('is put in the mailbox of the linked account, at its address now', async () => {
+    expect(await signatureSyncService.syncUserSignature(PERSON)).toMatchObject({ success: true, status: 'synced', person_email: EMAIL });
+    expect(linkedMailbox.mock.calls).toEqual([[ORG, PERSON]]);
+    expect(setUserSignature.mock.calls).toEqual([[ORG, LIVE, '<p>Pat</p>']]);
+  });
+
+  it('no linked account: nothing is sent and the reason says so; an account Google did not answer for is tried again', async () => {
+    const none = 'This person is not linked to a Google Workspace account, so there is no mailbox for the signature.';
+    linkedMailbox.mockResolvedValue({ ok: false, status: 409, code: 'not_linked', message: RAW });
+    expect(await signatureSyncService.syncUserSignature(PERSON)).toMatchObject({ success: false, error: none });
+    expect(lastUpsert()).toMatchObject({ sync_error: none, sync_attempts: 1 });
+    linkedMailbox.mockResolvedValue({ ok: false, status: 502, code: 'upstream_error', message: RAW });
+    const result = await signatureSyncService.syncUserSignature(PERSON);
+    expect(result).toMatchObject({ success: false, status: 'pending' });
+    expect(result.error).toMatch(/^Gmail did not accept the signature/);
+    expect(setUserSignature).not.toHaveBeenCalled();
   });
 
   it('the template cannot be filled in: a fixed reason, not the renderer\'s message', async () => {

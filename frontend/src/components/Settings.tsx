@@ -437,7 +437,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                                       `Suspended: ${data?.stats?.suspended_users || 0}`,
                                       `Admins: ${data?.stats?.admin_users || 0}`,
                                       ...(data?.not_linked?.length
-                                        ? [`Not linked, because their addresses belong to more than one person: ${data.not_linked.join(', ')}. Link each one from the person's Connections tab.`]
+                                        ? [`Not linked, because their addresses belong to more than one person or their person has another account now: ${data.not_linked.join(', ')}. Link each one from the person's Connections tab.`]
                                         : []),
                                     ],
                                   });

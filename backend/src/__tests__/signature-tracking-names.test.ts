@@ -13,6 +13,7 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
 import { targetRuleAllowsAll } from './helpers/target-rule.js';
+import { mailboxesAt } from './helpers/mailbox-account.js';
 
 type Row = Record<string, any>;
 
@@ -58,6 +59,7 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: { setUserSignature: async () => pushed },
 }));
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
+jest.unstable_mockModule('../lib/mailbox-account.js', () => mailboxesAt('ann@acme.example'));
 let pushed: { success: boolean; error?: string } = { success: true };
 let permissions = ['admin:full'];
 const session = (req: any, _res: any, next: any) => {

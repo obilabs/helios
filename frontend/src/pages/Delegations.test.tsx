@@ -26,4 +26,13 @@ describe('Email Delegations', () => {
       ['DELETE', { mailbox: 'todd@example.com', delegate_email: 'dee@example.com' }],
     ]);
   });
+
+  it('the mailboxes that could not be checked are counted and named', async () => {
+    const errors = [{ mailbox: 'ann@example.com', error: 'You cannot see the mail settings of this person.' }];
+    fakeApi({ [`GET ${PATH}`]: ok({ delegations: [], mailboxes_checked: 3, errors }) });
+    renderPage(<Delegations />, { permissions: ['admin:full'] });
+    expect(await screen.findByText('1 mailbox could not be checked')).toBeInTheDocument();
+    expect(screen.getByText('ann@example.com: You cannot see the mail settings of this person.')).toBeInTheDocument();
+    expect(screen.getByText(/checked 3/)).toBeInTheDocument();
+  });
 });

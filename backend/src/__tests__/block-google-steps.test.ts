@@ -8,11 +8,13 @@ import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals
 import express, { Express, Request, Response, NextFunction } from 'express';
 import request from 'supertest';
 import { targetRuleAllowsAll } from './helpers/target-rule.js';
+import { mailboxesAt } from './helpers/mailbox-account.js';
 
 const ORG_ID = 'org-1';
 type QueryResult = { rows: any[]; rowCount?: number };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
 // The target rule is tested on its own (helpers/target-rule.ts).
+jest.unstable_mockModule('../lib/mailbox-account.js', () => mailboxesAt('leaver@example.com'));
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({

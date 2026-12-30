@@ -303,7 +303,9 @@ run('The person an offboarding acts on (real database)', () => {
         config_overrides: { email_action: 'forward_manager', email_forward_address: owner.email, manager_email: owner.email },
       });
       expect(res.status).toBe(200);
-      expect(accountCalls()).toEqual(ordinaryCalls(ordinary));
+      expect(accountCalls().filter(([, key]) => key !== owner.email)).toEqual(ordinaryCalls(ordinary));
+      // The person given the mailbox is looked up, and nothing else.
+      expect(accountCalls().filter(([, key]) => key === owner.email)).toEqual([['users.get', owner.email]]);
       expect(calls.filter((c) => c.subject === owner.email)).toEqual([]);
       expect(await Promise.all([statusOf(ordinary), statusOf(owner)])).toEqual(['suspended', 'active']);
     });

@@ -11,6 +11,7 @@ import express from 'express';
 import request from 'supertest';
 import { readFileSync } from 'node:fs';
 import { targetRuleAllowsAll } from './helpers/target-rule.js';
+import { mailboxesAt } from './helpers/mailbox-account.js';
 
 type Row = Record<string, any>;
 
@@ -34,6 +35,9 @@ const query = jest.fn(async (text: string, params: any[] = []) => {
     ?? (/FROM (person_directory|people)\b/.test(sql) && !/COUNT\(/i.test(sql) && !/reports_to_id = \$[12]/.test(sql) ? [PERSON] : []);
   return { rows, rowCount: rows.length };
 });
+/** The address of the person's linked account now; not the one Helios has on file. */
+const LIVE = 'pat.live@example.test';
+jest.unstable_mockModule('../lib/mailbox-account.js', () => mailboxesAt(LIVE));
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query, inTransaction: async (work: () => Promise<unknown>) => work() } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
@@ -244,8 +248,8 @@ describe('what the screens send is read', () => {
       results: { forwarding: { success: true }, vacation: { success: true }, delegates_added: [{ email: 'a@example.test', success: true }], delegates_removed: [{ email: 'b@example.test', success: true }] },
     });
     expect(JSON.stringify([...securityAudit.log.mock.calls, ...securityAudit.logRequired.mock.calls])).toContain('"forward_to":"f@example.test"');
-    expect(gws.setupEmailForwarding).toHaveBeenCalledWith(ORG, PERSON.email, 'f@example.test', 'leaveInInbox');
-    expect(gws.setVacationResponder).toHaveBeenCalledWith(ORG, PERSON.email, { subject: 's', body: 'm', restrictToContacts: true, restrictToDomain: true });
+    expect(gws.setupEmailForwarding).toHaveBeenCalledWith(ORG, LIVE, 'f@example.test', 'leaveInInbox');
+    expect(gws.setVacationResponder).toHaveBeenCalledWith(ORG, LIVE, { subject: 's', body: 'm', restrictToContacts: true, restrictToDomain: true });
   });
 
   it('a Google licence', async () => {
@@ -284,8 +288,7 @@ describe('what the screens send is read', () => {
   });
 
   it('mail delegations', async () => {
-    answers = [[/google_workspace_id IS NOT NULL/, [{ email: PERSON.email }]]];
-    expect(await data('get', '/delegations')).toEqual({ delegations: [{ mailbox: PERSON.email, delegates: [DELEGATE] }], mailboxes_checked: 1, errors: [] });
+    expect(await data('get', '/delegations')).toEqual({ delegations: [{ mailbox: LIVE, delegates: [DELEGATE] }], mailboxes_checked: 1, errors: [] });
     const change = { mailbox: PERSON.email, delegate_email: DELEGATE.email };
     expect(await data('post', '/delegations', change)).toEqual(change);
     expect(await data('delete', '/delegations', change)).toEqual(change);

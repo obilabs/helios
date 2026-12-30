@@ -2,6 +2,8 @@ import { CronJob } from 'cron';
 import { db } from '../database/connection.js';
 import { google } from 'googleapis';
 import { userClient } from '../lib/google-delegation-subject.js';
+import { linkedMailbox } from '../lib/mailbox-account.js';
+import type { GooglePrimaryAddress } from '../lib/vendor-account.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import * as Handlebars from 'handlebars';
 import { logger } from '../utils/logger.js';
@@ -174,9 +176,11 @@ export class SignatureSchedulerService {
             try {
               const signature = await this.buildSignatureForUser(user, job.organizationId);
               if (signature) {
+                const answer = await linkedMailbox(job.organizationId, user.id);
+                if (answer.ok === false) throw new Error(answer.message);
                 await this.applySignatureToGmail(
                   job.organizationId,
-                  user.email,
+                  answer.mailbox.address,
                   signature,
                   job.serviceAccountKey
                 );
@@ -346,7 +350,7 @@ export class SignatureSchedulerService {
    */
   private async applySignatureToGmail(
     organizationId: string,
-    userEmail: string,
+    userEmail: GooglePrimaryAddress,
     signatureHtml: string,
     serviceAccountKey: any
   ): Promise<void> {

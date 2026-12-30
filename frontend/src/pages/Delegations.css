@@ -23,6 +23,8 @@
 
 .deleg-loading, .deleg-empty { padding: 32px; text-align: center; color: var(--color-gray-400); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; }
 .deleg-count { font-size: 12px; color: var(--color-gray-500); margin-bottom: 10px; }
+.deleg-not-checked { margin-top: 16px; font-size: 13px; color: var(--color-gray-500); }
+.deleg-not-checked summary { cursor: pointer; }
 .deleg-list { display: flex; flex-direction: column; gap: 10px; }
 .deleg-row { border: 1px solid var(--color-gray-200); border-radius: 10px; padding: 12px 16px; }
 .deleg-mailbox { font-weight: 600; color: var(--color-gray-900); font-size: 14px; margin-bottom: 8px; }

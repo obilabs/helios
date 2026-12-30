@@ -45,8 +45,8 @@ export const GRAPH_USER_SELECT = [
   'businessPhones,accountEnabled,assignedLicenses,userType,creationType,externalUserState,proxyAddresses', // vocabulary-allow: Microsoft Graph user fields
 ].join(',');
 
-/** The names of one account: what it signs in with and every address it answers to. */
-export const GRAPH_ACCOUNT_NAMES_SELECT = 'id,userPrincipalName,displayName,mail,proxyAddresses'; // vocabulary-allow: Microsoft Graph user fields
+/** The names of one account (what it signs in with and every address it answers to), and whether it may sign in. */
+export const GRAPH_ACCOUNT_NAMES_SELECT = 'id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled'; // vocabulary-allow: Microsoft Graph user fields
 
 export interface MicrosoftAccountNames {
   id: string | undefined;
@@ -54,6 +54,7 @@ export interface MicrosoftAccountNames {
   display_name: string | undefined;
   email: string | undefined;
   proxy_addresses: string[];
+  is_account_enabled: boolean | undefined;
 }
 
 /** The proxy addresses of a Graph user without their kind: only the address names someone. */
@@ -69,6 +70,7 @@ export function fromGraphAccountNames(user: Partial<GraphUser>): MicrosoftAccoun
     display_name: user.displayName,
     email: user.mail || undefined,
     proxy_addresses: microsoftProxyAddresses(user),
+    is_account_enabled: user.accountEnabled,
   };
 }
 

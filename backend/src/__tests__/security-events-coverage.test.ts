@@ -14,6 +14,7 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
 import request from 'supertest';
 import { targetRuleAllowsAll } from './helpers/target-rule.js';
+import { mailboxesAt } from './helpers/mailbox-account.js';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const ADMIN_ID = '22222222-2222-4222-8222-222222222222';
@@ -42,6 +43,7 @@ let googleConnected = false;
 
 const mockQuery = jest.fn<(text: string, params?: any[]) => Promise<{ rows: any[]; rowCount?: number }>>();
 // The target rule is tested on its own (helpers/target-rule.ts).
+jest.unstable_mockModule('../lib/mailbox-account.js', () => mailboxesAt('pat@corp.test'));
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: { query: mockQuery, inTransaction: async (work: () => Promise<unknown>) => work() },

@@ -36,7 +36,7 @@ export class UserSyncService {
 
     let linked = 0;
     let created = 0;
-    // Accounts whose addresses belong to more than one person.
+    // Accounts whose addresses belong to more than one person, or whose person has another one.
     const notLinked: string[] = [];
 
     await db.inTransaction(async () => {
@@ -69,7 +69,7 @@ export class UserSyncService {
           // A disabled Microsoft account suspends only a person Microsoft alone holds.
           platformState: (person) => (person?.has_google ? undefined : (u.is_account_enabled === false ? 'suspended' : 'active')),
         });
-        if (result.skipped === 'several_people') notLinked.push(email);
+        if (result.skipped === 'several_people' || result.skipped === 'person_has_another') notLinked.push(email);
         if (result.created) created++;
         else if (result.personId) linked++;
       }

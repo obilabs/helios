@@ -32,6 +32,8 @@ const OUTSIDE_DELEGATE = at('spy', 'other', 'test');
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const PERSON_ID = '33333333-3333-4333-8333-333333333333';
 
+/** The stand-in's id for the account with this address (an id is its own). */
+const googleIdOf = (key: string) => (/^\d+$/.test(key) ? key : `1${Buffer.from(key.toLowerCase()).reduce((n, b) => (n * 31 + b) % 1_000_000_007, 7)}`);
 const query = fn();
 const minted: Array<string | undefined> = [];
 const delegatesCreate = fn();
@@ -66,7 +68,11 @@ jest.unstable_mockModule('google-auth-library', () => ({
 }));
 jest.unstable_mockModule('googleapis', () => ({
   google: {
-    admin: jest.fn(() => ({ domains: { list: domainsList } })),
+    // Every address in the workspace is an account of its own, linked to a person when it is PAT's or Sam's.
+    admin: jest.fn(() => ({
+      domains: { list: domainsList },
+      users: { get: async ({ userKey }: { userKey: string }) => ({ data: { id: googleIdOf(userKey), primaryEmail: userKey === googleIdOf(PAT) ? PAT : userKey } }) },
+    })),
     gmail: jest.fn(() => ({ users: { settings: { delegates: { create: delegatesCreate, delete: delegatesDelete, list: delegatesList } } } })),
   },
 }));
@@ -109,6 +115,9 @@ beforeEach(() => {
   for (const f of [query, delegatesCreate, delegatesDelete, delegatesList, domainsList]) f.mockReset();
   query.mockImplementation(async (sql: string) => {
     if (sql.includes('FROM gw_credentials')) return { rows: stored ? [{ service_account_key: 'stored', ...stored }] : [] };
+    if (sql.includes('FROM platform_accounts')) return { rows: [{ external_id: googleIdOf(PAT) }] };
+    if (sql.includes('google_workspace_id = $2')) return { rows: [{ found: 1 }] };
+    if (sql.includes('lower(email) = lower($2)')) return { rows: [] };
     if (sql.includes('FROM person_directory')) return { rows: [{ id: PERSON_ID, email: PAT, first_name: 'Pat', last_name: 'Lee' }] };
     return { rows: [] };
   });

@@ -8,7 +8,7 @@
  * `GET /organization/users/:id/details` as `notices`, which the screens read
  * right after the write.
  *
- * Each write replaces the notes of its own kind (create, delete, restore), so
+ * Each write replaces the notes of its own kind (create, delete, restore, link), so
  * a screen shows only what the latest write of that kind said. Notes are kept
  * in memory for a day: like the Google set-up window (lib/google-setup.ts),
  * they are a courtesy to the admin who just acted, not a record. The audit log
@@ -18,7 +18,7 @@
  * password is only ever named ("can be revealed once"), never included.
  */
 
-export type NoticeAction = 'create' | 'delete' | 'restore';
+export type NoticeAction = 'create' | 'delete' | 'restore' | 'link';
 
 export type PersonNoticeCode =
   | 'initial_password_available'
@@ -26,7 +26,8 @@ export type PersonNoticeCode =
   | 'snapshot_not_taken'
   | 'restored_helios_only'
   | 'restored_relinked'
-  | 'recreated_from_snapshot';
+  | 'recreated_from_snapshot'
+  | 'still_suspended';
 
 export interface PersonNotice {
   action: NoticeAction;

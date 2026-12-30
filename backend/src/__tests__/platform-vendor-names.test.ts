@@ -366,7 +366,7 @@ describe('the migration plan', () => {
       { ...TARGET, target_google_email: 'c@corp.test', destination_type: 'group', source_name: 'Info' },
       { ...TARGET, source_email: 'none@corp.test', target_google_email: null },
     ] });
-    const createUser = jest.spyOn(googleWorkspaceService, 'createUser').mockResolvedValue({ success: true } as any);
+    const createUser = jest.spyOn(googleWorkspaceService, 'createUser').mockResolvedValue({ success: true, userId: '100000000000000000042' } as any);
     const createGroup = jest.spyOn(googleWorkspaceService, 'createGroup').mockResolvedValue({ success: true });
     const delegate = jest.spyOn(googleWorkspaceService, 'addGmailDelegate').mockResolvedValue({ success: true } as any);
     const result = await migrationPlanService.provisionMigrationDestinations(ORG, true);

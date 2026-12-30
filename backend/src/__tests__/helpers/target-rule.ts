@@ -16,6 +16,8 @@ export const targetRuleAllowsAll = {
     personId: null as string | null, mayAct: true, targetIsOwner: false, targetIsAdmin: false,
     targetIsLastOwner: false, targetIsLastAdmin: false,
   }],
+  peopleNamed: async () => [] as unknown[],
+  askedOf: () => 'An owner can do this.',
   decideTarget: () => ({ ok: true }),
   checkTarget: async () => allowed,
   assertTarget: async (_actor: string, target: string) => target,

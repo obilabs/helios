@@ -13,6 +13,10 @@ jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }))
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
+/** The person's mailbox: their linked account's address now, not the one on file. */
+const LIVE = 'pat.live@example.com';
+const linkedMailbox = jest.fn<(...a: any[]) => Promise<any>>();
+jest.unstable_mockModule('../lib/mailbox-account.js', () => ({ linkedMailbox }));
 const setUserSignature = jest.fn<(org: string, email: string, html: string) => Promise<{ success: boolean; error?: string }>>();
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: { setUserSignature },
@@ -49,6 +53,7 @@ beforeEach(() => {
     return { rows: [] };
   });
   setUserSignature.mockReset().mockResolvedValue({ success: true });
+  linkedMailbox.mockReset().mockResolvedValue({ ok: true, mailbox: { id: '1001', address: LIVE } });
   getEffectiveSignature.mockReset().mockResolvedValue(null);
   statusRow = null;
 });
@@ -74,7 +79,7 @@ describe('sync of a person with no signature assigned', () => {
     const result = await signatureSyncService.syncUserSignature(PERSON);
 
     expect(setUserSignature).toHaveBeenCalledTimes(1);
-    expect(setUserSignature).toHaveBeenCalledWith(ORG, EMAIL, '');
+    expect(setUserSignature).toHaveBeenCalledWith(ORG, LIVE, '');
     expect(result).toMatchObject({ success: true, status: 'skipped', person_email: EMAIL });
     expect(lastUpsert()).toMatchObject({
       sync_status: 'skipped',
