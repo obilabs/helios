@@ -128,7 +128,6 @@ router.get('/config', requirePermission('admin:full'), async (req: Request, res:
  * @openapi
  * /organization/relay/config:
  *   put:
- *     operationId: update_relay_config
  *     summary: Update the relay authorization config
  *     description: |
  *       Toggle the per-org relay (`relay_enabled`), the write/delete gate
@@ -323,6 +322,8 @@ router.post('/rules', requirePermission('admin:full'), async (req: Request, res:
  * /organization/relay/rules/{id}:
  *   delete:
  *     summary: Delete a relay rule
+ *     description: >-
+ *       Deletes the rule permanently. Requests it covered are decided by the other rules.
  *     tags: [API Relay]
  *     security: [{ SessionCookie: [] }]
  *     parameters:

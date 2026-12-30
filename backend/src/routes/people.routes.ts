@@ -147,6 +147,7 @@ router.get('/', refuseOldListNames, async (req: express.Request, res: express.Re
  * @openapi
  * /api/v1/people/search:
  *   get:
+ *     operationId: search_people
  *     summary: Search people
  *     description: Search people by name, skills, or interests.
  *     tags: [People Directory]
@@ -236,6 +237,7 @@ router.get('/search', async (req: express.Request, res: express.Response) => {
  * @openapi
  * /api/v1/people/new:
  *   get:
+ *     operationId: list_new_people
  *     summary: Get new joiners
  *     description: Get recently joined people (last 30 days).
  *     tags: [People Directory]

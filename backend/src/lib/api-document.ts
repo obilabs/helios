@@ -29,14 +29,13 @@ function notEmpty(document: ApiDocument, from: string): ApiDocument {
 }
 
 /**
- * The files whose comments describe the API, route files from Z to A. The order
- * is part of the result: where two operations get the same assistant tool name
- * (mcp/openapi-converter.ts), the first one is the one that runs.
+ * The files whose comments describe the API, always in the same order, so the
+ * document and the list of assistant tools come out the same everywhere.
  */
 function documentedFiles(sourceDir: string): string[] {
   const routes = path.join(sourceDir, 'routes');
   return [
-    ...fs.readdirSync(routes).filter((name) => name.endsWith('.ts')).sort().reverse().map((name) => path.join(routes, name)),
+    ...fs.readdirSync(routes).filter((name) => name.endsWith('.ts')).sort().map((name) => path.join(routes, name)),
     path.join(sourceDir, 'middleware', 'transparent-proxy.ts'),
   ];
 }

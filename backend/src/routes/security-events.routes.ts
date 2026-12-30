@@ -142,6 +142,7 @@ router.get('/', requirePermission('security:read'), async (req: Request, res: Re
  * @openapi
  * /api/v1/organization/security-events/{id}/acknowledge:
  *   patch:
+ *     operationId: acknowledge_security_event
  *     summary: Acknowledge security event
  *     description: Mark a security event as acknowledged with optional note.
  *     tags: [Security Events]

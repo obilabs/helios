@@ -280,7 +280,9 @@ router.get('/', requirePermission('signatures:read'), refuseOldNames, async (req
  * /api/v1/media-files/{id}:
  *   delete:
  *     summary: Delete an asset
- *     description: Delete a media asset. Optionally delete the underlying file from storage.
+ *     description: >-
+ *       Removes the asset from the media library, so its public address stops working. The file
+ *       stays in storage unless `delete_file` is true.
  *     tags: [Media Files]
  *     security:
  *       - SessionCookie: []
@@ -923,6 +925,7 @@ router.get('/status', requirePermission('signatures:read'), async (req: Request,
  * @openapi
  * /api/v1/media-files/setup:
  *   post:
+ *     operationId: set_up_media_storage
  *     summary: Initialize asset storage
  *     description: Set up asset storage backend (create Shared Drive, folders, etc.).
  *     tags: [Media Files]

@@ -50,7 +50,7 @@ Any request to \`/api/v1/google/*\` is proxied to Google Workspace APIs:
 POST https://admin.googleapis.com/admin/directory/v1/users
 
 # Call through Helios:
-POST https://helios.company.com/api/v1/google/admin/directory/v1/users
+POST https://helios.example.com/api/v1/google/admin/directory/v1/users
 \`\`\`
 
 **Benefits:**
@@ -97,24 +97,24 @@ For MSP/partner access with human attribution:
 
 ## Rate Limits
 
-- Default: 100 requests per 15 minutes per IP
-- Can be customized per API key
+- Default: 2000 requests per 15 minutes per IP address (\`RATE_LIMIT_MAX_REQUESTS\`, \`RATE_LIMIT_WINDOW_MS\`)
 - Google/Microsoft rate limits still apply to proxied requests
 
 ---
 
 ## Support
 
-- GitHub Issues: https://github.com/helios/helios/issues
-- Documentation: https://docs.helios.io
+- Questions: https://github.com/obilabs/helios/discussions
+- Bugs: https://github.com/obilabs/helios/issues
+- Source and documentation: https://github.com/obilabs/helios
       `,
       contact: {
-        name: 'Helios Support',
-        email: 'support@helios.io'
+        name: 'Helios on GitHub',
+        url: 'https://github.com/obilabs/helios/discussions'
       },
       license: {
-        name: 'MIT',
-        url: 'https://opensource.org/licenses/MIT'
+        name: 'AGPL-3.0-only',
+        url: 'https://github.com/obilabs/helios/blob/main/LICENSE'
       }
     },
     servers: [

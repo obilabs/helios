@@ -24,7 +24,7 @@ import { requirePermission } from '../middleware/require-permission.js';
 import { apiDocumentMissing, requireApiDocument } from '../middleware/require-api-document.js';
 import { Router, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth.js';
-import { openApiToMcpTools, getToolDefinitions, OpenApiSpec } from '../mcp/openapi-converter.js';
+import { openApiToMcpTools, getToolDefinitions, singular, OpenApiSpec } from '../mcp/openapi-converter.js';
 import { swaggerSpec } from '../config/swagger.js';
 import { logger } from '../utils/logger.js';
 import { callApiAsCaller, type InProcessResponse } from '../lib/in-process-request.js';
@@ -40,6 +40,7 @@ import { ToolCallError } from '../mcp/openapi-converter.js';
  *   400 tool_failed              the tool's API call was refused or could not be made;
  *                                `details.status` is that call's status when it had one
  *   404 not_found                no such tool or resource
+ *   500 ambiguous_tool           more than one operation has that tool name, so none is run
  *   500 internal_error           fixed text
  *   503 unavailable              this build has no API document
  *
@@ -124,7 +125,7 @@ router.get('/info', requirePermission('ai:write'), requireApiDocument, async (re
           resources: 5,
         },
         description: 'Helios MCP server for AI-assisted organization management',
-        documentation: 'https://docs.helios.io/mcp',
+        documentation: '/api/v1/docs',
     });
   } catch {
     logger.error('MCP info error');
@@ -143,8 +144,9 @@ router.get('/info', requirePermission('ai:write'), requireApiDocument, async (re
  *
  *       Tool naming convention:
  *       - All tools are prefixed with `helios_`
- *       - Uses snake_case: `helios_list_users`, `helios_create_group`
- *       - Common actions: list, get, create, update, delete
+ *       - Then what the tool does and to what, in snake_case: `helios_list_groups`,
+ *         `helios_delete_signature_template`, `helios_approve_lifecycle_request`
+ *       - Every tool has its own name, and runs the one operation it describes
  *     tags: [MCP]
  *     security:
  *       - SessionCookie: []
@@ -153,7 +155,7 @@ router.get('/info', requirePermission('ai:write'), requireApiDocument, async (re
  *         name: category
  *         schema:
  *           type: string
- *         description: Filter by tool category (e.g., users, groups, signatures)
+ *         description: Filter by tool category (a word in the tool names, e.g. users, groups, signatures)
  *       - in: query
  *         name: format
  *         schema:
@@ -182,10 +184,10 @@ router.get('/info', requirePermission('ai:write'), requireApiDocument, async (re
  *                         properties:
  *                           name:
  *                             type: string
- *                             example: helios_list_users
+ *                             example: helios_list_groups
  *                           description:
  *                             type: string
- *                             example: List all users in the organization
+ *                             example: List groups
  *                           inputSchema:
  *                             type: object
  *                             description: JSON Schema for tool input
@@ -207,8 +209,9 @@ router.get('/tools', requirePermission('ai:write'), requireApiDocument, async (r
 
     // Filter by category if provided
     if (category) {
-      const categoryStr = String(category).toLowerCase();
-      filteredTools = tools.filter(t => t.name.includes(categoryStr));
+      // "signatures" finds helios_get_signature_template too.
+      const word = String(category).toLowerCase().replace(/-/g, '_');
+      filteredTools = tools.filter(t => t.name.includes(word) || t.name.includes(singular(word)));
     }
 
     // Return summary or full details
@@ -237,11 +240,9 @@ router.get('/tools', requirePermission('ai:write'), requireApiDocument, async (r
  *
  *       Example:
  *       ```json
- *       POST /api/v1/mcp/tools/helios_list_users
+ *       POST /api/v1/mcp/tools/helios_list_groups
  *       {
- *         "limit": 10,
- *         "offset": 0,
- *         "search": "john"
+ *         "limit": 10
  *       }
  *       ```
  *     tags: [MCP]
@@ -253,8 +254,8 @@ router.get('/tools', requirePermission('ai:write'), requireApiDocument, async (r
  *         required: true
  *         schema:
  *           type: string
- *         description: Tool name (e.g., helios_list_users)
- *         example: helios_list_users
+ *         description: Tool name (e.g., helios_list_groups)
+ *         example: helios_list_groups
  *     requestBody:
  *       description: Tool arguments (varies by tool)
  *       content:
@@ -264,7 +265,6 @@ router.get('/tools', requirePermission('ai:write'), requireApiDocument, async (r
  *             additionalProperties: true
  *           example:
  *             limit: 10
- *             offset: 0
  *     responses:
  *       200:
  *         description: Tool execution result
@@ -304,9 +304,14 @@ router.post('/tools/:name', requirePermission('admin:full'), requireApiDocument,
       (method, path, body) => callApiAsCaller(req, method, path, body)
     );
 
-    const tool = tools.find(t => t.name === name);
+    const [tool, another] = tools.filter(t => t.name === name);
     if (!tool) {
       return notFound(res, 'Tool not found. GET /api/v1/mcp/tools lists them.');
+    }
+    // The build stops on a shared name. Should one get here, nothing is run.
+    if (another) {
+      logger.error('Two assistant tools have the same name', { tool: name });
+      return fail(res, 500, 'ambiguous_tool', 'More than one operation has this tool name, so none was run.');
     }
 
     logger.info('MCP tool execution', { tool: name, args: Object.keys(args) });

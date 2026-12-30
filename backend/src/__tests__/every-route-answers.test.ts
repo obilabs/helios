@@ -54,6 +54,8 @@ jest.unstable_mockModule('../lib/auth.js', () => ({
 }));
 
 const { mountApi } = await import('../api-mount.js');
+const { swaggerSpec } = await import('../config/swagger.js');
+const { servedPath, toolOperations } = await import('../mcp/openapi-converter.js');
 const { errorHandler } = await import('../middleware/errorHandler.js');
 const { csrfProtection, CSRF_COOKIE, CSRF_HEADER } = await import('../middleware/csrf.js');
 const { requestIdMiddleware } = await import('../middleware/request-id.js');
@@ -82,6 +84,17 @@ function routesOf(stack: any[], at = ''): Array<{ method: string; path: string }
 }
 /** CONNECT asks for a tunnel: Node closes such a request itself, before the app sees it. */
 const ROUTES = routesOf((app as any)._router.stack).filter((r) => r.method !== 'connect');
+
+it('every assistant tool calls an address the app has, and its own route answers there', () => {
+  const plain = (path: string): string => path.replace(/:\w+(\([^)]*\))?|\{[^}]+\}/g, ':p').replace(/\/$/, '').toLowerCase();
+  const wrong = toolOperations(swaggerSpec as never).flatMap(({ name, method, path }) => {
+    const address = plain(servedPath(path));
+    const first = ROUTES.find((route) => route.method === method
+      && new RegExp(`^${plain(String(route.path)).replace(/:p/g, '[^/]+').replace(/\*/g, '.*')}$`).test(address));
+    return first && plain(first.path) === address ? [] : [`${name}: ${method.toUpperCase()} ${path} is answered by ${first?.path ?? 'no route'}`];
+  });
+  expect(wrong).toEqual([]);
+});
 
 let server: http.Server;
 let port = 0;

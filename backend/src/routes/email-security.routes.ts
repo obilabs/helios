@@ -184,6 +184,7 @@ router.get('/searches/:id', requirePermission('mail_messages:read'), async (req:
  * @openapi
  * /api/v1/email-security/searches/{id}/trash:
  *   post:
+ *     operationId: trash_email_security_search_copies
  *     summary: Move chosen copies to Trash
  *     description: Only copies this search found. Gmail keeps them in Trash for 30 days. Recorded in the audit log first.
  *     tags: [Mail Search]
@@ -209,6 +210,7 @@ router.get('/searches/:id', requirePermission('mail_messages:read'), async (req:
  *         description: How many copies moved, and any that could not be
  * /api/v1/email-security/searches/{id}/restore:
  *   post:
+ *     operationId: restore_email_security_search_copies
  *     summary: Move chosen copies back out of Trash
  *     tags: [Mail Search]
  *     security:

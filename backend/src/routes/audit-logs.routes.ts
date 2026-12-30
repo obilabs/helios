@@ -332,6 +332,7 @@ router.get('/export', requirePermission('audit:read'), refuseOldFilters, async (
  * @openapi
  * /organization/audit-logs/console:
  *   post:
+ *     operationId: log_console_command
  *     summary: Log a console command
  *     description: Record a Developer Console command execution to the audit log.
  *     tags: [Audit Logs]

@@ -225,6 +225,7 @@ router.get('/setup/status', async (req: Request, res: Response) => {
  * @openapi
  * /organization/setup:
  *   post:
+ *     operationId: set_up_organization
  *     summary: Initial organization setup
  *     description: |
  *       Create the organization and initial admin account.
@@ -516,6 +517,7 @@ router.post('/setup', async (req: Request, res: Response) => {
  * @openapi
  * /organization/current:
  *   get:
+ *     operationId: get_current_organization
  *     summary: Get current organization
  *     description: |
  *       Signed in: core's organization item (`organization.get`). Without a
@@ -1254,6 +1256,7 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
  * @openapi
  * /organization/users/validate-delegate:
  *   get:
+ *     operationId: validate_delegate
  *     summary: Validate a potential delegate user
  *     description: Checks if a user is valid for delegation (not suspended, archived, or pending deletion)
  *     tags: [Users]
@@ -3977,6 +3980,7 @@ router.post('/users/:person_id/block', requirePermission('accounts:write'), guar
  * @openapi
  * /organization/users/{person_id}/transfer:
  *   post:
+ *     operationId: transfer_user_data
  *     summary: Initiate data transfer from one user to another
  *     description: Transfer Drive and/or Calendar data to another user
  *     tags: [Users]
@@ -4114,6 +4118,7 @@ router.post('/users/:person_id/transfer', requirePermission('data_transfers:writ
  * @openapi
  * /organization/users/{person_id}/reassign-reports:
  *   post:
+ *     operationId: reassign_direct_reports
  *     summary: Reassign direct reports to new managers
  *     description: Reassign direct reports when a manager is being offboarded
  *     tags: [Users]
@@ -4375,6 +4380,7 @@ router.get('/users/:person_id/email-settings', requirePermission('mail_forwardin
  * @openapi
  * /organization/users/{person_id}/email-settings:
  *   post:
+ *     operationId: update_user_email_settings
  *     summary: Update email settings for a user
  *     description: Configure email forwarding, vacation responder, and delegates for a user
  *     tags: [Users]
