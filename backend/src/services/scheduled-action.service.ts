@@ -47,11 +47,12 @@ interface ExecOutcome {
  * An onboarding or offboarding run's result as an outcome: a failed run's
  * messages are its error, as before; a successful run's are what it left
  * undone. A run that only lacked an account or a connection is not repeated:
- * what it could do is done, and the rest needs someone to act first.
+ * what it could do is done, and the rest needs someone to act first. Nor is one
+ * that says itself that doing it again would not help (`final`).
  */
-function runOutcome(result: { success: boolean; errors: string[]; stepsFailed: string[]; notDone?: boolean }): ExecOutcome {
+function runOutcome(result: { success: boolean; errors: string[]; stepsFailed: string[]; notDone?: boolean; final?: boolean }): ExecOutcome {
   if (!result.success) {
-    const final = !!result.notDone && result.stepsFailed.every((step) => step === 'resolve_account');
+    const final = !!result.final || !!result.notDone && result.stepsFailed.every((step) => step === 'resolve_account');
     return { success: false, final, error: result.errors.length > 0 ? result.errors.join('; ') : undefined };
   }
   return { success: true, notDone: result.errors };

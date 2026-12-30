@@ -2569,6 +2569,13 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
     if (/circular manager/i.test(error?.message || '')) {
       return badRequest(res, 'That manager would make a loop in the reporting lines.');
     }
+    // An address or another id names the person to the target rule above; the first query here takes their id only.
+    if (error?.code === '22P02' && !isUuid(req.params.person_id)) {
+      return fail(res, 400, 'invalid_id', 'Name the person by their Helios id, not by an address or another id.');
+    }
+    if (error?.constraint === 'platform_accounts_one_live_per_person') {
+      return conflict(res, 'This person already has a linked account on that platform, so another one cannot be linked to them. Nothing was changed.');
+    }
     return serverError(res, 'Failed to update user');
   }
 });

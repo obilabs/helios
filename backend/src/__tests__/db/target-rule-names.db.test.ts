@@ -250,6 +250,91 @@ run('An identifier that names more than one person (real database)', () => {
     expect(await guard.checkTarget(admin.id, next.id)).toEqual({ ok: true, personId: next.id });
   });
 
+  it('someone who may only be acted on by an owner, and is neither owner nor administrator, counts when an address names them second', async () => {
+    const emergency = await linkedPerson('emergency');
+    await db.query('DELETE FROM account_roles WHERE account_id = $1', [emergency.id]);
+    await db.query('INSERT INTO account_roles (account_id, role_id, granted_by) VALUES ($1, core_recovery_role($2), $3)', [emergency.id, org, owner.id]);
+    const address = emergency.addresses['a Google alias'];
+    const holder = await holderOf(address);
+    expect(await guard.checkTarget(admin.id, address)).toMatchObject({ ok: false, status: 403, code: 'target_refused', personId: holder.id });
+    expect(await guard.checkTarget(admin.id, holder.id)).toEqual({ ok: true, personId: holder.id });
+    expect(await guard.checkTarget(owner.id, address)).toEqual({ ok: true, personId: holder.id });
+  });
+
+  it('an administrator through a role of the organization\'s own is one of its administrators', async () => {
+    const custom = await person('custom');
+    const role = await db.query(`INSERT INTO roles (organization_id, name) VALUES ($1, 'Site lead') RETURNING id`, [org]);
+    await db.query(`INSERT INTO role_permissions (role_id, permission) VALUES ($1, 'admin:full')`, [role.rows[0].id]);
+    await db.query('INSERT INTO account_roles (account_id, role_id, granted_by) VALUES ($1, $2, $3)', [custom.id, role.rows[0].id, owner.id]);
+    // Without its owner the organization has two administrators, then one.
+    await db.query(`UPDATE accounts SET status = 'locked', locked_at = now() WHERE id = $1`, [owner.id]);
+    try {
+      expect(await guard.checkTarget(admin.id, admin.id, { removesAccess: true })).toEqual({ ok: true, personId: admin.id });
+      expect(await guard.checkTarget(admin.id, custom.id, { removesAccess: true })).toEqual({ ok: true, personId: custom.id });
+      await db.query('DELETE FROM account_roles WHERE account_id = $1 AND role_id = $2', [custom.id, role.rows[0].id]);
+      expect(await guard.checkTarget(admin.id, admin.id, { removesAccess: true })).toMatchObject({ ok: false, status: 409, code: 'last_admin' });
+    } finally {
+      await db.query(`UPDATE accounts SET status = 'active', locked_at = NULL WHERE id = $1`, [owner.id]);
+    }
+  });
+
+  it('people an address names equally come in a fixed order, however the database finds them', async () => {
+    const client = await db.getClient();
+    // Grouped by hash, as in a large organization, rows come out in no order.
+    await client.query('SET enable_sort = off; SET jit = off');
+    try {
+      for (let i = 0; i < 8; i++) {
+        const pair = [await linkedPerson(`twin-a${i}`), await linkedPerson(`twin-b${i}`)];
+        const address = `team-${i}@${domain}`;
+        await db.query(`UPDATE gw_synced_users SET raw_data = $2 WHERE id = ANY($1::uuid[])`, [pair.map((p) => p.googleRow), JSON.stringify({ aliases: [address] })]);
+        const ids = (await guard.targetFacts(admin.id, address, client)).map((p) => p.personId);
+        expect(ids).toEqual(pair.map((p) => p.id).sort());
+      }
+    } finally {
+      await client.query('RESET enable_sort; RESET jit');
+      client.release();
+    }
+  });
+
+  describe('through PUT /users/:person_id', () => {
+    const put = (key: string, body: object) =>
+      request(app).put(`/api/v1/organization/users/${encodeURIComponent(key)}`).set(cookie(admin)).send(body);
+    const nameOf = async (p: Person) => (await db.query('SELECT first_name FROM people WHERE id = $1', [p.id])).rows[0].first_name;
+
+    it('an address or another id where the person\'s id belongs is refused, and nothing is changed', async () => {
+      for (const key of [member.email, member.google, member.addresses['a Google alias']]) {
+        const res = await put(key, { first_name: 'Changed' });
+        expect([key, res.status, res.body]).toEqual([key, 400, { error: { code: 'invalid_id', message: 'Name the person by their Helios id, not by an address or another id.' } }]);
+      }
+      expect(await nameOf(member)).toBe('member');
+      expect(changes()).toEqual([]);
+    });
+
+    it.each(['%', '%E0%A4%A', '100%', '%41', 'a%40b.example', '\0', 'nobody@elsewhere.example'])('%j names nobody and answers 404', async (key) => {
+      const res = await put(key, { first_name: 'Changed' });
+      expect([res.status, res.body]).toEqual([404, { error: { code: 'not_found', message: 'User not found' } }]);
+    });
+
+    it('a value is read once: what an address is when written twice names nobody', async () => {
+      expect((await put(encodeURIComponent(member.email), { first_name: 'Changed' })).status).toBe(404);
+      expect(await nameOf(member)).toBe('member');
+    });
+
+    it('a second linked account, held by someone else or by nobody, is refused with the reason', async () => {
+      const other = await linkedPerson('linked-other');
+      const links = async () => (await db.query('SELECT person_id, source, external_id FROM platform_accounts WHERE organization_id = $1 ORDER BY id', [org])).rows;
+      const before = await links();
+      for (const body of [{ google_workspace_id: other.google }, { google_workspace_id: '399999999999999999999' }, { microsoft_365_id: other.microsoft }]) {
+        const res = await put(member.id, { first_name: 'Changed', ...body });
+        expect([body, res.status, res.body]).toEqual([body, 409, {
+          error: { code: 'conflict', message: 'This person already has a linked account on that platform, so another one cannot be linked to them. Nothing was changed.' },
+        }]);
+      }
+      expect(await links()).toEqual(before);
+      expect(await nameOf(member)).toBe('member');
+    });
+  });
+
   describe('an id is the same id however it is written', () => {
     const WAYS: Array<[string, (id: string) => string]> = [
       ['capitals', (id) => id.toUpperCase()],
@@ -282,6 +367,24 @@ run('An identifier that names more than one person (real database)', () => {
       expect(await relink(technician, owner.microsoft)).toMatchObject({ ok: false, code: 'owner_only' });
       expect(await relink(technician, admin.microsoft)).toMatchObject({ ok: false, code: 'own_account' });
       expect(await relink(member, member.microsoft)).toEqual({ ok: true, link: { source: 'microsoft_365', externalId: member.microsoft } });
+    });
+
+    // Whichever of the two the database finds first.
+    it.each([
+      ['the owner first, in capitals', true, true], ['the owner first', true, false],
+      ['the owner second, in capitals', false, true], ['the owner second', false, false],
+    ])('linking a Microsoft account two people hold, its id written two ways, asks the rule about both: %s', async (_what, ownerFirst, ownerCapitals) => {
+      const shared = randomUUID();
+      const [ownersId, othersId] = ownerCapitals ? [shared.toUpperCase(), shared] : [shared, shared.toUpperCase()];
+      const holders: Array<[Person, string]> = [[await person('holds-owner'), ownersId], [await person('holds'), othersId]];
+      const { setBuiltInRole } = await import('../../lib/role-store.js');
+      await setBuiltInRole(holders[0][0].id, 'owner', owner.id);
+      for (const [p, id] of ownerFirst ? holders : [...holders].reverse()) await link(p, 'microsoft_365', id, p.email);
+      const to = await person('takes');
+      for (const id of [shared, shared.toUpperCase()]) {
+        expect(await guard.checkPlatformRelink(admin.id, org, 'microsoft_365', id, to.id)).toMatchObject({ ok: false, code: 'owner_only' });
+        expect(await guard.checkPlatformRelink(owner.id, org, 'microsoft_365', id, to.id)).toEqual({ ok: true });
+      }
     });
 
     it('a route still knows the caller\'s own account', async () => {

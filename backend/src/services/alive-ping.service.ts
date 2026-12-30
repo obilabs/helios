@@ -7,6 +7,7 @@
 import { getOrCreateInstanceId } from './instance-identity.js';
 import { getHeliosVersion } from '../utils/version.js';
 import { logger } from '../utils/logger.js';
+import { inBackground } from '../lib/background.js';
 import { heartbeatUrl, intervalMs, sendAlivePing, skipReason } from './alive-ping-config.js';
 
 let timer: NodeJS.Timeout | null = null;
@@ -37,8 +38,8 @@ export function startAlivePing(): void {
       logger.warn(`[alive-ping] tick failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
-  void tick();
-  timer = setInterval(() => void tick(), every);
+  inBackground('Alive ping', tick());
+  timer = setInterval(() => inBackground('Alive ping', tick()), every);
   timer.unref?.();
 }
 

@@ -28,6 +28,7 @@ import { logger } from '../utils/logger.js';
 import { UPDATABLE_REQUEST_FIELDS, unknownRequestFields } from '../lib/lifecycle-request-fields.js';
 import { TemplateTimelineError } from '../lib/template-timeline.js';
 import { ReleaseGroupNameError } from '../lib/released-address-group-name.js';
+import { OffboardingSettingError, settingsProblem } from '../lib/offboarding-not-carried-out.js';
 import { isBeforeToday } from '../lib/date-only.js';
 import {
   badRequest,
@@ -72,6 +73,7 @@ function templateWriteFailure(res: Response, error: any, logLine: string, messag
   logger.error(logLine, { error: error?.message });
   if (error instanceof TemplateTimelineError) return fail(res, 400, 'invalid_timeline', error.message);
   if (error instanceof ReleaseGroupNameError) return fail(res, 400, 'invalid_release_group_name', error.message);
+  if (error instanceof OffboardingSettingError) return fail(res, 400, error.code, error.message);
   return serverError(res, message);
 }
 
@@ -443,12 +445,23 @@ router.get('/offboarding-templates/:id', requirePermission('lifecycle:read'), as
  * /api/v1/lifecycle/offboarding-templates:
  *   post:
  *     summary: Create offboarding template
+ *     description: |
+ *       Some settings are stored but not carried out, and cannot be turned on
+ *       (400 `setting_not_available`): `drive_action` archive and delete,
+ *       `email_action` archive, `email_forward_duration_days`,
+ *       `set_offboarding_signature`, `remove_from_shared_drives`,
+ *       `revoke_app_passwords`, `wipe_mobile_devices`,
+ *       `wipe_requires_confirmation`, `account_action` suspend_on_last_day,
+ *       `delete_account` (deletion after a number of days), `notify_manager`, `notify_it_admin`,
+ *       `notify_hr` and `notification_email_addresses`.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
  *     responses:
  *       201:
  *         description: Template created
+ *       400:
+ *         description: A setting Helios does not carry out, or a value it does not know
  */
 router.post('/offboarding-templates', requirePermission('admin:full'), refuseOldOffboardingTemplate, async (req: Request, res: Response) => {
   try {
@@ -472,6 +485,10 @@ router.post('/offboarding-templates', requirePermission('admin:full'), refuseOld
  * /api/v1/lifecycle/offboarding-templates/{id}:
  *   put:
  *     summary: Update offboarding template
+ *     description: |
+ *       The settings that creating a template refuses cannot be turned on here
+ *       either. One the template already has can be sent back as it is, or
+ *       turned off.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -484,6 +501,8 @@ router.post('/offboarding-templates', requirePermission('admin:full'), refuseOld
  *     responses:
  *       200:
  *         description: Template updated
+ *       400:
+ *         description: A setting Helios does not carry out, or a value it does not know
  *       404:
  *         description: Template not found
  */
@@ -701,7 +720,20 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
  * /api/v1/lifecycle/offboard:
  *   post:
  *     summary: Offboard a user
- *     description: Offboard a user immediately or schedule for later.
+ *     description: |
+ *       Offboard a person now or schedule it for later. `steps_skipped` holds the
+ *       steps nobody asked for and those that could not be done; for the second
+ *       kind `errors` says why.
+ *       Some settings are stored but not carried out, and cannot be turned on
+ *       (400 `setting_not_available`): `drive_action` archive and delete,
+ *       `email_action` archive, `email_forward_duration_days`,
+ *       `set_offboarding_signature`, `remove_from_shared_drives`,
+ *       `revoke_app_passwords`, `wipe_mobile_devices`,
+ *       `wipe_requires_confirmation`, `account_action` suspend_on_last_day,
+ *       `delete_account` without `delete_immediately`, `notify_manager`, `notify_it_admin`,
+ *       `notify_hr` and `notification_email_addresses`.
+ *       A template or a scheduled action that already has one runs, and the
+ *       reply says that it was not done.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -729,7 +761,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
  *       207:
  *         description: Partial success
  *       400:
- *         description: Missing or invalid fields, or a `config` sent with `scheduled_for`
+ *         description: Missing or invalid fields, or a `config` sent with `scheduled_for`, or a setting Helios does not carry out
  */
 router.post('/offboard', requirePermission('people:offboard'), refuseRetiredNames(OFFBOARD_NAMES), async (req: Request, res: Response) => {
   try {
@@ -753,6 +785,8 @@ router.post('/offboard', requirePermission('people:offboard'), refuseRetiredName
     const target = await resolveOffboardingTarget(req.user!.userId, personId, { config, config_overrides: configOverrides });
     if (!target.ok) return refuseTarget(res, target);
     if (refusedOldOffboardingConfig(res, [config, configOverrides])) return;
+    const problem = settingsProblem(config) ?? settingsProblem(configOverrides);
+    if (problem) return fail(res, 400, problem.code, problem.message);
 
     // Raw-config path (developer console `gw offboard`): a config assembled from
     // flags, run through the SAME audited + guarded orchestrator as the template
@@ -950,6 +984,8 @@ router.get('/scheduled-actions/:id', requirePermission('lifecycle:read'), async 
  * /api/v1/lifecycle/scheduled-actions/{id}:
  *   put:
  *     summary: Update scheduled action
+ *     description: |
+ *       `config_overrides` cannot turn on a setting that offboarding refuses.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -987,6 +1023,8 @@ router.put('/scheduled-actions/:id', requirePermission('admin:full'), refuseReti
         action_config: { ...current.action_config, ...overrides },
       });
       if (!d.ok) return refuseTarget(res, d);
+      const problem = current.action_type === 'offboard' ? settingsProblem(overrides, current.config_overrides ?? {}) : null;
+      if (problem) return fail(res, 400, problem.code, problem.message);
     }
     const action = await scheduledActionService.updateAction(req.params.id, req.body, organizationId);
     if (!action) return notFound(res, 'Action not found.');

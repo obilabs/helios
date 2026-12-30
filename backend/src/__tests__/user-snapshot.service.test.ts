@@ -108,6 +108,25 @@ describe('capture', () => {
     expect(body.groups).toEqual([]);
     expect(body.partial).toContain('groups');
   });
+
+  it('says why the licences are not in it, and keeps the ones that were read', async () => {
+    const take = async () => {
+      mockQuery.mockClear();
+      const r = await userSnapshotService.capture(ORG, { googleWorkspaceId: '1001', primaryEmail: 'user1@example.com', reason: 'offboard' });
+      const insert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('INSERT INTO user_google_snapshots'))!;
+      const body = JSON.parse((insert[1] as any[])[5]);
+      return [r.licensesUnread, body.partial, body.licenses.length];
+    };
+    expect(await take()).toEqual([undefined, [], 1]);
+    gws.getUserGoogleLicenses.mockResolvedValue({ success: false, refusal: 'permission', error: 'x' });
+    expect(await take()).toEqual([{ refusal: 'permission', products: [] }, ['licenses'], 0]);
+    gws.getUserGoogleLicenses.mockResolvedValue({ success: false, refusal: null, error: 'x' });
+    expect(await take()).toEqual([{ refusal: null, products: [] }, ['licenses'], 0]);
+    gws.getUserGoogleLicenses.mockRejectedValue(new Error('socket hang up'));
+    expect(await take()).toEqual([{ refusal: null, products: [] }, ['licenses'], 0]);
+    gws.getUserGoogleLicenses.mockResolvedValue({ success: true, licenses: [{ product_id: 'Google-Apps', sku_id: '1010020025', sku_name: 'Business Plus' }], unreadProducts: ['Google-Vault'] });
+    expect(await take()).toEqual([{ refusal: null, products: ['Google-Vault'] }, ['licenses'], 1]);
+  });
 });
 
 describe('recreate', () => {

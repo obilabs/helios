@@ -320,6 +320,20 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
       expect(await statusOf(ordinary)).toBe('active');
     });
 
+    it('an operation nobody started changes nobody', async () => {
+      const ordinary = await person('ordinary');
+      const { bulkOperationsService } = await import('../../services/bulk-operations.service.js');
+      for (const [type, item] of [['user_suspend', {}], ['user_update', { department: 'Moved' }]] as const) {
+        const started = await db.query(
+          `INSERT INTO bulk_operations (organization_id, operation_type, status, total_items, input_data) VALUES ($1, $2, 'pending', 1, $3) RETURNING id`,
+          [org, type, JSON.stringify({ items: [{ email: ordinary.email, ...item }] })]);
+        const { results } = await bulkOperationsService.processBulkOperation(started.rows[0].id);
+        expect(results).toMatchObject([{ success: false, error: `${ordinary.email}: no one to act as` }]);
+      }
+      expect(calls).toEqual([]);
+      expect([await statusOf(ordinary), (await profileOf(ordinary)).department]).toEqual(['active', null]);
+    });
+
     it('user_suspend: the last owner keeps their access', async () => {
       const [row] = await runQueued('user_suspend', [{ email: owner.email }], owner);
       expect(row).toMatchObject({ success: false, error: expect.stringContaining('This is the last owner.') });

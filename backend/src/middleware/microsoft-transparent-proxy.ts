@@ -118,7 +118,7 @@ const sessionOnly = async (req: Request, res: Response, next: NextFunction): Pro
     forbidden(res, GRAPH_KEY_REFUSED);
     return;
   }
-  authenticateToken(req, res, next);
+  await authenticateToken(req, res, next);
 };
 
 /**

@@ -142,10 +142,10 @@ export function signInLimits(): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     const kind = signInKind(req.path);
     if (!kind) return next();
-    byAddress(req, res, (err?: unknown) => {
+    return byAddress(req, res, (err?: unknown) => {
       if (err) return next(err);
       if (!accountKey(req, kind)) return next();
-      byAccount(req, res, next);
+      return byAccount(req, res, next);
     });
   };
 }

@@ -13,6 +13,7 @@ import { AuditActions } from '../services/security-audit.service.js';
 import { addGroupMember, deleteGroup, peopleByMicrosoftId, removeGroupMember, requestActor, requestContext } from '../lib/group-members.js';
 import { disconnectPlatform, MICROSOFT_DISCONNECTED } from '../lib/directory-link.js';
 import { logger } from '../utils/logger.js';
+import { inBackground } from '../lib/background.js';
 import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { PLATFORM_LICENSE_COLUMNS } from '../lib/platform-licenses.js';
 import { fromGraphGroup, fromGraphUserRecord, type AssignedLicense, type MicrosoftGroupChanges } from '../lib/microsoft-graph-user.js';
@@ -300,11 +301,11 @@ router.post('/sync', requirePermission('sync:write'), async (req: Request, res: 
     }
 
     // Start sync in background
-    microsoftSyncService.syncAll(organizationId).then((result) => {
+    inBackground('Microsoft sync', microsoftSyncService.syncAll(organizationId).then((result) => {
       if (!result.success) {
         logger.error('Microsoft sync failed', { organizationId });
       }
-    });
+    }));
 
     ok(res, { started: true });
   } catch {

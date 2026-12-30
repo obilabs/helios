@@ -28,6 +28,7 @@ import {
 import './OffboardingTemplates.css';
 import { messageOf } from '../config/api';
 import { deleteTemplate, listTemplates, saveTemplate } from '../lib/lifecycleApi';
+import { SETTINGS_OFF } from '../lib/offboardingNotCarriedOut';
 import { securityActionsLabel } from '../lib/offboardingSecurity';
 
 type DriveAction = 'transfer_manager' | 'transfer_user' | 'archive' | 'keep' | 'delete';
@@ -44,7 +45,6 @@ interface OffboardingTemplate {
   remove_from_all_groups: boolean;
   revoke_oauth_tokens: boolean;
   sign_out_all_devices: boolean;
-  notify_manager: boolean;
   is_active: boolean;
   is_default: boolean;
   updated_at: string;
@@ -58,22 +58,22 @@ interface OffboardingTemplatesProps {
 const driveActionLabels: Record<DriveAction, string> = {
   transfer_manager: 'Transfer to manager',
   transfer_user: 'Transfer to specific user',
-  archive: 'Archive to Shared Drive',
+  archive: 'Archive to Shared Drive (not available yet)',
   keep: 'Keep files',
-  delete: 'Delete files',
+  delete: 'Delete files (not available yet)',
 };
 
 const emailActionLabels: Record<EmailAction, string> = {
   forward_manager: 'Forward to manager',
   forward_user: 'Forward to specific user',
   auto_reply: 'Set auto-reply',
-  archive: 'Archive emails',
+  archive: 'Archive emails (not available yet)',
   keep: 'Keep mailbox',
 };
 
 const accountActionLabels: Record<AccountAction, string> = {
   suspend_immediately: 'Suspend immediately',
-  suspend_on_last_day: 'Suspend on last day',
+  suspend_on_last_day: 'Suspend on last day (not available yet)',
   keep_active: 'Keep active',
 };
 
@@ -126,16 +126,14 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
   // Duplicate template
   const handleDuplicate = async (template: OffboardingTemplate) => {
     try {
+      // Every setting, except what identifies the original and the boxes Helios does not carry out.
+      // A choice it does not carry out is refused by the server, which says which one to change first.
+      const { id: _id, organization_id: _org, created_by: _by, created_at: _at, updated_at: _changed, is_default: _default, ...settings } =
+        template as OffboardingTemplate & Record<string, unknown>;
       const copy = await saveTemplate<OffboardingTemplate>('offboarding', {
+          ...settings,
+          ...SETTINGS_OFF,
           name: `${template.name} (Copy)`,
-          description: template.description,
-          drive_action: template.drive_action,
-          email_action: template.email_action,
-          account_action: template.account_action,
-          remove_from_all_groups: template.remove_from_all_groups,
-          revoke_oauth_tokens: template.revoke_oauth_tokens,
-          sign_out_all_devices: template.sign_out_all_devices,
-          notify_manager: template.notify_manager,
           is_active: false, // Start as inactive
       });
       setTemplates((prev) => [...prev, copy]);

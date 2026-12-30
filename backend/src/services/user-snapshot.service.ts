@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
+import type { GoogleRefusal } from '../lib/google-licence-errors.js';
 
 export type SnapshotReason = 'offboard' | 'suspend' | 'delete' | 'manual';
 
@@ -52,9 +53,20 @@ export interface CaptureInput {
   takenBy?: string | null;
 }
 
+/** Why a snapshot does not have the person's licences, or not all of them. */
+export interface LicensesUnread {
+  /** Google's refusal, `permission` when Helios was not given the Licences permission; null when it did not refuse but failed. */
+  refusal: GoogleRefusal | null;
+  /** The products that could not be read; empty when none could. */
+  products: string[];
+}
+
 export class UserSnapshotService {
-  /** Take a snapshot. Returns the stored row, or an error when the profile could not be read. */
-  async capture(organizationId: string, input: CaptureInput): Promise<{ success: boolean; snapshot?: UserSnapshotRow; error?: string }> {
+  /**
+   * Take a snapshot. Returns the stored row, or an error when the profile could
+   * not be read. `licensesUnread` is there when `partial` lists the licences.
+   */
+  async capture(organizationId: string, input: CaptureInput): Promise<{ success: boolean; snapshot?: UserSnapshotRow; licensesUnread?: LicensesUnread; error?: string }> {
     const partial: string[] = [];
 
     const raw = await googleWorkspaceService.getUserRaw(organizationId, input.googleWorkspaceId);
@@ -77,13 +89,19 @@ export class UserSnapshotService {
     }
 
     let licenses: UserSnapshotBody['licenses'] = [];
+    let licensesUnread: LicensesUnread | undefined;
     try {
       const l = await googleWorkspaceService.getUserGoogleLicenses(organizationId, email);
-      if (l.success && l.licenses) licenses = l.licenses;
-      else partial.push('licenses');
+      if (l.success && l.licenses) {
+        licenses = l.licenses;
+        if (l.unreadProducts?.length) licensesUnread = { refusal: null, products: l.unreadProducts };
+      } else {
+        licensesUnread = { refusal: l.refusal ?? null, products: [] };
+      }
     } catch {
-      partial.push('licenses');
+      licensesUnread = { refusal: null, products: [] };
     }
+    if (licensesUnread) partial.push('licenses');
 
     const mail: UserSnapshotBody['mail'] = {};
     try {
@@ -123,7 +141,7 @@ export class UserSnapshotService {
       [organizationId, input.userId || null, input.googleWorkspaceId, email, input.reason, JSON.stringify(body), input.takenBy || null],
     );
     logger.info('User snapshot taken', { organizationId, email, reason: input.reason, partial });
-    return { success: true, snapshot: r.rows[0] as UserSnapshotRow };
+    return { success: true, snapshot: r.rows[0] as UserSnapshotRow, licensesUnread };
   }
 
   /** Newest snapshot for a Helios user (by row id, then by email as a fallback). */

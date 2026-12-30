@@ -83,7 +83,7 @@ function storedId(text: string): string | null {
  * Helios and an alias of another's account. Every one of them is a row here,
  * the person it names most directly first (their id, then their Helios
  * address, then their outside account; a person who is there before one who
- * was deleted).
+ * was deleted; then by id, so the order is always the same).
  *
  * The people named are collected first and only those are looked at, and the
  * administrators are found through their roles: the work, and what the planner
@@ -149,7 +149,7 @@ export const FACTS_SQL = `
          COALESCE((SELECT owner_ids FROM live_admins), '{}') <@ ARRAY[t.account_id] AS no_other_owner,
          COALESCE((SELECT ids FROM live_admins), '{}') <@ ARRAY[t.account_id] AS no_other_admin
     FROM target t
-   ORDER BY t.by_id DESC, t.by_address DESC, t.rank NULLS LAST, t.deleted_at NULLS FIRST`;
+   ORDER BY t.by_id DESC, t.by_address DESC, t.rank NULLS LAST, t.deleted_at NULLS FIRST, t.person_id`;
 
 /**
  * The facts about acting, as `actorAccountId`, on each person `target` names
@@ -228,7 +228,8 @@ export async function assertTarget(
 
 /**
  * Route middleware: the target is the route parameter `param` (a person id
- * or an email). Put it after requirePermission. A person not found answers
+ * or an email), read once, by Express: the value checked here is the value the
+ * handler gets. Put it after requirePermission. A person not found answers
  * 404 here, before the handler runs. An id reaches the handler as it is
  * stored, however the caller wrote it, so the handler can compare it.
  */
@@ -239,12 +240,12 @@ export function guardTarget(param = 'userId', options: TargetOptions = {}): Requ
       refuseSignedOut(res);
       return;
     }
-    const raw = req.params[param];
-    const target = raw ? decodeURIComponent(String(raw)) : '';
+    const target = req.params[param] ?? '';
     const id = storedId(target.trim());
     if (id) req.params[param] = id;
     try {
-      const d = await checkTarget(actor, target, options);
+      // The database takes no NUL character, so no stored name has one.
+      const d = target.includes('\0') ? decideTarget([]) : await checkTarget(actor, target, options);
       if (!d.ok) {
         if (d.status !== 404) {
           logger.warn('Action on another account refused', { actor, code: d.code, path: req.path });

@@ -50,10 +50,15 @@ const stepLabels: Record<string, string> = {
   send_welcome_email: 'Send Welcome Email',
   finalize: 'Finalize Onboarding',
   // Offboarding steps
+  resolve_account: 'Find the Google Account',
+  snapshot_account: 'Take a Snapshot',
   transfer_drive_files: 'Transfer Drive Files',
   setup_email_forwarding: 'Setup Email Forwarding',
+  archive_mailbox: 'Archive the Mailbox',
+  stop_email_forwarding: 'Stop Email Forwarding Later',
+  setup_mailbox_delegation: 'Delegate the Mailbox',
   set_auto_reply: 'Set Auto Reply',
-  decline_future_meetings: 'Decline Future Meetings',
+  cancel_future_events: 'Decline Future Meetings',
   transfer_calendar_events: 'Transfer Calendar Events',
   remove_from_groups: 'Remove from Groups',
   remove_from_shared_drives: 'Remove from Shared Drives',
@@ -65,7 +70,8 @@ const stepLabels: Record<string, string> = {
   set_offboarding_signature: 'Set Offboarding Signature',
   wipe_mobile_devices: 'Wipe Mobile Devices',
   suspend_account: 'Suspend Account',
-  schedule_deletion: 'Schedule Account Deletion',
+  m365_offboard: 'Microsoft 365 Account',
+  schedule_account_deletion: 'Delete the Account Later',
   send_notifications: 'Send Notifications',
 };
 

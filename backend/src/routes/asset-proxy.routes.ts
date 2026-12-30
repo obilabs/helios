@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { db } from '../database/connection.js';
 import { fail, ok, serverError } from '../lib/api-reply.js';
 import { logger } from '../utils/logger.js';
+import { inBackground } from '../lib/background.js';
 import { mediaAssetCacheService } from '../services/media-asset-cache.service.js';
 import { mediaAssetStorageService } from '../services/media-asset-storage.service.js';
 import { ASSET_RESPONSE_HEADERS, sniffImageType } from '../lib/asset-images.js';
@@ -280,7 +281,7 @@ router.get(
       if (cached) {
         const type = sniffImageType(cached.data);
         if (!type) return notFound(res);
-        updateAccessStats(asset.id); // Don't await
+        inBackground('Asset access figures', updateAccessStats(asset.id));
         return sendImage(res, cached.data, type, 3600, 'HIT');
       }
 
@@ -309,8 +310,8 @@ router.get(
       const cacheTTL = settings?.cacheTtlSeconds || 3600;
 
       // Cache asynchronously (don't wait)
-      mediaAssetCacheService.set(token, file.data, type, cacheTTL);
-      updateAccessStats(asset.id);
+      inBackground('Asset cache', mediaAssetCacheService.set(token, file.data, type, cacheTTL));
+      inBackground('Asset access figures', updateAccessStats(asset.id));
 
       return sendImage(res, file.data, type, cacheTTL, 'MISS');
     } catch {

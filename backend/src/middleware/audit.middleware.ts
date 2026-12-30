@@ -22,6 +22,7 @@ import { auditRequestId } from '../lib/audited-change.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { auditEnrichment } from '../lib/audit-enrichment.js';
 import { logger } from '../utils/logger.js';
+import { inBackground } from '../lib/background.js';
 
 // Requests about a person: their body is kept as field names only. The
 // person is the row's target; values (names, addresses, phone numbers) would
@@ -289,7 +290,8 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
   };
 
   // Continue with request
-  res.on('finish', async () => {
+  res.on('finish', () => inBackground('Recording a request in the audit log', record()));
+  async function record(): Promise<void> {
     // Resolved HERE, not at middleware entry: req.user, req.apiKey and
     // req.mtpPairing are set by the route's auth middleware, which runs after
     // this middleware is entered.
@@ -340,7 +342,7 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
         ...(targetIdentifier ? { target: targetIdentifier } : {}),
       },
     }, 'audit.middleware');
-  });
+  }
 
   next();
 }

@@ -5,6 +5,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { body, validationResult } from 'express-validator';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { logger } from '../utils/logger.js';
+import { inBackground } from '../lib/background.js';
 import { db } from '../database/connection.js';
 import { AUDIT_REFUSAL, beginAudit } from '../lib/audited-change.js';
 import { addGroupMember, googleMemberRole, peopleByEmail, removeGroupMember, requestActor, requestContext } from '../lib/group-members.js';
@@ -279,7 +280,7 @@ router.post('/setup', requirePermission('admin:full'), refuseOldNames, [
       }).finally(() => {
         // Then the first login activity pull (the last 7 days), so the Login
         // Locations block has data without anyone opening Home.
-        syncScheduler.pullLoginActivity(organizationId);
+        inBackground('First login activity pull', syncScheduler.pullLoginActivity(organizationId));
         // And which features Google granted, so Settings can show it from day one.
         googleScopeGrants.check(organizationId).catch((): void => undefined);
       });

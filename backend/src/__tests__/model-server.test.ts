@@ -273,11 +273,11 @@ describe('an answer Helios cannot use', () => {
     expect(error.reason).toBe('unreadable');
   });
 
-  it('a failure while the connection takes the addresses fails the call', async () => {
+  it.each([['an error', new Error('their words')], ['nothing', undefined], ['null', null]])('a failure (%s) while the connection takes the addresses fails the call', async (_what, thrown) => {
     const server = await modelServer();
     const emit = net.Socket.prototype.emit;
     jest.spyOn(net.Socket.prototype, 'emit').mockImplementation(function (this: net.Socket, event: any, ...rest: any[]) {
-      if (event === 'lookup') throw new Error('their words');
+      if (event === 'lookup') throw thrown;
       return emit.call(this, event, ...rest);
     } as any);
     const error = await caught(callModelServer(`http://models.example.test:${server.port}/v1`, get, { resolve: names([LOOPBACK]).resolve }));
