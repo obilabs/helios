@@ -47,6 +47,8 @@ type Fields = Record<string, unknown>;
   const code = (res: request.Response) => [res.status, res.body?.error?.code];
   const keys = (method: string) => vendors.calls.filter((c) => c.method === method)
     .map((c) => c.args?.userKey ?? c.args?.memberKey ?? c.args?.requestBody?.email ?? c.args?.id);
+  /** How a question about an account ends. */
+  const confirmText = (source: string) => `${source === 'google_workspace' ? 'Whoever signs in with this Google account opens this person\'s Helios account. ' : ''}Confirm that it is this person's.`;
   const proxied = () => vendors.calls.filter((c) => c.vendor === 'proxy').map((c) => c.method);
   const at = (name: string) => `${name}-${randomUUID().slice(0, 8)}@${domain}`;
 
@@ -133,7 +135,7 @@ type Fields = Record<string, unknown>;
       const account = world.accountAt(at('real'), { name: { fullName: 'Real Name' }, aliases: [at('other')] });
       const asked = await refuses({ google_workspace_id: account.id }, [409, 'account_confirmation_required'], target);
       expect(asked.body.error).toMatchObject({
-        message: `This is the Google Workspace account ${account.primaryEmail} (Real Name), not ${target.email}. It also has the address ${account.aliases[0]}. Confirm that it is this person's.`,
+        message: `This is the Google Workspace account ${account.primaryEmail} (Real Name), not ${target.email}. It also has the address ${account.aliases[0]}. ${confirmText('google_workspace')}`,
         details: {
           source: 'google_workspace', external_id: account.id, email: account.primaryEmail, display_name: 'Real Name',
           other_addresses: account.aliases, confirm_field: 'confirm_google_workspace_email',
@@ -242,9 +244,9 @@ type Fields = Record<string, unknown>;
       const address = person.email.replace('wrong', 'right');
       const error = await asked(person, { [id]: right, [confirm]: address });
       expect(error.message).toBe(`This is the ${name} account ${address} (Stand In), not ${person.email}. `
-        + `This person is linked to ${person.email} (Stand In) now, and will no longer be. Confirm that it is this person's.`);
+        + `This person is linked to ${person.email} (Stand In) now, and will no longer be. ${confirmText(source)}`);
       expect(error.details).toEqual({
-        source, external_id: right, email: address, display_name: 'Stand In', other_addresses: [], confirm_field: confirm,
+        source, external_id: right, email: address, display_name: 'Stand In', other_addresses: [], confirm_field: confirm, account_suspended: false,
         replaces: { external_id: before[source], email: person.email, display_name: 'Stand In' }, confirm_link_changes: [before[source]],
       });
       for (const changes of [[], ['yes'], [right], before[source], [person.id]]) {
@@ -267,7 +269,7 @@ type Fields = Record<string, unknown>;
         vendors.clear();
         const error = await asked(person, { [id]: held[source], [confirm]: holder.email });
         expect(error.message).toBe(`This is the ${name} account ${holder.email} (Stand In), not ${person.email}. `
-          + `holder Test (${state === 'deleted here' ? 'deleted in Helios' : holder.email}) is linked to it now, and will no longer be. Confirm that it is this person's.`);
+          + `holder Test (${state === 'deleted here' ? 'deleted in Helios' : holder.email}) is linked to it now, and will no longer be. ${confirmText(source)}`);
         expect(error.details).toMatchObject({
           taken_from: [{ id: holder.id, name: 'holder Test', email: holder.email, deleted_at: state === 'deleted here' ? expect.any(String) : null }], confirm_link_changes: [holder.id],
         });
@@ -308,7 +310,7 @@ type Fields = Record<string, unknown>;
       own.primaryEmail = at('elsewhere');
       const right = world.accountAt(person.email);
       const error = await asked(person, { google_workspace_id: right.id });
-      expect(error.message).toBe(`This is the Google Workspace account ${person.email} (Stand In). This person is linked to ${own.primaryEmail} (Stand In) now, and will no longer be. Confirm that it is this person's.`);
+      expect(error.message).toBe(`This is the Google Workspace account ${person.email} (Stand In). This person is linked to ${own.primaryEmail} (Stand In) now, and will no longer be. ${confirmText('google_workspace')}`);
     });
 
     it.each(SOURCES)('%s: everyone it concerns is under the target rule, and a refusal names nobody', async (source) => {
@@ -381,7 +383,7 @@ type Fields = Record<string, unknown>;
       const store = async (person: TestPerson, externalId: string, was: { replaces?: string; takenFrom?: string[] } = {}, source: Source = 'google_workspace') => {
         const { storeAccountLink } = await import('../../lib/account-link.js');
         const { db } = await import('../../database/connection.js');
-        return db.inTransaction(() => storeAccountLink(org, person.id, { source, externalId, email: person.email, replaces: was.replaces ?? null, takenFrom: was.takenFrom ?? [] }));
+        return db.inTransaction(() => storeAccountLink(org, person.id, { source, externalId, email: person.email, replaces: was.replaces ?? null, takenFrom: was.takenFrom ?? [], suspends: false }));
       };
 
       it('only while the links are what was confirmed; nothing is let go otherwise', async () => {
@@ -415,7 +417,7 @@ type Fields = Record<string, unknown>;
         const done: string[] = [];
         let next: Promise<unknown> = Promise.resolve();
         await db.transaction(async (client) => {
-          await storeAccountLink(org, first.id, { source: 'google_workspace', externalId: '810001', email: first.email, replaces: null, takenFrom: [] }, client);
+          await storeAccountLink(org, first.id, { source: 'google_workspace', externalId: '810001', email: first.email, replaces: null, takenFrom: [], suspends: false }, client);
           next = store(second, '810002').then(() => done.push('second'));
           const waits = async () => (await world.db.query(
             `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
@@ -537,9 +539,9 @@ type Fields = Record<string, unknown>;
 
     it('block: every step carries the account\'s id, or its primary address where Google takes only an address', async () => {
       const person = await sharesAddress();
-      const receiver = await world.person('receiver', { google: true });
+      const [receiver, delegate] = [await world.person('receiver', { google: true }), await world.person('delegate', { google: true })];
       const res = await post(world.admin, `organization/users/${person.id}/block`, {
-        delegate_to: world.admin.email, data_transfer: { enabled: true, transfer_to: receiver.email, items: ['drive'] },
+        delegate_to: delegate.email, data_transfer: { enabled: true, transfer_to: receiver.email, items: ['drive'] },
       });
       expect(res.status).toBe(200);
       const user = `admin/directory/v1/users/${person.googleId}`;
@@ -757,6 +759,8 @@ type Fields = Record<string, unknown>;
       const [first, second, alone] = [await world.person('first'), await world.person('second'), await world.person('alone')];
       const both = world.accountAt(first.email, { aliases: [second.email] });
       const plain = world.accountAt(alone.email, { aliases: [at('unknown')] });
+      // A small directory: a sync takes its time for each account of the tests before this one.
+      for (const id of [...vendors.google.keys()]) if (![both.id, plain.id, world.connectedAdmin.id].includes(id)) vendors.google.delete(id);
       const res = await post(world.admin, 'google-workspace/sync-now', { organization_id: org });
       expect(res.status).toBe(200);
       expect(res.body.data.not_linked).toContain(first.email);

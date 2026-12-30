@@ -10,8 +10,8 @@
  *   3. it is not the Google admin Helios connects with;
  *   4. the target rule allows every person the account's id or addresses name;
  *   5. when the account is not plainly this person's (another address, or an
- *      address someone else has in Helios), the caller confirms it by naming
- *      its address;
+ *      address someone else has in Helios), or is suspended at the vendor, the
+ *      caller confirms it by naming its address;
  *   6. a link is corrected the same way: when the person has another account
  *      there, or someone else is linked to this one, the target rule is asked
  *      about them and about everyone the account that is let go names, and the
@@ -24,7 +24,7 @@
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { microsoftGraphService } from '../services/microsoft-graph.service.js';
-import { decideTarget, targetFacts, type TargetFacts } from './account-guard.js';
+import { askedOf, decideTarget, peopleNamed, type TargetFacts } from './account-guard.js';
 import type { PlatformSource, Queryable } from './person-store.js';
 import { asGoogleAccountId, asMicrosoftAccountId, readMicrosoftAccount } from './vendor-account.js';
 
@@ -50,6 +50,8 @@ export interface CheckedAccount {
   readonly replaces: string | null;
   /** The people linked to this account until now; let go with this link. */
   readonly takenFrom: string[];
+  /** The account is suspended at the vendor, and the person with it in Helios. */
+  readonly suspends: boolean;
 }
 
 export interface LinkRefusal {
@@ -71,6 +73,8 @@ export interface LinkRequest {
   /** The person the account is for; null while they are being created. */
   personId: string | null;
   personEmail: string | null;
+  /** The same request links a Google Workspace account to the person. */
+  withGoogle?: boolean;
   /** Helios found this account itself, in place of the person's own that is gone: it is never taken from someone else. */
   inPlaceOfGone?: boolean;
   /** The account's address, as the caller confirmed it. */
@@ -120,6 +124,29 @@ async function accountLetGo(organizationId: string, source: PlatformSource, held
   return { externalId: held.external_id, email: answer.addresses[0]!, displayName: answer.displayName, names: [...onRecord.names, ...answer.addresses] };
 }
 
+/**
+ * What an account that is suspended at the vendor does to the person in Helios,
+ * as a directory sync would file it: a disabled Microsoft account suspends only
+ * a person Microsoft alone holds, and the only active owner keeps their access.
+ */
+async function suspensionOf({ organizationId, source, personId, withGoogle }: LinkRequest): Promise<{ applies: boolean; said: string }> {
+  const suspended = `It is suspended in ${PLATFORMS[source].name}`;
+  const now = personId ? (await db.query(
+    `SELECT a.status, helios_is_last_active_owner(a.id) AS only_owner,
+            EXISTS (SELECT 1 FROM platform_accounts g
+                     WHERE g.organization_id = $2 AND g.person_id = $1::uuid AND g.source = 'google_workspace' AND g.platform_state <> 'deleted') AS has_google
+       FROM people p LEFT JOIN accounts a ON a.person_id = p.id
+      WHERE p.id = $1::uuid`,
+    [personId, organizationId],
+  )).rows[0] : { status: 'active' };
+  if (source === 'microsoft_365' && (withGoogle || now?.has_google)) {
+    return { applies: false, said: `${suspended}. This person also has a Google Workspace account, so nothing changes for them in Helios.` };
+  }
+  if (now?.only_owner) return { applies: true, said: `${suspended}. This person is the only active owner, so they stay active in Helios.` };
+  const active = !!now?.status && now.status !== 'suspended';
+  return { applies: true, said: `${suspended}${active ? ', so this person will be suspended in Helios too' : ''}.` };
+}
+
 export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer> {
   const { organizationId, actorAccountId, source, personId } = request;
   const platform = PLATFORMS[source];
@@ -141,17 +168,15 @@ export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer
   // Everyone else this account's id or one of its addresses names, under the target rule.
   const others = new Map<string, TargetFacts>();
   const refusedByName = async (names: string[]): Promise<LinkRefusal | null> => {
-    for (const name of names) {
-      for (const facts of await targetFacts(actorAccountId, name)) {
-        if (facts.personId !== personId) others.set(facts.personId, facts);
-      }
+    for (const facts of await peopleNamed(actorAccountId, names)) {
+      if (facts.personId !== personId) others.set(facts.personId, facts);
     }
     if (others.has(actorAccountId)) {
       return refusal(403, 'own_account', 'This is your own account. It cannot be linked to someone else.');
     }
     const decision = others.size > 0 ? decideTarget([...others.values()]) : { ok: true };
     return decision.ok ? null
-      : refusal(decision.status!, decision.code!, `This ${platform.name} account belongs to someone whose account you cannot change.`);
+      : refusal(decision.status!, decision.code!, `This ${platform.name} account belongs to someone whose account you cannot change. ${askedOf(decision.code)}`);
   };
 
   // What Helios knows already needs no vendor.
@@ -178,8 +203,10 @@ export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer
   const named = await refusedByName(answer.addresses);
   if (named) return named;
 
+  const suspension = answer.suspended ? await suspensionOf(request) : null;
   const link: CheckedAccount = {
     source, externalId, email, replaces: held?.external_id ?? null, takenFrom: holders.map((h) => h.id),
+    suspends: suspension?.applies ?? false,
   };
 
   // The account that is let go: the people it names are asked about too.
@@ -188,12 +215,10 @@ export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer
   if (correcting && !old) {
     return refusal(502, 'upstream_error', `Helios could not look up the ${platform.name} account this person is linked to now. ${nothingSaved} Try again.`);
   }
-  for (const name of old?.names ?? []) {
-    const people = (await targetFacts(actorAccountId, name)).filter((facts) => facts.personId !== personId);
-    const decision = people.length > 0 ? decideTarget(people) : { ok: true };
-    if (!decision.ok) {
-      return refusal(decision.status!, decision.code!, `The ${platform.name} account this person is linked to now also belongs to someone whose account you cannot change. ${nothingSaved}`);
-    }
+  const alsoTheirs = (await peopleNamed(actorAccountId, old?.names ?? [])).filter((facts) => facts.personId !== personId);
+  const mayLetGo = alsoTheirs.length > 0 ? decideTarget(alsoTheirs) : { ok: true };
+  if (!mayLetGo.ok) {
+    return refusal(mayLetGo.status!, mayLetGo.code!, `The ${platform.name} account this person is linked to now also belongs to someone whose account you cannot change. ${askedOf(mayLetGo.code)} ${nothingSaved}`);
   }
 
   const said = (address: string, name: string | null) => (name ? `${address} (${name})` : address);
@@ -202,7 +227,7 @@ export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer
   const letGo = [...(old ? [old.externalId] : []), ...link.takenFrom];
   const confirmedChanges = new Set((Array.isArray(request.confirmedChanges) ? request.confirmedChanges : []).map(String));
   const confirmed = String(request.confirmedEmail ?? '').trim().toLowerCase() === email && letGo.every((id) => confirmedChanges.has(id));
-  if (!confirmed && (!sameAddress || others.size > 0 || letGo.length > 0)) {
+  if (!confirmed && (!sameAddress || others.size > 0 || letGo.length > 0 || suspension)) {
     const otherAddresses = answer.addresses.slice(1);
     return refusal(409, 'account_confirmation_required', [
       `This is the ${platform.name} account ${said(email, answer.displayName)}${sameAddress ? '' : `, not ${request.personEmail || 'an address of this person'}`}.`,
@@ -210,10 +235,12 @@ export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer
       alsoNamed ? 'One of its addresses is another person\'s in Helios.' : '',
       ...holders.map((h) => `${said(h.name || h.email || 'Someone', h.deleted_at ? 'deleted in Helios' : h.name ? h.email : null)} is linked to it now, and will no longer be.`),
       old ? `This person is linked to ${said(old.email || old.externalId, old.displayName)} now, and will no longer be.` : '',
+      suspension?.said ?? '',
+      source === 'google_workspace' ? 'Whoever signs in with this Google account opens this person\'s Helios account.' : '',
       'Confirm that it is this person\'s.',
     ].filter(Boolean).join(' '), {
       source, external_id: externalId, email, display_name: answer.displayName,
-      other_addresses: otherAddresses, confirm_field: platform.confirmField,
+      other_addresses: otherAddresses, confirm_field: platform.confirmField, account_suspended: !!suspension,
       ...(old ? { replaces: { external_id: old.externalId, email: old.email, display_name: old.displayName } } : {}),
       ...(holders.length ? { taken_from: holders } : {}),
       ...(letGo.length ? { confirm_link_changes: letGo } : {}),
@@ -240,8 +267,11 @@ export class AccountLinkTakenError extends Error {
  * Files a checked account as the person's, and lets go of the links it was
  * checked against, in one statement: it writes only while the person's link and
  * the account's holders are still those, so nobody ends with two accounts and no
- * account with two people. The state of an account Helios had marked deleted
- * becomes active: the vendor has just answered for it. Call it in a transaction.
+ * account with two people. A record of an account the person had and that is
+ * gone is let go too, so nothing is left to come back beside this one. The
+ * account's state is the one the vendor just answered, and a suspended account
+ * suspends the person with it (database trigger platform_accounts_follow). Call
+ * it in a transaction.
  */
 export async function storeAccountLink(
   organizationId: string, personId: string, link: CheckedAccount, q: Queryable = db,
@@ -263,21 +293,20 @@ export async function storeAccountLink(
        UPDATE platform_accounts SET person_id = NULL
         WHERE EXISTS (SELECT 1 FROM unchanged)
           AND id IN (SELECT id FROM known
-                      WHERE external_id <> $3 AND person_id IS NOT NULL
-                        AND ($6::text IS NOT NULL OR lower(external_id) = lower($3)))
+                      WHERE external_id <> $3 AND person_id IS NOT NULL)
        RETURNING id)
-     INSERT INTO platform_accounts (organization_id, source, external_id, person_id, email, state_changed_at, last_synced_at)
-     SELECT $1, $2, $3, $4::uuid, $5, now(), now() FROM unchanged WHERE (SELECT count(*) FROM let_go) >= 0
+     INSERT INTO platform_accounts (organization_id, source, external_id, person_id, email, platform_state, state_changed_at, last_synced_at)
+     SELECT $1, $2, $3, $4::uuid, $5, $8, now(), now() FROM unchanged WHERE (SELECT count(*) FROM let_go) >= 0
      ON CONFLICT (organization_id, source, external_id) DO UPDATE SET
        person_id = EXCLUDED.person_id,
        email = COALESCE(EXCLUDED.email, platform_accounts.email),
-       platform_state = CASE WHEN platform_accounts.platform_state = 'deleted' THEN 'active' ELSE platform_accounts.platform_state END,
-       state_changed_at = CASE WHEN platform_accounts.platform_state = 'deleted' THEN now() ELSE platform_accounts.state_changed_at END,
+       platform_state = EXCLUDED.platform_state,
+       state_changed_at = CASE WHEN platform_accounts.platform_state <> EXCLUDED.platform_state THEN now() ELSE platform_accounts.state_changed_at END,
        last_synced_at = EXCLUDED.last_synced_at
      WHERE platform_accounts.person_id IS NULL OR platform_accounts.person_id = EXCLUDED.person_id
         OR platform_accounts.person_id = ANY($7::uuid[])
      RETURNING id`,
-    [organizationId, source, externalId, personId, link.email, replaces, link.takenFrom],
+    [organizationId, source, externalId, personId, link.email, replaces, link.takenFrom, link.suspends ? 'suspended' : 'active'],
   ).catch((error: any) => {
     if (error?.code !== '23505') throw error;
     throw new AccountLinkTakenError('already_linked', linkedMeanwhile(source));

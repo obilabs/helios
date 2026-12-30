@@ -95,7 +95,7 @@ export interface LinkResult {
   restored: boolean;
   stateChanged: boolean;
   /** Why nothing was written (personId null). `several_people`: its addresses name more than one person. */
-  skipped?: 'email_held' | 'several_people';
+  skipped?: 'email_held' | 'several_people' | 'person_has_another';
 }
 
 function isUniqueViolation(e: any): boolean {
@@ -125,7 +125,10 @@ export async function linkDirectoryAccount(input: DirectoryAccount, q: Queryable
   // 1. The platform account already names a person.
   const linked = await q.query(
     `SELECT pa.person_id, pa.platform_state, pd.id, pd.email, pd.deleted_at, pd.deleted_reason,
-            (pd.google_workspace_id IS NOT NULL) AS has_google
+            (pd.google_workspace_id IS NOT NULL) AS has_google,
+            EXISTS (SELECT 1 FROM platform_accounts other
+                     WHERE other.person_id = pa.person_id AND other.source = pa.source AND other.id <> pa.id
+                       AND other.platform_state <> 'deleted') AS has_another
        FROM platform_accounts pa
        LEFT JOIN person_directory pd ON pd.id = pa.person_id
       WHERE pa.organization_id = $1 AND pa.source = $2 AND pa.external_id = $3`,
@@ -133,6 +136,15 @@ export async function linkDirectoryAccount(input: DirectoryAccount, q: Queryable
   );
   const row = linked.rows[0];
   const previousState: string | null = row?.platform_state ?? null;
+  // An account that was gone is listed again, but its person has another one by
+  // now: a person has one account on a platform, so an administrator decides.
+  if (row?.has_another && previousState === 'deleted') {
+    logger.warn('Platform account not linked again: its person has another account on this platform', {
+      source, externalId, email, personId: row.person_id,
+    });
+    result.skipped = 'person_has_another';
+    return result;
+  }
   let person: MatchedPerson | null = row?.id ? row : null;
 
   // 2. No person through the platform id: a live person with this email who

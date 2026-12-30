@@ -14,6 +14,7 @@ export const SYNC_ERROR = {
   notFound: 'User not found or inactive',
   noAssignment: 'No signature template assigned',
   noTemplate: 'Template not found',
+  noMailbox: 'This person is not linked to a Google Workspace account, so there is no mailbox for the signature.',
   renderFailed: 'The template could not be filled in for this person.',
   deployFailed: 'Gmail did not accept the signature. Check that Google Workspace is connected and that this person has a mailbox.',
   removeFailed: 'The signature could not be removed from Gmail. Check that Google Workspace is connected and that this person has a mailbox.',

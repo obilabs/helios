@@ -12,11 +12,12 @@ import { googleWorkspaceService } from '../services/google-workspace.service.js'
 import { AuditActions } from '../services/security-audit.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { AUDIT_REFUSAL, beginAudit } from './audited-change.js';
+import type { GooglePrimaryAddress } from './vendor-account.js';
 
 export async function changeMailDelegation(
   req: Request,
   change: 'add' | 'remove',
-  mailbox: string,
+  mailbox: GooglePrimaryAddress,
   delegateEmail: string
 ): Promise<{ success: boolean; error?: string }> {
   const organizationId = req.user?.organizationId as string;

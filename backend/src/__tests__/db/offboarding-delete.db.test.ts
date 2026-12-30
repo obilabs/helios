@@ -548,7 +548,7 @@ run('An offboarding that deletes the account (real database)', () => {
       await processDue();
       const other = await person('other');
       const { storeAccountLink } = await import('../../lib/account-link.js');
-      await db.inTransaction(() => storeAccountLink(org, leaver.id, { source: 'google_workspace', externalId: other.googleId, email: other.email, replaces: leaver.googleId, takenFrom: [other.id] }));
+      await db.inTransaction(() => storeAccountLink(org, leaver.id, { source: 'google_workspace', externalId: other.googleId, email: other.email, replaces: leaver.googleId, takenFrom: [other.id], suspends: false }));
       expect((await settle(id)).status).toBe('completed');
       expect([directory.get(other.googleId)!.suspended, count()]).toEqual([true, { passwords: 2, signOuts: 2, transfers: 0 }]);
     });

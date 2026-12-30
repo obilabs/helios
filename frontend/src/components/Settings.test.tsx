@@ -97,7 +97,7 @@ describe('a Google sync', () => {
     await user.click(await screen.findByRole('button', { name: 'Sync Now' }));
     expect(await screen.findByText('Total users: 2')).toBeInTheDocument();
   };
-  const LINE = /^Not linked, because their addresses belong to more than one person: /;
+  const LINE = /^Not linked, because their addresses belong to more than one person or their person has another account now: /;
 
   it('names the accounts it left alone', async () => {
     await sync(['a@example.com', 'b@example.com']);

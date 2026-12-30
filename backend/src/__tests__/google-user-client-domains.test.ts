@@ -30,6 +30,7 @@ const OUTSIDE = at('ceo', OTHER_DOMAIN);
 const TWO_AT = `${OUTSIDE}@${ORG_DOMAIN}`;
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const PERSON_ID = '33333333-3333-4333-8333-333333333333';
+const GOOGLE_ID = '100000000000000000001';
 const CREDS = { project_id: 'proj', client_email: 'sa@proj.iam.example', private_key: 'not-a-key' };
 
 const query = fn();
@@ -70,7 +71,12 @@ jest.unstable_mockModule('google-auth-library', () => ({ JWT: recordJwt }));
 jest.unstable_mockModule('googleapis', () => ({
   google: {
     auth: { JWT: recordJwt },
-    admin: jest.fn(() => ({ domains: { list: domainsList }, users: api('admin.users') })),
+    admin: jest.fn(() => ({
+      domains: { list: domainsList },
+      users: { list: api('admin.users.list'), get: async ({ userKey }: { userKey: string }) => ({
+        data: userKey === STORED_ADMIN ? { id: '100000000000000000009', primaryEmail: STORED_ADMIN } : { id: GOOGLE_ID, primaryEmail: personEmail },
+      }) },
+    })),
     gmail: jest.fn(() => api('gmail')),
     drive: jest.fn(() => api('drive')),
     calendar: jest.fn(() => api('calendar')),
@@ -112,7 +118,7 @@ function app(): Express {
 }
 const SETTINGS = `/api/v1/organization/users/${PERSON_ID}/email-settings`;
 
-/** The person row's email: a technician with people:write can set it to anything. */
+/** The person's address, in Helios and as Google gives it for their linked account. */
 let personEmail: string;
 /** organizations.domain (the Drive audit counts it as one of the organization's own). */
 let orgDomain: string;
@@ -136,6 +142,7 @@ beforeEach(() => {
       return { rows: [{ service_account_key: 'stored', admin_email: STORED_ADMIN, domain: ORG_DOMAIN }] };
     }
     if (sql.includes('FROM gw_synced_users') && sql.includes('is_suspended')) return { rows: syncedUsers };
+    if (sql.includes('FROM platform_accounts')) return { rows: [{ external_id: GOOGLE_ID }] };
     if (sql.includes('FROM person_directory')) {
       return { rows: [{ id: PERSON_ID, email: personEmail, first_name: 'Pat', last_name: 'Lee' }] };
     }
@@ -150,7 +157,7 @@ beforeEach(() => {
 /** Tokens minted for anyone but the stored admin (who reads the domain list). */
 const personSubjects = () => minted.filter((s) => s !== STORED_ADMIN);
 
-describe('email settings for a person whose stored address is outside the workspace', () => {
+describe('email settings for a person whose account is outside the workspace\'s domains', () => {
   it('POST: forwarding is refused with 403, no token for the address, Gmail not called', async () => {
     personEmail = OUTSIDE;
     const res = await request(app()).post(SETTINGS).send({ forwarding: { enabled: true, forward_to: PAT } });
@@ -180,10 +187,10 @@ describe('email settings for a person whose stored address is outside the worksp
     expect(userCalls).toEqual([]);
   });
 
-  it('POST: a person with no address is refused, not acted on as the stored admin', async () => {
+  it('POST: an account Google gives no address for is refused, not acted on as the stored admin', async () => {
     personEmail = '';
     const res = await request(app()).post(SETTINGS).send({ forwarding: { enabled: false } });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(502);
     expect(userCalls).toEqual([]);
   });
 
@@ -229,8 +236,8 @@ describe('a refused email-settings request is recorded in the audit log', () => 
     expect(refusedRow()).toMatchObject({ action: 'settings.email.update', outcome: 'blocked', targetId: PERSON_ID, errorCode: 'impersonation_refused' });
   });
 
-  it('an empty or malformed address is recorded too (it logged nothing before)', async () => {
-    for (const who of ['', TWO_AT, 'no-at-sign']) {
+  it('a malformed address is recorded too (it logged nothing before)', async () => {
+    for (const who of [TWO_AT, 'no-at-sign']) {
       auditLog.mockReset();
       personEmail = who;
       const res = await request(app()).get(SETTINGS);
@@ -254,7 +261,7 @@ describe('a refused email-settings request is recorded in the audit log', () => 
 });
 
 describe('the Google Workspace service builds no per-person client outside the workspace', () => {
-  const calls: Array<[string, (who: string) => Promise<{ success: boolean }>]> = [
+  const calls: Array<[string, (who: any) => Promise<{ success: boolean }>]> = [
     ['setupEmailForwarding', (who) => googleWorkspaceService.setupEmailForwarding(ORG_ID, who, PAT)],
     ['disableEmailForwarding', (who) => googleWorkspaceService.disableEmailForwarding(ORG_ID, who)],
     ['setVacationResponder', (who) => googleWorkspaceService.setVacationResponder(ORG_ID, who, { subject: 's', body: 'b' })],
@@ -281,7 +288,7 @@ describe('the Google Workspace service builds no per-person client outside the w
   }
 
   it('a person on a verified secondary domain is acted on as themselves (control)', async () => {
-    const r = await googleWorkspaceService.setupEmailForwarding(ORG_ID, ALIAS_PERSON, PAT);
+    const r = await googleWorkspaceService.setupEmailForwarding(ORG_ID, ALIAS_PERSON as any, PAT);
     expect(r.success).toBe(true);
     expect(personSubjects()).toEqual([ALIAS_PERSON]);
   });

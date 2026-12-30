@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, UserPlus, X, Mail, AlertTriangle } from 'lucide-react';
 import { authFetch, apiPath, messageOf } from '../config/api';
-import { loadDelegations, type DelegationChange } from '../lib/organizationSettings';
+import { loadDelegations, type DelegationChange, type DelegationList } from '../lib/organizationSettings';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './Delegations.css';
 import { errorText } from '../lib/errorText';
@@ -18,6 +18,7 @@ interface MailboxDelegation { mailbox: string; delegates: Delegate[]; }
 export default function Delegations() {
   const [rows, setRows] = useState<MailboxDelegation[]>([]);
   const [checked, setChecked] = useState(0);
+  const [notChecked, setNotChecked] = useState<NonNullable<DelegationList['errors']>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mailbox, setMailbox] = useState('');
@@ -32,6 +33,7 @@ export default function Delegations() {
       const list = await loadDelegations();
       setRows(list.delegations || []);
       setChecked(list.mailboxes_checked || 0);
+      setNotChecked(list.errors || []);
     } catch (e: unknown) {
       setError(messageOf(e, 'Failed to load delegations'));
     } finally {
@@ -113,7 +115,7 @@ export default function Delegations() {
 
       {loading ? (
         <div className="deleg-loading">Checking mailboxes…</div>
-      ) : rows.length === 0 ? (
+      ) : error && checked === 0 ? null : rows.length === 0 ? (
         <div className="deleg-empty"><Mail size={20} /> No mailboxes have delegates{checked ? ` (checked ${checked})` : ''}. Add one above.</div>
       ) : (
         <div className="deleg-list">
@@ -133,6 +135,15 @@ export default function Delegations() {
             </div>
           ))}
         </div>
+      )}
+
+      {!loading && notChecked.length > 0 && (
+        <details className="deleg-not-checked">
+          <summary>{notChecked.length} mailbox{notChecked.length === 1 ? '' : 'es'} could not be checked</summary>
+          <ul>
+            {notChecked.map((n) => <li key={n.mailbox}>{n.mailbox}: {n.error}</li>)}
+          </ul>
+        </details>
       )}
 
       {/* Remove Delegate Confirmation */}

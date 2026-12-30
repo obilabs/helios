@@ -76,7 +76,7 @@ export interface PersonDetails {
  * lib/person-notices.ts). Never carries a password.
  */
 export interface PersonNotice {
-  action: 'create' | 'delete' | 'restore';
+  action: 'create' | 'delete' | 'restore' | 'link';
   code: string;
   message: string;
   created_at: string;

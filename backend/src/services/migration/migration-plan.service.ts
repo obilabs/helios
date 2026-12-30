@@ -5,6 +5,7 @@ import { googleWorkspaceService } from '../google-workspace.service.js';
 import { microsoftGraphService } from '../microsoft-graph.service.js';
 import { purposeFromMicrosoft, type AccountPurpose } from '../../lib/account-purpose.js';
 import { linkDirectoryAccount } from '../../lib/directory-link.js';
+import { createdGoogleAccount } from '../../lib/vendor-account.js';
 import { retiredPlanName } from '../../lib/platform-names.js';
 
 /**
@@ -542,10 +543,11 @@ export class MigrationPlanService {
             t.destination_type,
           );
         }
-        if (t.destination_type === 'delegated') {
+        const mailbox = createdGoogleAccount(res.userId, t.target_google_email)?.primaryEmail;
+        if (t.destination_type === 'delegated' && mailbox) {
           for (const d of t.delegates || []) {
             try {
-              await googleWorkspaceService.addGmailDelegate(organizationId, t.target_google_email, d);
+              await googleWorkspaceService.addGmailDelegate(organizationId, mailbox, d);
             } catch { /* best-effort delegation */ }
           }
         }

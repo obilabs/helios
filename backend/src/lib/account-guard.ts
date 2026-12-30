@@ -175,6 +175,24 @@ export async function targetFacts(actorAccountId: string, target: string, q: Que
   });
 }
 
+/**
+ * Everyone these names belong to, each once: for an outside account, whose id
+ * and every address can each name someone. The person named first is first.
+ */
+export async function peopleNamed(actorAccountId: string, names: Iterable<string>, q: Queryable = db): Promise<TargetFacts[]> {
+  const people = new Map<string, TargetFacts>();
+  for (const name of new Set(names)) {
+    for (const facts of await targetFacts(actorAccountId, name, q)) {
+      if (!people.has(facts.personId)) people.set(facts.personId, facts);
+    }
+  }
+  return [...people.values()];
+}
+
+/** Who a refused change is for, by the refusal's code: a sentence to put after it. */
+export const askedOf = (code: string | undefined): string =>
+  (code === 'admin_only' ? 'An owner or administrator can do this.' : 'An owner can do this.');
+
 /** Said when the refusal is about someone other than the person named most directly. It does not say who. */
 const SHARED_ADDRESS = 'This address also belongs to someone else, and this cannot be done to them. Name the person by their id.';
 

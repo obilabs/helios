@@ -15,6 +15,7 @@ import { googleWorkspaceService } from './google-workspace.service.js';
 import { signatureTemplateService } from './signature-template.service.js';
 import { signatureAssignmentService } from './signature-assignment.service.js';
 import crypto from 'crypto';
+import { linkedMailbox } from '../lib/mailbox-account.js';
 import { SYNC_ERROR, servedSyncError } from '../lib/signature-sync-errors.js';
 
 type SyncStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'error' | 'skipped';
@@ -55,6 +56,17 @@ interface BatchSyncResult {
 class SignatureSyncService {
   private readonly MAX_RETRIES = 3;
   private readonly BATCH_SIZE = 10;
+
+  /**
+   * Puts a signature in the mailbox of the person's linked Google Workspace
+   * account, at the address Google gives for it now (lib/mailbox-account.ts).
+   * `noMailbox`: no account is linked, so nothing was sent.
+   */
+  private async setInGmail(organizationId: string, personId: string, html: string): Promise<{ success: boolean; noMailbox?: boolean }> {
+    const answer = await linkedMailbox(organizationId, personId);
+    if (answer.ok === false) return { success: false, noMailbox: answer.code === 'not_linked' };
+    return googleWorkspaceService.setUserSignature(organizationId, answer.mailbox.address, html);
+  }
 
   /**
    * Sync a single user's signature to Gmail
@@ -104,13 +116,13 @@ class SignatureSyncService {
         // and never touches a signature Helios did not deploy.
         const deployed = await this.getUserSyncStatus(userId);
         if (deployed?.current_template_id && deployed.google_signature_hash) {
-          const removal = await googleWorkspaceService.setUserSignature(organizationId, userEmail, '');
+          const removal = await this.setInGmail(organizationId, userId, '');
           if (!removal.success) {
             const attempts = (deployed.sync_attempts || 0) + 1;
             const newStatus: SyncStatus = attempts >= this.MAX_RETRIES ? 'failed' : 'pending';
             await this.updateUserSyncStatus(userId, organizationId, {
               syncStatus: newStatus,
-              syncError: SYNC_ERROR.removeFailed,
+              syncError: removal.noMailbox ? SYNC_ERROR.noMailbox : SYNC_ERROR.removeFailed,
               syncAttempts: attempts,
             });
             return {
@@ -118,7 +130,7 @@ class SignatureSyncService {
               person_id: userId,
               person_email: userEmail,
               status: newStatus,
-              error: SYNC_ERROR.removeFailed,
+              error: removal.noMailbox ? SYNC_ERROR.noMailbox : SYNC_ERROR.removeFailed,
             };
           }
           logger.info('Removed the deployed signature from Gmail', { organizationId });
@@ -232,11 +244,7 @@ class SignatureSyncService {
       }
 
       // Deploy to Gmail
-      const deployResult = await googleWorkspaceService.setUserSignature(
-        organizationId,
-        userEmail,
-        renderedHtml
-      );
+      const deployResult = await this.setInGmail(organizationId, userId, renderedHtml);
 
       if (!deployResult.success) {
         const attempts = (currentStatus?.sync_attempts || 0) + 1;
@@ -244,7 +252,7 @@ class SignatureSyncService {
 
         await this.updateUserSyncStatus(userId, organizationId, {
           syncStatus: newStatus,
-          syncError: SYNC_ERROR.deployFailed,
+          syncError: deployResult.noMailbox ? SYNC_ERROR.noMailbox : SYNC_ERROR.deployFailed,
           syncAttempts: attempts,
         });
 
@@ -253,7 +261,7 @@ class SignatureSyncService {
           person_id: userId,
           person_email: userEmail,
           status: newStatus,
-          error: SYNC_ERROR.deployFailed,
+          error: deployResult.noMailbox ? SYNC_ERROR.noMailbox : SYNC_ERROR.deployFailed,
         };
       }
 

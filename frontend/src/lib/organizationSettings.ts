@@ -66,8 +66,10 @@ export interface DelegationChange {
 
 export interface DelegationList {
   delegations: Array<{ mailbox: string; delegates: Array<{ email: string; verification_status: string }> }>;
+  /** The mailboxes whose delegates were read. */
   mailboxes_checked: number;
-  errors?: unknown[];
+  /** The mailboxes that could not be read, and why. */
+  errors?: Array<{ mailbox: string; error: string }>;
 }
 
 export function loadDelegations(): Promise<DelegationList> {

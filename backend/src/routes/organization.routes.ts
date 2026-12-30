@@ -21,9 +21,7 @@ import { activityTracker } from '../services/activity-tracker.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { auditRequestId, beginAudit, closeAuditOnFinish, AUDIT_REFUSAL } from '../lib/audited-change.js';
 import { changeMailDelegation } from '../lib/mail-delegation.js';
-import {
-  delegationSubject, forgetAllowedImpersonationDomains, inWorkspaceDomains, personSubject, type SubjectRefusal,
-} from '../lib/google-delegation-subject.js';
+import { forgetAllowedImpersonationDomains } from '../lib/google-delegation-subject.js';
 import {
   administratorsAbleToSignIn, checkOrganizationDomain, LOCKOUT_REFUSAL, replaceGoogleDomainRule,
 } from '../lib/organization-domain.js';
@@ -66,7 +64,8 @@ import { REMOVED_ACCOUNTS_KEPT, RESTORED, stopOffboardings } from '../lib/unfini
 import { syncBuiltInRoles, setBuiltInRole } from '../lib/role-store.js';
 import { GRANTABLE_BUILT_IN_ROLES, type BuiltInRoleName } from '../lib/roles.js';
 import { checkTarget } from '../lib/account-guard.js';
-import { asGoogleAccountId, asMicrosoftAccountId, NOT_AN_ACCOUNT_ID, type GoogleAccount, type GoogleAccountId } from '../lib/vendor-account.js';
+import { asGoogleAccountId, asMicrosoftAccountId, NOT_AN_ACCOUNT_ID, type GoogleAccount, type GoogleAccountId, type GooglePrimaryAddress } from '../lib/vendor-account.js';
+import { linkedMailboxes, mailDelegate, namedMailbox, personMailbox, refusedOnAccount, type MailboxRefusal } from '../lib/mailbox-account.js';
 import { AccountLinkTakenError, checkAccountLink, storeAccountLink, type CheckedAccount } from '../lib/account-link.js';
 import { refuseForbidden, refusePermission, refuseTarget } from '../lib/refusals.js';
 import { restoreOrgUnit } from '../lib/restore-org-unit.js';
@@ -1466,7 +1465,7 @@ router.get('/users/:person_id/details', requirePermission('people:read'), async 
     const [details] = await withGoogleCache(
       organizationId, [personDetails(row)], new Map(row.email ? [[row.id, String(row.email)]] : []),
     );
-    // What the latest create, delete or restore of this person left for the
+    // What the latest create, delete, restore or link of this person left for the
     // admin (lib/person-notices.ts). That a first Google password can be
     // revealed is said only to a caller who may reveal it, and the password
     // itself is never in this reply.
@@ -1502,6 +1501,7 @@ async function linksToStore(
     const answer = await checkAccountLink({
       organizationId, actorAccountId: req.user!.userId, source, value, personId: person.id, personEmail: person.email,
       confirmedEmail, confirmedChanges: body.confirm_link_changes,
+      withGoogle: links.some((l) => l.source === 'google_workspace'),
     });
     if (answer.ok === false) {
       fail(res, answer.status, answer.code, answer.message, answer.details);
@@ -1651,7 +1651,8 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
     }
 
     // Which outside account is a person's asks for admin:full, as on an edit.
-    if ((googleWorkspaceId !== undefined || microsoft365Id !== undefined) && !sessionHolds(req.user, 'admin:full')) {
+    // Null links nothing.
+    if (((googleWorkspaceId ?? null) !== null || (microsoft365Id ?? null) !== null) && !sessionHolds(req.user, 'admin:full')) {
       return refusePermission(res, 'admin:full', 'You do not have permission to set this field.');
     }
 
@@ -1780,7 +1781,6 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
             sync_status: 'synced',
           });
         }
-        for (const { link } of links) await storeAccountLink(organizationId, personId, link);
 
         // The Helios account. D-084 (1): an admin-set password must be
         // replaced at the person's first Helios sign-in.
@@ -1800,6 +1800,8 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
         if (method === 'admin_set' && password && !signsInWithGoogle) {
           await setPassword(personId, password);
         }
+        // After the Helios account, which follows the state of a suspended one.
+        for (const { link } of links) await storeAccountLink(organizationId, personId, link);
 
         const created = await db.query(
           `SELECT id, email, first_name, last_name, role, is_active, alternate_email, status AS user_status,
@@ -2373,6 +2375,7 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       }
     });
     for (const link of links) await link.saved(userId);
+    if (links.some(({ link }) => link.suspends)) forgetRequestAccess(userId);
 
     // Role: only a demotion reaches here (a grant was refused above).
     if (isDemotion) {
@@ -2559,6 +2562,17 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
         // Continue - don't fail the whole request if the Graph sync fails
         platformWarnings.push('Microsoft 365 refused the change');
       }
+    }
+
+    // A person suspended with their former account is not reinstated by the new
+    // one: an administrator decides. Served on GET /users/:id/details (the reply is core's item).
+    if (links.length > 0) {
+      const toActive = links.every(({ link }) => !link.suspends);
+      const account = toActive ? (await db.query('SELECT status FROM accounts WHERE person_id = $1', [userId])).rows[0] : null;
+      setNotices(organizationId, userId, 'link', account?.status !== 'suspended' ? [] : [{
+        code: 'still_suspended',
+        message: 'This person is still suspended in Helios: linking the account did not change that. Activate them if they should have access.',
+      }]);
     }
 
     // AUDIT TRAIL: surface the profile/role/status edit in core's `audit_logs`.
@@ -3961,6 +3975,22 @@ router.post('/users/:person_id/block', requirePermission('accounts:write'), guar
       logger.warn('Block: the Google account could not be read; no Google step was run', { userId, code: answer.code });
     }
 
+    // Giving the mailbox to a delegate, or forwarding it, acts on everyone the
+    // account names, and the delegate is someone in Helios with a linked
+    // account: both are settled before anything changes. When Google does not
+    // answer for the delegate, only that step fails and the block goes on.
+    const forwarding = !!(emailForwarding?.enabled && emailForwarding?.forward_to);
+    let delegate: GooglePrimaryAddress | null = null;
+    if (answer.ok && (delegateTo || forwarding)) {
+      const refused = await refusedOnAccount(req.user!.userId, answer);
+      if (refused) return fail(res, refused.status, refused.code, `${refused.message} Nothing was changed.`);
+    }
+    if (account && delegateTo) {
+      const found = await mailDelegate(organizationId, delegateTo, account.id);
+      if (found.ok) delegate = found.address;
+      else if (found.ok === false && found.status !== 502) return fail(res, found.status, found.code, `${found.message} Nothing was changed.`);
+    }
+
     // Google steps run in this process through the Google proxy, as the
     // administrator making this request (same guards, scopes and audit).
     const google = googleAsCaller(req);
@@ -4035,11 +4065,11 @@ router.post('/users/:person_id/block', requirePermission('accounts:write'), guar
     // 5. Set up delegation if requested
     if (delegateTo) {
       blockResult.delegation_enabled = await step('delegation_enabled', async ({ primaryEmail }) =>
-        succeeded(await google('POST', `gmail/v1/users/${encodeURIComponent(primaryEmail)}/settings/delegates`, { delegateEmail: delegateTo })));
+        !!delegate && succeeded(await google('POST', `gmail/v1/users/${encodeURIComponent(primaryEmail)}/settings/delegates`, { delegateEmail: delegate })));
     }
 
     // 6. Set up email forwarding if requested
-    if (emailForwarding?.enabled && emailForwarding?.forward_to) {
+    if (forwarding) {
       const { createHiddenForwardingGroup } = await import('../services/email-forwarding.service.js');
       blockResult.email_forwarding_enabled = await step('email_forwarding_enabled', async ({ primaryEmail }) =>
         (await createHiddenForwardingGroup({ ...user, email: primaryEmail }, emailForwarding, google, organizationId)).success);
@@ -4395,16 +4425,17 @@ router.post('/users/:person_id/reassign-reports', requirePermission('people:writ
 });
 
 /**
- * An email-settings request refused before Google is asked (the person's
- * address is outside the workspace's verified domains, empty or malformed, or
- * Google Workspace is not configured) leaves one audit row: the person as the
- * target and the refusal's code. Best-effort: the request is refused anyway.
+ * An email-settings request refused because of whose mailbox it is
+ * (lib/mailbox-account.ts: no linked account, one the caller may not act on,
+ * one outside the workspace's verified domains, or one Google did not answer
+ * for) leaves one audit row: the person as the target and the refusal's code.
+ * Best-effort: the request is refused anyway.
  */
 async function recordRefusedEmailSettings(
   req: Request,
   action: 'settings.email.read' | 'settings.email.update',
   person: { id: string; email: string | null },
-  refusal: SubjectRefusal,
+  refusal: MailboxRefusal,
 ): Promise<void> {
   const actor = auditActorOf(req);
   try {
@@ -4453,9 +4484,11 @@ async function recordRefusedEmailSettings(
  *       404:
  *         $ref: '#/components/responses/NotFound'
  *       403:
- *         description: The person's address is not in one of the workspace's verified domains (impersonation_refused)
+ *         description: The person's linked account also belongs to someone the caller cannot change (owner_only, admin_only, target_refused), or is not in one of the workspace's verified domains (impersonation_refused)
  *       409:
- *         description: Google Workspace is not configured (not_configured)
+ *         description: The person has no linked Google Workspace account (not_linked), or Google Workspace is not configured (not_configured)
+ *       502:
+ *         description: Google Workspace did not answer for the linked account (upstream_error)
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
@@ -4480,18 +4513,19 @@ router.get('/users/:person_id/email-settings', requirePermission('mail_forwardin
 
     const user = userResult.rows[0];
 
-    // Reading these settings acts as this person in Google.
-    const who = await personSubject(organizationId, user.email);
-    if (who.refusal) {
-      await recordRefusedEmailSettings(req, 'settings.email.read', user, who.refusal);
-      return fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
+    // Reading these settings acts as this person in Google: as their linked account.
+    const answer = await personMailbox(organizationId, userId, req.user!.userId, 'read');
+    if (answer.ok === false) {
+      await recordRefusedEmailSettings(req, 'settings.email.read', user, answer);
+      return fail(res, answer.status, answer.code, answer.message);
     }
+    const { address: mailbox } = answer.mailbox;
 
     // Get email settings from Google Workspace
     const googleWorkspaceService = await import('../services/google-workspace.service.js');
     const gwService = new googleWorkspaceService.GoogleWorkspaceService();
 
-    const settingsResult = await gwService.getEmailSettings(organizationId, user.email);
+    const settingsResult = await gwService.getEmailSettings(organizationId, mailbox);
 
     if (!settingsResult.success) {
       logger.warn('Email settings not read from Google Workspace', { organizationId });
@@ -4499,7 +4533,7 @@ router.get('/users/:person_id/email-settings', requirePermission('mail_forwardin
     }
 
     // Get delegates list
-    const delegatesResult = await gwService.listGmailDelegates(organizationId, user.email);
+    const delegatesResult = await gwService.listGmailDelegates(organizationId, mailbox);
 
     return ok(res, {
       person_id: userId,
@@ -4576,9 +4610,11 @@ router.get('/users/:person_id/email-settings', requirePermission('mail_forwardin
  *       404:
  *         $ref: '#/components/responses/NotFound'
  *       403:
- *         description: The person's address is not in one of the workspace's verified domains (impersonation_refused)
+ *         description: The person's linked account also belongs to someone the caller cannot change (owner_only, admin_only, target_refused), or is not in one of the workspace's verified domains (impersonation_refused)
  *       409:
- *         description: Google Workspace is not configured (not_configured)
+ *         description: The person has no linked Google Workspace account (not_linked), it is the admin account Helios connects with (protected_admin), or Google Workspace is not configured (not_configured)
+ *       502:
+ *         description: Google Workspace did not answer for the linked account (upstream_error)
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
@@ -4605,14 +4641,14 @@ router.post('/users/:person_id/email-settings', requirePermission('mail_forwardi
 
     const user = userResult.rows[0];
 
-    // Every change here acts as this person in Google, so their address must
-    // be in one of the workspace's verified domains (the Google service
-    // refuses it too, before any token is minted).
-    const who = await personSubject(organizationId, user.email);
-    if (who.refusal) {
-      await recordRefusedEmailSettings(req, 'settings.email.update', user, who.refusal);
-      return fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
+    // Every change here acts as this person in Google: as their linked
+    // account, at the address Google gives for it now.
+    const answer = await personMailbox(organizationId, userId, req.user!.userId, 'change');
+    if (answer.ok === false) {
+      await recordRefusedEmailSettings(req, 'settings.email.update', user, answer);
+      return fail(res, answer.status, answer.code, answer.message);
     }
+    const { address: mailbox } = answer.mailbox;
 
     // Recorded before anything changes in Gmail; refused when it cannot be.
     // Forwarding and delegates decide who can read this mailbox, so their
@@ -4623,6 +4659,8 @@ router.post('/users/:person_id/email-settings', requirePermission('mail_forwardi
       targetId: userId,
       targetIdentifier: user.email,
       changesBefore: {
+        // Named when it is not the address the row's target is known by.
+        mailbox: mailbox.toLowerCase() === String(user.email ?? '').toLowerCase() ? undefined : mailbox,
         forwarding: forwarding ? { enabled: forwarding.enabled, forward_to: forwarding.forward_to } : undefined,
         vacation: vacation ? { enabled: vacation.enabled } : undefined,
         delegates_add: Array.isArray(addDelegates) ? addDelegates : undefined,
@@ -4648,14 +4686,14 @@ router.post('/users/:person_id/email-settings', requirePermission('mail_forwardi
         const allowed = ['leaveInInbox', 'archive', 'trash', 'markRead'];
         results.forwarding = await gwService.setupEmailForwarding(
           organizationId,
-          user.email,
+          mailbox,
           forwarding.forward_to,
           allowed.includes(forwarding.disposition) ? forwarding.disposition : 'leaveInInbox'
         );
       } else if (forwarding.enabled === false) {
         results.forwarding = await gwService.disableEmailForwarding(
           organizationId,
-          user.email
+          mailbox
         );
       }
     }
@@ -4665,7 +4703,7 @@ router.post('/users/:person_id/email-settings', requirePermission('mail_forwardi
       if (vacation.enabled && vacation.subject && vacation.message) {
         results.vacation = await gwService.setVacationResponder(
           organizationId,
-          user.email,
+          mailbox,
           {
             subject: vacation.subject,
             body: vacation.message,
@@ -4676,7 +4714,7 @@ router.post('/users/:person_id/email-settings', requirePermission('mail_forwardi
       } else if (vacation.enabled === false) {
         results.vacation = await gwService.disableVacationResponder(
           organizationId,
-          user.email
+          mailbox
         );
       }
     }
@@ -4684,7 +4722,7 @@ router.post('/users/:person_id/email-settings', requirePermission('mail_forwardi
     // Handle adding delegates (with 25 delegate limit check)
     if (addDelegates && Array.isArray(addDelegates) && addDelegates.length > 0) {
       // Check current delegate count
-      const currentDelegates = await gwService.listGmailDelegates(organizationId, user.email);
+      const currentDelegates = await gwService.listGmailDelegates(organizationId, mailbox);
       const currentCount = currentDelegates.delegates?.length || 0;
 
       if (currentCount + addDelegates.length > 25) {
@@ -4692,20 +4730,14 @@ router.post('/users/:person_id/email-settings', requirePermission('mail_forwardi
       }
 
       results.delegates_added = [];
-      // Gmail only accepts a delegate from the same organization: one outside
-      // this workspace's verified domains is refused without asking Google.
+      // Each is someone in Helios, given access at their linked account's address.
       for (const delegateEmail of addDelegates) {
-        const inside = typeof delegateEmail === 'string'
-          && await inWorkspaceDomains(organizationId, who.domain, delegateEmail);
-        if (!inside) {
-          results.delegates_added.push({
-            email: delegateEmail,
-            success: false,
-            error: 'The delegate must belong to one of this organization\'s verified Workspace domains.',
-          });
+        const delegate = await mailDelegate(organizationId, delegateEmail, answer.mailbox.id);
+        if (delegate.ok === false) {
+          results.delegates_added.push({ email: delegateEmail, success: false, error: delegate.message });
           continue;
         }
-        const result = await gwService.addGmailDelegate(organizationId, user.email, delegateEmail);
+        const result = await gwService.addGmailDelegate(organizationId, mailbox, delegate.address);
         results.delegates_added.push({
           email: delegateEmail,
           success: result.success,
@@ -4718,7 +4750,7 @@ router.post('/users/:person_id/email-settings', requirePermission('mail_forwardi
     if (removeDelegates && Array.isArray(removeDelegates) && removeDelegates.length > 0) {
       results.delegates_removed = [];
       for (const delegateEmail of removeDelegates) {
-        const result = await gwService.removeGmailDelegate(organizationId, user.email, delegateEmail);
+        const result = await gwService.removeGmailDelegate(organizationId, mailbox, delegateEmail);
         results.delegates_removed.push({
           email: delegateEmail,
           success: result.success,
@@ -4847,23 +4879,21 @@ router.get('/delegations', requirePermission('mail_delegates:write'), async (req
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return badRequest(res, 'Organization not found');
-    const users = await db.query(
-      `SELECT email FROM person_directory
-        WHERE organization_id = $1 AND google_workspace_id IS NOT NULL
-        ORDER BY email`,
-      [organizationId]
-    );
+    const answer = await linkedMailboxes(organizationId, req.user!.userId);
+    if (answer.ok === false) return fail(res, answer.status, answer.code, answer.message);
+    const { mailboxes, errors } = answer.list;
     const delegations: Array<{ mailbox: string; delegates: Array<{ email: string; verification_status: string }> }> = [];
-    const errors: Array<{ mailbox: string; error: string }> = [];
-    for (const u of users.rows) {
-      const r = await googleWorkspaceService.listGmailDelegates(organizationId, u.email);
+    let checked = 0;
+    for (const mailbox of mailboxes) {
+      const r = await googleWorkspaceService.listGmailDelegates(organizationId, mailbox);
       if (r.success) {
-        if (r.delegates && r.delegates.length) delegations.push({ mailbox: u.email, delegates: r.delegates });
-      } else if (r.error) {
-        errors.push({ mailbox: u.email, error: r.error });
+        checked++;
+        if (r.delegates && r.delegates.length) delegations.push({ mailbox, delegates: r.delegates });
+      } else {
+        errors.push({ mailbox, error: r.error || 'The delegates could not be read.' });
       }
     }
-    return ok(res, { delegations, mailboxes_checked: users.rows.length, errors });
+    return ok(res, { delegations, mailboxes_checked: checked, errors });
   } catch (error: any) {
     logger.error('Failed to list org delegations', { error: error.message });
     return serverError(res, 'Failed to list delegations');
@@ -4872,17 +4902,16 @@ router.get('/delegations', requirePermission('mail_delegates:write'), async (req
 
 /**
  * The mailbox and delegate of a delegation change, checked before anything is
- * sent to Google. Helios acts as the mailbox, so it must be in one of this
- * workspace's verified domains (403 `impersonation_refused`). Gmail only
- * accepts a delegate from the same organization, so an added delegate outside
- * those domains is refused here too (400 `delegate_outside_workspace`).
- * Removing a delegate is always allowed: it only takes access away.
+ * changed at Google (lib/mailbox-account.ts). The mailbox is the account that
+ * has the address now, and the reply names it by its primary address. An added
+ * delegate must be someone in Helios with a linked account. A removed one is
+ * taken as Gmail lists it: removing only takes access away.
  */
 async function delegationTarget(
   req: Request,
   res: Response,
   change: 'add' | 'remove'
-): Promise<{ mailbox: string; delegate_email: string } | null> {
+): Promise<{ mailbox: GooglePrimaryAddress; delegate_email: string } | null> {
   const organizationId = req.user?.organizationId;
   const mailbox = typeof req.body?.mailbox === 'string' ? req.body.mailbox.trim() : '';
   const delegateEmail = typeof req.body?.delegate_email === 'string' ? req.body.delegate_email.trim() : '';
@@ -4890,23 +4919,18 @@ async function delegationTarget(
     badRequest(res, 'mailbox and delegate_email are required');
     return null;
   }
-  // The target rule applies to the mailbox's person (a mailbox with no
-  // person in Helios, such as a shared mailbox, is not protected here).
-  const mailboxCheck = await checkTarget(req.user!.userId, mailbox);
-  if (!mailboxCheck.ok && mailboxCheck.status !== 404) {
-    refuseTarget(res, mailboxCheck);
+  const answer = await namedMailbox(organizationId, mailbox, req.user!.userId, 'change');
+  if (answer.ok === false) {
+    fail(res, answer.status, answer.code, answer.message);
     return null;
   }
-  const who = await delegationSubject(organizationId, mailbox);
-  if (who.refusal) {
-    fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
+  if (change === 'remove') return { mailbox: answer.mailbox.address, delegate_email: delegateEmail };
+  const delegate = await mailDelegate(organizationId, delegateEmail, answer.mailbox.id);
+  if (delegate.ok === false) {
+    fail(res, delegate.status, delegate.code, delegate.message);
     return null;
   }
-  if (change === 'add' && !(await inWorkspaceDomains(organizationId, who.domain, delegateEmail))) {
-    fail(res, 400, 'delegate_outside_workspace', 'The delegate must belong to one of this organization\'s verified Workspace domains.');
-    return null;
-  }
-  return { mailbox: who.subject, delegate_email: delegateEmail };
+  return { mailbox: answer.mailbox.address, delegate_email: delegate.address };
 }
 
 /** POST /organization/delegations { mailbox, delegate_email } — add a Gmail delegate. */

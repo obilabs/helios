@@ -293,6 +293,8 @@ run('The account an offboarding acts on (real database)', () => {
         // The person, the new owner of the files, and the admin Helios connects with.
         `users.get ${leaver.googleId}`,
         `users.get ${manager.googleId}`,
+        // The delegate, who is named by an address.
+        `users.get ${manager.email}`,
         `users.get ${workspaceAdmin}`,
         `users.signOut ${leaver.googleId}`,
         `users.update ${leaver.googleId}`,
@@ -321,6 +323,24 @@ run('The account an offboarding acts on (real database)', () => {
       expect(sent()).not.toContain(elsewhere.googleId);
       expect(calls.find((c) => c.method === 'users.update')!.args.userKey).toBe(leaver.googleId);
       expect(calls.filter((c) => c.subject === leaver.email).length).toBeGreaterThan(0);
+    });
+
+    it('the mailbox is given to the delegate\'s linked account, or the step says why not', async () => {
+      const [leaver, next] = [await person('leaver'), await person('next')];
+      const live = `live-${next.email}`;
+      Object.assign(directory.get(next.googleId)!, { primaryEmail: live, aliases: [next.email] });
+      const given = { email_action: 'forward_manager', email_delegate_enabled: true, manager_email: manager.email };
+      const res = await offboard(admin, { person_id: leaver.id, template_id: templateId, config_overrides: { ...given, delegate_email: next.email } });
+      expect(res.body.data.steps_completed).toContain('setup_mailbox_delegation');
+      const delegates = () => calls.filter((c) => c.method === 'users.settings.delegates.create').map((c) => c.args.requestBody.delegateEmail);
+      expect(delegates()).toEqual([live]);
+
+      calls = [];
+      const [second, unlinked] = [await person('leaver'), await person('unlinked', { google: false })];
+      directory.set('77001', { id: '77001', primaryEmail: unlinked.email, aliases: [] });
+      const refused = await offboard(admin, { person_id: second.id, template_id: templateId, config_overrides: { ...given, delegate_email: unlinked.email } });
+      expect(refused.body.data.steps_failed).toEqual(['setup_mailbox_delegation']);
+      expect(delegates()).toEqual([]);
     });
 
     it.each(['an alias', 'the Google id', 'capitals'])('a raw config naming the person by %s acts on their account', async (how) => {

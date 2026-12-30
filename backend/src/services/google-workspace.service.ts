@@ -10,7 +10,13 @@ import { db } from '../database/connection.js';
 import { upsertExternalGroup, syncGroupMembers, deleteGroup, peopleByEmail, googleMemberRole } from '../lib/group-members.js';
 import { encodeServiceAccountKey, decodeServiceAccountKey } from './gw-credentials.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
-import { readGoogleAccount, type GoogleAccountAnswer as GoogleAccountRead, type GoogleAccountId } from '../lib/vendor-account.js';
+import {
+  readGoogleAccount, readGoogleAccountAt,
+  type GoogleAccountAnswer as GoogleAccountRead, type GoogleAccountId, type GoogleAccountReader, type GooglePrimaryAddress,
+} from '../lib/vendor-account.js';
+
+/** `readAccount` did not ask Google, or the account is the admin Helios connects with. */
+type GoogleAccountNotActedOn = { ok: false; code: 'not_configured' | 'protected_admin'; message: string };
 import {
   DELEGATION_SCOPES,
   DELEGATION_SCOPE_DETAILS,
@@ -1623,14 +1629,27 @@ export class GoogleWorkspaceService {
    */
   async readAccount(
     organizationId: string, id: GoogleAccountId, action?: string,
-  ): Promise<GoogleAccountRead | { ok: false; code: 'not_configured' | 'protected_admin'; message: string }> {
+  ): Promise<GoogleAccountRead | GoogleAccountNotActedOn> {
+    return this.readLiveAccount(organizationId, (directory) => readGoogleAccount(directory, id), action);
+  }
+
+  /** The account that has this address now, as `readAccount` answers. */
+  async readAccountAt(
+    organizationId: string, address: string, action?: string,
+  ): Promise<GoogleAccountRead | GoogleAccountNotActedOn> {
+    return this.readLiveAccount(organizationId, (directory) => readGoogleAccountAt(directory, address), action);
+  }
+
+  private async readLiveAccount(
+    organizationId: string, read: (directory: GoogleAccountReader) => Promise<GoogleAccountRead>, action?: string,
+  ): Promise<GoogleAccountRead | GoogleAccountNotActedOn> {
     const credentials = await this.getCredentials(organizationId);
     const adminEmail = credentials && (await this.getAdminEmail(organizationId));
     if (!credentials || !adminEmail) {
       return { ok: false, code: 'not_configured', message: 'Google Workspace is not connected.' };
     }
     const directory = this.createAdminClient(credentials, adminEmail);
-    const answer = await readGoogleAccount(directory, id);
+    const answer = await read(directory);
     if (!answer.ok || !action) return answer;
     try {
       await assertNotProtectedAdmin(directory, answer.account.id, adminEmail, action);
@@ -2786,7 +2805,7 @@ export class GoogleWorkspaceService {
    */
   async setupEmailForwarding(
     organizationId: string,
-    userEmail: string,
+    userEmail: GooglePrimaryAddress,
     forwardToEmail: string,
     disposition: 'leaveInInbox' | 'archive' | 'trash' | 'markRead' = 'leaveInInbox'
   ): Promise<{ success: boolean; error?: string }> {
@@ -2855,7 +2874,7 @@ export class GoogleWorkspaceService {
    */
   async setVacationResponder(
     organizationId: string,
-    userEmail: string,
+    userEmail: GooglePrimaryAddress,
     message: {
       subject: string;
       body: string;
@@ -2916,7 +2935,7 @@ export class GoogleWorkspaceService {
    */
   async addGmailDelegate(
     organizationId: string,
-    userEmail: string,
+    userEmail: GooglePrimaryAddress,
     delegateEmail: string
   ): Promise<{ success: boolean; error?: string }> {
     try {
@@ -2964,7 +2983,7 @@ export class GoogleWorkspaceService {
    */
   async removeGmailDelegate(
     organizationId: string,
-    userEmail: string,
+    userEmail: GooglePrimaryAddress,
     delegateEmail: string
   ): Promise<{ success: boolean; error?: string }> {
     try {
@@ -3005,7 +3024,7 @@ export class GoogleWorkspaceService {
    */
   async listGmailDelegates(
     organizationId: string,
-    userEmail: string
+    userEmail: GooglePrimaryAddress
   ): Promise<{ success: boolean; delegates?: Array<{ email: string; verification_status: string }>; error?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);
@@ -3041,7 +3060,7 @@ export class GoogleWorkspaceService {
    */
   async getEmailSettings(
     organizationId: string,
-    userEmail: string
+    userEmail: GooglePrimaryAddress
   ): Promise<{
     success: boolean;
     settings?: {
@@ -3106,7 +3125,7 @@ export class GoogleWorkspaceService {
    */
   async disableEmailForwarding(
     organizationId: string,
-    userEmail: string
+    userEmail: GooglePrimaryAddress
   ): Promise<{ success: boolean; error?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);
@@ -3141,7 +3160,7 @@ export class GoogleWorkspaceService {
    */
   async disableVacationResponder(
     organizationId: string,
-    userEmail: string
+    userEmail: GooglePrimaryAddress
   ): Promise<{ success: boolean; error?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);
@@ -3403,7 +3422,7 @@ export class GoogleWorkspaceService {
    */
   async getUserSignature(
     organizationId: string,
-    userEmail: string
+    userEmail: GooglePrimaryAddress
   ): Promise<{ success: boolean; signature?: string; error?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);
@@ -3450,7 +3469,7 @@ export class GoogleWorkspaceService {
    */
   async setUserSignature(
     organizationId: string,
-    userEmail: string,
+    userEmail: GooglePrimaryAddress,
     signatureHtml: string
   ): Promise<{ success: boolean; error?: string }> {
     try {
@@ -3495,7 +3514,7 @@ export class GoogleWorkspaceService {
    */
   async setUserSignaturesBatch(
     organizationId: string,
-    signatures: { userEmail: string; signatureHtml: string }[],
+    signatures: { userEmail: GooglePrimaryAddress; signatureHtml: string }[],
     options: { concurrency?: number } = {}
   ): Promise<{
     success: boolean;
@@ -3560,7 +3579,7 @@ export class GoogleWorkspaceService {
    */
   async getUserSignaturesBatch(
     organizationId: string,
-    userEmails: string[]
+    userEmails: GooglePrimaryAddress[]
   ): Promise<{
     success: boolean;
     results: { userEmail: string; signature?: string; error?: string }[];
