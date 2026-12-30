@@ -176,7 +176,13 @@ describe('GoogleWorkspaceService.cancelFutureEvents', () => {
     expect(mockEventsList).not.toHaveBeenCalled();
   });
 
-  it('continues the sweep when a single event operation fails', async () => {
+  it.each([404, 410])('an event removed since it was listed (%i) is not a failure', async (code) => {
+    mockEventsList.mockResolvedValueOnce({ data: { items: [{ id: 'evt-a', organizer: { self: true } }] } });
+    mockEventsDelete.mockRejectedValueOnce(Object.assign(new Error('Resource has been deleted'), { code }));
+    expect(await googleWorkspaceService.cancelFutureEvents(orgId, user)).toMatchObject({ success: true, cancelledCount: 0 });
+  });
+
+  it('an event that could not be changed does not stop the rest, and the result is a failure that counts it', async () => {
     mockEventsList.mockResolvedValueOnce({
       data: {
         items: [
@@ -186,13 +192,13 @@ describe('GoogleWorkspaceService.cancelFutureEvents', () => {
       },
     });
     mockEventsDelete
-      .mockRejectedValueOnce(new Error('event gone'))
+      .mockRejectedValueOnce(new Error('backend error'))
       .mockResolvedValueOnce({});
 
     const res = await googleWorkspaceService.cancelFutureEvents(orgId, user);
 
-    // The whole sweep still succeeds; only the event that deleted cleanly counts.
-    expect(res.success).toBe(true);
+    expect(res.success).toBe(false);
+    expect(res.error).toBe('Cancelled 1 and declined 0 events; 1 could not be changed');
     expect(res.cancelledCount).toBe(1);
     expect(mockEventsDelete).toHaveBeenCalledTimes(2);
   });

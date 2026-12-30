@@ -154,7 +154,6 @@ export type OffboardBody =
       template_id: string | null;
       scheduled_for?: string;
       last_day?: string;
-      config_overrides?: Partial<Pick<OffboardingTemplateFields, 'notify_manager' | 'notification_message'>>;
     };
 
 export function runOnboarding<T = RunResult>(body: OnboardBody): Promise<T> {

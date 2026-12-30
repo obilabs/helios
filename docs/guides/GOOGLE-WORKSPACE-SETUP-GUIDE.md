@@ -173,12 +173,12 @@ per API, nothing stored) and shows any that are off, with a link to turn them on
      | Activity and audit log | Google's admin and sign-in logs: activity feed, sign-in history, app access requests and decisions. | No activity feed or sign-in history; the app register cannot show requests or decisions. | `admin.reports.audit.readonly` |
      | App access setting | Reads Google's setting for unconfigured third-party apps. | The app register sees only changes to that setting, not the setting itself. | `cloud-identity.policies.readonly` |
      | Usage reports | Licence totals: how many licences you have, for the editions Google reports a total for. | Licence totals are not shown. | `admin.reports.usage.readonly` |
-     | Licences | Reads, assigns and removes Google Workspace licences. | No licence view; onboarding and offboarding cannot assign or remove licences. | `apps.licensing` |
+     | Licences | Reads, assigns and removes Google Workspace licences. | No licence view; onboarding cannot assign licences, and the snapshot an offboarding takes has no licence list. | `apps.licensing` |
      | Mail settings | Signatures, forwarding, out-of-office replies and mailbox delegation. | No signature management; offboarding cannot forward mail or delegate the mailbox. | `gmail.settings.basic`, `gmail.settings.sharing` |
      | Hand over Drive and Calendar | Transfers a departing person's Drive files and calendars. | Offboarding cannot hand over Drive files or calendars. | `admin.datatransfer` |
      | Drive sharing | Finds and removes sharing outside your organisation; stores files Helios creates. | No external sharing audit and no bulk removal of sharing. | `drive`, `drive.file`, `drive.readonly` |
      | Calendars | Manages people's calendars and their sharing. | Lifecycle actions cannot change calendars or calendar sharing. | `calendar` |
-     | Mobile devices | Lists synced phones and tablets; blocks or wipes them when someone leaves. | No device list; offboarding cannot block or wipe devices. | `admin.directory.device.mobile` |
+     | Mobile devices | Lets the Google API proxy read and act on synced phones and tablets. No page lists them, and offboarding does not block or wipe them. | The Google API proxy cannot reach mobile devices. | `admin.directory.device.mobile` |
      | Rooms and equipment | Buildings, meeting rooms and equipment. | No rooms and equipment page. | `admin.directory.resource.calendar.readonly`, `admin.directory.resource.calendar` |
      | Group settings | Applies a group's settings when it is created from a scenario. | Groups are created with Google's default settings. | `apps.groups.settings` |
      | Vault holds | Places a Vault hold before an account is deleted (Business Plus and above). | Offboarding cannot place a Vault hold. | `ediscovery` |

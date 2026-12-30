@@ -46,7 +46,7 @@ jest.unstable_mockModule('../lib/auth.js', () => ({
   },
 }));
 
-// The tools are built from the API description; two documented routes are enough.
+// The tools are built from the API description; three documented routes are enough.
 jest.unstable_mockModule('../config/swagger.js', () => ({
   swaggerSpec: {
     openapi: '3.0.0',
@@ -57,6 +57,13 @@ jest.unstable_mockModule('../config/swagger.js', () => ({
       },
       '/api/v1/organization/groups': {
         get: { operationId: 'listGroups', summary: 'List groups', tags: ['Groups'], responses: {} },
+      },
+      '/api/v1/organization/locations/{id}': {
+        put: {
+          operationId: 'updateLocation', summary: 'Update a location', tags: ['Locations'], responses: {},
+          parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'string' } }],
+          requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { name: { type: 'string' } } } } } },
+        },
       },
     },
   },
@@ -78,6 +85,7 @@ function buildApp(): Express {
   app.get('/api/v1/organization/users', requireAdmin, whoAmI('users'));
   app.get('/api/v1/organization/groups', requireAdmin, whoAmI('groups'));
   app.get('/api/v1/organization/departments', authenticateToken, whoAmI('departments'));
+  app.put('/api/v1/organization/locations/:id', requireAdmin, (req: Request, res: Response) => res.json({ success: true, data: { id: req.params.id, body: req.body } }));
   app.use('/api/v1/mcp', mcpRouter);
   return app;
 }
@@ -147,6 +155,24 @@ describe('MCP tools work with a cookie session', () => {
     const res = await request(app).post(`/api/v1/mcp/tools/${groups}`).set('Cookie', 'session=admin').send({});
     expect(res.status).toBe(200);
     expect(res.body.data.data).toMatchObject({ from: 'groups', caller: 'admin-id' });
+  });
+
+  it('an argument the tool does not have is refused by name, and the route is not called', async () => {
+    const app = buildApp();
+    const list = await request(app).get('/api/v1/mcp/tools').set('Cookie', 'session=admin');
+    const names: string[] = JSON.stringify(list.body).match(/"name":"([^"]+)"/g)?.map((m) => m.slice(8, -1)) ?? [];
+    const groups = names.find((n) => /group/i.test(n));
+    const res = await request(app).post(`/api/v1/mcp/tools/${groups}`).set('Cookie', 'session=admin').send({ isActive: false });
+    expect([res.status, res.body.error]).toEqual([400, { code: 'tool_failed', message: `${groups} does not take isActive. It takes no arguments.` }]);
+  });
+
+  it('a tool that takes a body passes on everything it was given, for the route to judge', async () => {
+    const app = buildApp();
+    const list = await request(app).get('/api/v1/mcp/tools').set('Cookie', 'session=admin');
+    const names: string[] = JSON.stringify(list.body).match(/"name":"([^"]+)"/g)?.map((m) => m.slice(8, -1)) ?? [];
+    const locations = names.find((n) => /location/i.test(n));
+    const res = await request(app).post(`/api/v1/mcp/tools/${locations}`).set('Cookie', 'session=admin').send({ id: 'l-1', name: 'Head office', notes: 'x' });
+    expect([res.status, res.body.data?.data]).toEqual([200, { id: 'l-1', body: { name: 'Head office', notes: 'x' } }]);
   });
 
   it('a member may not run tools', async () => {

@@ -2706,7 +2706,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       addOutput('info', '  --revoke                Revoke OAuth tokens and sign out all devices');
       addOutput('info', '');
       addOutput('info', 'Notes:');
-      addOutput('info', '  - Forwarding/delegation and a vacation responder are mutually exclusive; forwarding wins.');
+      addOutput('info', '  - Calendar ownership goes only together with --transfer-drive.');
       addOutput('info', '  - Unset knobs fall back to your organization offboarding policy defaults.');
       addOutput('info', '');
       addOutput('info', 'Examples:');
