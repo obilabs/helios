@@ -74,7 +74,7 @@ const google: Record<string, (args: any) => unknown> = {
   'tokens.list': () => ({ items: [{ clientId: 'client-1' }] }),
   'events.list': () => ({ items: [] }),
   'transfers.insert': () => ({ id: 'transfer-1' }),
-  'transfers.get': () => ({ overallTransferStatusCode: 'completed', applicationDataTransfers: [] }),
+  'transfers.get': () => ({ overallTransferStatusCode: 'completed', applicationDataTransfers: ['55656082996', '435070579839'].map((applicationId) => ({ applicationId, applicationTransferStatus: 'completed' })) }),
   'matters.create': () => ({ matterId: 'matter-1' }),
   // An edition with Vault in it (Business Plus).
   'licenseAssignments.listForProduct': ({ productId }) =>
@@ -106,7 +106,7 @@ const graph = (method: string, answer: (id: string) => unknown = () => undefined
 jest.unstable_mockModule('../../services/microsoft-graph.service.js', () => ({
   microsoftGraphService: {
     initialize: async () => microsoftConnected,
-    getUser: graph('getUser', (id) => (microsoft.has(id) ? { id } : null)),
+    readAccount: graph('readAccount', (id) => (microsoft.has(id) ? { id, sign_in_name: `${id}@${domain}`, proxy_addresses: [] } : null)),
     disableUser: graph('disableUser'),
     getUserLicenses: graph('getUserLicenses', () => [{ skuId: 'sku-1' }]),
     removeLicense: graph('removeLicense'),
@@ -189,7 +189,7 @@ run('The account an offboarding acts on (real database)', () => {
       WHERE organization_id = $1 AND user_id = $2 ORDER BY executed_at, step_order`, [org, p.id])).rows;
 
   const READS = new Set([
-    'users.get', 'getUser', 'groups.list', 'tokens.list', 'events.list', 'transfers.get', 'domains.list',
+    'users.get', 'readAccount', 'groups.list', 'tokens.list', 'events.list', 'transfers.get', 'domains.list',
     // The snapshot.
     'licenseAssignments.listForProduct', 'users.settings.getAutoForwarding', 'users.settings.getVacation', 'users.settings.delegates.list', 'users.settings.sendAs.list',
   ]);
@@ -197,18 +197,18 @@ run('The account an offboarding acts on (real database)', () => {
   /** The calls and the text of everything they carried. */
   const sent = () => JSON.stringify(calls);
 
-  /** Every Google step a run can ask for, except the address release. */
+  /** Every Google step a run can ask for, except the address release and the Vault hold, which does not go with a deletion. */
   const EVERYTHING = {
     drive_action: 'transfer_manager', email_action: 'forward_manager', email_delegate_enabled: true,
     email_auto_reply_enabled: true, email_auto_reply_message: 'Gone', remove_signature: true, cancel_future_events: true,
     remove_from_all_groups: true, offboarded_group_email: `offboarded@${domain}`, revoke_oauth_tokens: true,
-    sign_out_all_devices: true, reset_password: true, org_unit_path: '/Offboarded', preserve_with_vault: true,
+    sign_out_all_devices: true, reset_password: true, org_unit_path: '/Offboarded',
     account_action: 'suspend_immediately', delete_account: true, delete_immediately: true, license_action: 'remove_immediately',
   };
   const EVERY_GOOGLE_STEP = [
     'snapshot_account', 'transfer_drive_files', 'setup_email_forwarding', 'setup_mailbox_delegation', 'remove_signature',
     'set_auto_reply', 'cancel_future_events', 'remove_from_groups', 'add_to_offboarded_group', 'revoke_oauth_tokens',
-    'sign_out_devices', 'reset_password', 'move_to_org_unit', 'suspend_account', 'preserve_vault', 'delete_account',
+    'sign_out_devices', 'reset_password', 'move_to_org_unit', 'suspend_account', 'delete_account',
   ];
   const NO_LINK = 'No Google Workspace account is linked to this person in Helios, so nothing was done in Google. Run a sync and try again if they have one.';
   const GONE = 'The Google Workspace account Helios has on record for this person no longer exists in Google, so nothing was done in Google. Run a sync.';
@@ -292,6 +292,8 @@ run('The account an offboarding acts on (real database)', () => {
         `users.delete ${leaver.googleId}`,
         // The person, the new owner of the files, and the admin Helios connects with.
         `users.get ${leaver.googleId}`,
+        `users.get ${manager.googleId}`,
+        // The delegate, who is named by an address.
         `users.get ${manager.email}`,
         `users.get ${workspaceAdmin}`,
         `users.signOut ${leaver.googleId}`,
@@ -302,8 +304,10 @@ run('The account an offboarding acts on (real database)', () => {
       // Acting as the person: their mailbox and calendar only.
       expect([...new Set(calls.map((c) => c.subject))].sort()).toEqual([leaver.email, workspaceAdmin].sort());
       expect(calls.find((c) => c.method === 'members.insert')!.args.requestBody.email).toBe(leaver.email);
+      const held = await person('leaver');
+      await offboard(admin, { person_id: held.id, template_id: templateId, config_overrides: { preserve_with_vault: true } });
       expect(calls.filter((c) => c.method === 'matters.holds.create').map((c) => c.args.requestBody.accounts))
-        .toEqual([[{ email: leaver.email }], [{ email: leaver.email }]]);
+        .toEqual([[{ email: held.email }], [{ email: held.email }]]);
     });
 
     it('the address Helios has on file is not a key: the linked account is offboarded', async () => {
@@ -535,7 +539,7 @@ run('The account an offboarding acts on (real database)', () => {
       const res = await offboard(admin, { config: { person_email: leaver.email, person_id: leaver.id, license_action: 'remove_immediately' } });
       expect([res.status, res.body.data?.steps_failed, res.body.data?.errors]).toEqual([200, [], []]);
       expect(graphCalls()).toEqual([
-        ['getUser', leaver.microsoftId], ['disableUser', leaver.microsoftId],
+        ['readAccount', leaver.microsoftId], ['disableUser', leaver.microsoftId],
         ['getUserLicenses', leaver.microsoftId], ['removeLicense', leaver.microsoftId],
       ]);
       expect(calls.filter((c) => c.vendor === 'google')).toEqual([]);
@@ -595,7 +599,7 @@ run('The account an offboarding acts on (real database)', () => {
       const leaver = await person('leaver', { microsoft: true });
       microsoft.delete(leaver.microsoftId);
       const res = await offboard(admin, { person_id: leaver.id, template_id: templateId });
-      expect(graphCalls()).toEqual([['getUser', leaver.microsoftId]]);
+      expect(graphCalls()).toEqual([['readAccount', leaver.microsoftId]]);
       expect([res.status, res.body.data?.steps_failed]).toEqual([207, ['m365_offboard']]);
       expect(res.body.data.errors).toEqual([expect.stringMatching(/no longer exists in Microsoft/)]);
       expect(res.body.data.steps_completed).toContain('suspend_account');

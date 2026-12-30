@@ -458,6 +458,8 @@ export interface CreateLifecycleLogDTO {
   status: LogStatus;
   durationMs?: number;
   details?: Record<string, unknown>;
+  /** What every row of one run carries in its details, beside the step's own. */
+  runDetails?: Record<string, unknown>;
   apiRequest?: {
     method?: string;
     endpoint?: string;
@@ -605,10 +607,10 @@ export interface OffboardingConfig {
 
   // Data preservation
   /**
-   * Preserve the departing user's Mail + Drive with Google Vault (retention hold)
-   * BEFORE any deletion, so the data survives account removal. Business Plus and
-   * above only — gated at runtime; on lower editions it is skipped with a reason
-   * rather than failing the offboard.
+   * Put the departing user's Mail + Drive on a Google Vault hold, which keeps
+   * them while the account exists. Cannot be combined with deleting the account
+   * in the same run. Business Plus and above only: on lower editions it is
+   * skipped with a reason rather than failing the offboard.
    */
   preserve_with_vault?: boolean;
   /** Optional Vault matter name for the preservation hold. */
@@ -788,6 +790,7 @@ export const OFFBOARDING_STEPS = [
   'preserve_vault',
   'delete_account',
   'delete_helios_account',
+  'stop_offboarding',
   'schedule_account_deletion',
   'send_notifications',
   'finalize',

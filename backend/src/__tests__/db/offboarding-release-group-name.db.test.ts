@@ -179,12 +179,16 @@ run('Release step: the record a later run reads (real database)', () => {
     expect(await record(g, NEW)).toEqual({ kind: 'none' });
 
     await log('failed', { google_workspace_id: g, old_email: OLD, new_email: NEW, renamed: true }, 20);
-    expect(await record(g, NEW)).toEqual({ kind: 'unfinished', oldEmail: OLD, groupEmail: null });
+    expect(await record(g, NEW)).toEqual({ kind: 'unfinished', oldEmail: OLD, groupEmail: null, leftUndone: false });
     // Another account's record is never read.
     expect(await record(`other-${tag}`, NEW)).toEqual({ kind: 'none' });
 
     await log('warning', { google_workspace_id: g, old_email: OLD, new_email: NEW, group_email: OLD }, 10);
-    expect(await record(g, NEW)).toEqual({ kind: 'finished', oldEmail: OLD, groupEmail: OLD });
+    expect(await record(g, NEW)).toEqual({ kind: 'finished', oldEmail: OLD, groupEmail: OLD, leftUndone: true });
+
+    // A later run that only found it released does not settle what was left undone.
+    await log('success', { google_workspace_id: g, old_email: OLD, new_email: NEW, group_email: OLD, already_released: true }, 5);
+    expect(await record(g, NEW)).toEqual({ kind: 'finished', oldEmail: OLD, groupEmail: OLD, leftUndone: true });
 
     // Renamed outside Helios since a finished release (a re-hire): a new start.
     expect(await record(g, `someone-${tag}@release.example`)).toEqual({ kind: 'none' });
@@ -199,7 +203,7 @@ run('Release step: the record a later run reads (real database)', () => {
       actionType: 'offboard', actionStep: 'release_address', status: 'pending',
       details: { google_workspace_id: g, old_email: OLD, new_email: NEW, renamed: true, phase: 'renamed' },
     });
-    expect(await record(g, NEW)).toEqual({ kind: 'unfinished', oldEmail: OLD, groupEmail: null });
+    expect(await record(g, NEW)).toEqual({ kind: 'unfinished', oldEmail: OLD, groupEmail: null, leftUndone: false });
     // While that release is half done, an address no record gave is refused.
     expect(await record(g, `elsewhere-${tag}@release.example`)).toEqual({ kind: 'elsewhere', newEmail: NEW, oldEmail: OLD });
 
@@ -207,7 +211,7 @@ run('Release step: the record a later run reads (real database)', () => {
       status: 'success', errorMessage: null, durationMs: 1234, stepOrder: 3,
       details: { google_workspace_id: g, old_email: OLD, new_email: NEW, renamed: true, group_email: OLD, group_member_added: true },
     });
-    expect(await record(g, NEW)).toEqual({ kind: 'finished', oldEmail: OLD, groupEmail: OLD });
+    expect(await record(g, NEW)).toEqual({ kind: 'finished', oldEmail: OLD, groupEmail: OLD, leftUndone: false });
     const rows = await db.query(
       `SELECT status, duration_ms, step_order FROM user_lifecycle_logs WHERE organization_id = $1 AND details->>'google_workspace_id' = $2`, [org, g]);
     expect(rows.rows).toEqual([{ status: 'success', duration_ms: 1234, step_order: 3 }]);

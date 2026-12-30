@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import OffboardingTemplateEditor from './OffboardingTemplateEditor';
-import { notCarriedOut } from '../../lib/offboardingNotCarriedOut';
+import { cannotCombine, notCarriedOut } from '../../lib/offboardingNotCarriedOut';
 import { fakeApi, ok, page, renderPage } from '../../test/renderPage';
 
 const PEOPLE = '/api/v1/organization/users';
@@ -47,6 +47,32 @@ describe('Offboarding template: what Helios does not carry out', () => {
       delete_account: false, notify_manager: false, notify_it_admin: false, notify_hr: false,
     });
     expect(notCarriedOut(body)).toEqual([]);
+  });
+});
+
+describe('Offboarding template: a Vault hold and deleting the account now', () => {
+  const BOTH = { preserve_with_vault: true, delete_account: true, delete_immediately: true };
+
+  it('cannot go together; each alone can', () => {
+    expect(cannotCombine(BOTH)).toMatch(/cannot be combined.*suspend the account.*transfer the files/);
+    for (const one of Object.keys(BOTH)) expect(cannotCombine({ ...BOTH, [one]: false })).toBeNull();
+  });
+
+  it('a template that has both opens, and is not saved until one is taken off', async () => {
+    const stored = { id: 't-1', name: 'Leavers', timeline: [] as unknown[], notification_email_addresses: [] as string[], ...BOTH };
+    const api = fakeApi({
+      [`GET ${PEOPLE}`]: page([]), [`GET ${PEOPLE}/details`]: page([]),
+      [`GET ${TEMPLATES}/t-1`]: ok(stored), [`PUT ${TEMPLATES}/t-1`]: ok(stored),
+    });
+    const { container, user } = renderPage(<OffboardingTemplateEditor organizationId="org-1" templateId="t-1" />, { permissions: ['admin:full'] });
+    await screen.findByDisplayValue('Leavers');
+    await user.click(screen.getByRole('button', { name: /Save Changes/ }));
+    expect(screen.getByText(cannotCombine(BOTH)!)).toBeInTheDocument();
+    expect(api.called(`PUT ${TEMPLATES}/t-1`)).toBe(false);
+    openAll(container);
+    await user.click(screen.getByLabelText(/^Delete the account after/));
+    await user.click(screen.getByRole('button', { name: /Save Changes/ }));
+    expect(api.called(`PUT ${TEMPLATES}/t-1`)).toBe(true);
   });
 });
 

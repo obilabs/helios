@@ -28,7 +28,7 @@ export interface MicrosoftUser {
 }
 export interface VendorCall { vendor: 'google' | 'proxy' | 'microsoft'; method: string; args: any; subject?: string }
 
-const READS = new Set(['users.get', 'users.list', 'groups.list', 'licenseAssignments.listForProduct', 'domains.list', 'groups.get', 'getUser', 'readAccount', 'addressHolders', 'getVerifiedDomains', 'tokens.list',
+const READS = new Set(['users.get', 'users.list', 'groups.list', 'licenseAssignments.listForProduct', 'domains.list', 'groups.get', 'getUser', 'readAccount', 'addressHolders', 'getVerifiedDomains', 'getUserLicenses', 'tokens.list',
   'users.settings.getAutoForwarding', 'users.settings.getVacation', 'users.settings.delegates.list', 'users.settings.sendAs.list']);
 let made = 0;
 
@@ -229,6 +229,7 @@ export function vendorDirectory() {
             if (!user) throw Object.assign(new Error('Resource not found'), { statusCode: 404 });
             if (body?.sign_in_name || body?.email) await changing('microsoft', () => renameMicrosoft(user, body));
           }), disableUser: graph('disableUser'), enableUser: graph('enableUser'),
+          getUserLicenses: graph('getUserLicenses', () => []), removeLicense: graph('removeLicense'), deleteUser: graph('deleteUser'),
           upsertUserOpenExtension: graph('upsertUserOpenExtension'), setUserManager: graph('setUserManager'), removeUserManager: graph('removeUserManager'),
         },
       }),

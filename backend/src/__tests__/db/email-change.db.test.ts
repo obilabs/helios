@@ -587,6 +587,19 @@ type Fields = Record<string, any>;
       vendors.google.get(p.googleId)!.aliases.push(owner.email);
       await refuses(p, { email: at('new') }, [403, 'owner_only']);
     });
+
+    it('a caller that is no account in Helios is refused by the change itself, not only by its route', async () => {
+      const { changeEmail } = await import('../../lib/email-change.js');
+      for (const p of [await both(), await world.person('plain')]) {
+        for (const actorAccountId of ['', randomUUID()]) {
+          vendors.calls.length = 0;
+          const answer = await changeEmail({ organizationId: org, actorAccountId, personId: p.id, newEmail: at('new'), mayChangeAccounts: true, audit: async () => { throw new Error('must not get this far'); } });
+          expect(answer).toMatchObject({ ok: false });
+          expect([403, 404]).toContain((answer as { status: number }).status);
+          expect([vendors.changes(), (await stored(p)).person]).toEqual([[], p.email]);
+        }
+      }
+    });
   });
 
   describe('signing in to Helios', () => {
@@ -744,6 +757,77 @@ type Fields = Record<string, any>;
       await confirmed(world.admin, p, at('new'));
       await runs();
       expect(await stored(p)).toEqual(all(p.email));
+    });
+  });
+
+  describe('an offboarding that is still to be done', () => {
+    let templateId: string;
+    let runDue: () => Promise<unknown>;
+    beforeAll(async () => {
+      app.use('/api/v1/lifecycle', (await import('../../routes/lifecycle.routes.js')).default);
+      templateId = (await world.db.query(
+        `INSERT INTO offboarding_templates (organization_id, name, drive_action, email_action, account_action, remove_from_all_groups, revoke_oauth_tokens,
+           sign_out_all_devices, reset_password, calendar_decline_future_meetings, calendar_transfer_meeting_ownership, remove_signature)
+         VALUES ($1, 'Plain', 'keep', 'keep', 'suspend_immediately', true, false, true, true, false, false, false) RETURNING id`, [org])).rows[0].id;
+      const { scheduledActionService } = await import('../../services/scheduled-action.service.js');
+      // Only this organization's due actions: the database is shared with other suites.
+      const pending = scheduledActionService.getPendingActions.bind(scheduledActionService);
+      jest.spyOn(scheduledActionService, 'getPendingActions').mockImplementation((_all, limit) => pending(org, limit));
+      runDue = () => scheduledActionService.processPendingActions(50);
+    });
+
+    const planned = async (p: TestPerson) => {
+      const res = await request(app).post('/api/v1/lifecycle/offboard').set(as(world.owner)).send({ person_id: p.id, template_id: templateId, scheduled_for: '2031-01-01T09:00:00Z' });
+      expect(res.status).toBe(201);
+      return res.body.data.id as string;
+    };
+    const makeDue = (id: string) => world.db.query(`UPDATE scheduled_user_actions SET scheduled_for = now() - interval '1 minute', next_retry_at = NULL WHERE id = $1`, [id]);
+    const actionRow = async (id: string) => (await world.db.query('SELECT status, retry_count, target_email, error_message FROM scheduled_user_actions WHERE id = $1', [id])).rows[0];
+    /** The old address is someone else's at both vendors by the time the offboarding runs. */
+    const giveAway = (p: TestPerson) => {
+      const google = vendors.google.get(p.googleId)!;
+      google.aliases = google.aliases.filter((a) => a !== p.email);
+      const microsoft = vendors.microsoft.get(p.microsoftId)!;
+      microsoft.proxyAddresses = microsoft.proxyAddresses.filter((a) => !a.toLowerCase().endsWith(p.email));
+      return [vendors.addGoogle(p.email).id, vendors.addMicrosoft({ id: randomUUID(), userPrincipalName: p.email, mail: p.email }).id];
+    };
+    /** Whom the calls that change something name. */
+    const actedOn = () => [...new Set(vendors.changes().flatMap(({ args }) => [args?.userKey, args?.memberKey, args?.id]).filter(Boolean) as string[])].sort();
+    const suspended = (p: TestPerson) => vendors.calls.some((c) => c.method === 'users.update' && c.args.userKey === p.googleId && c.args.requestBody.suspended === true);
+
+    it('planned: it runs on the same accounts, whoever has the old address by then', async () => {
+      const p = await both('leaver');
+      const id = await planned(p);
+      const email = at('new');
+      expect((await confirmed(world.admin, p, email)).status).toBe(200);
+      expect(await actionRow(id)).toMatchObject({ status: 'pending', target_email: email });
+      giveAway(p);
+      vendors.clear();
+      await makeDue(id);
+      await runDue();
+      expect(await actionRow(id)).toMatchObject({ status: 'completed', error_message: null });
+      expect([actedOn(), suspended(p)]).toEqual([[p.googleId, p.microsoftId].sort(), true]);
+    });
+
+    it('waiting for its next try: it goes on with the same accounts and repeats nothing', async () => {
+      const p = await both('leaver');
+      const id = await planned(p);
+      await makeDue(id);
+      vendors.refused.add('users.signOut');
+      await runDue();
+      expect(await actionRow(id)).toMatchObject({ status: 'pending', retry_count: 1 });
+      expect(suspended(p)).toBe(true);
+      vendors.clear();
+      const email = at('new');
+      expect((await confirmed(world.admin, p, email)).status).toBe(200);
+      expect(await actionRow(id)).toMatchObject({ status: 'pending', target_email: email });
+      giveAway(p);
+      vendors.clear();
+      await makeDue(id);
+      await runDue();
+      expect(await actionRow(id)).toMatchObject({ status: 'completed', error_message: null });
+      // The step that failed, on the same account; what the first try did is not done again.
+      expect(vendors.changes().map((c) => [c.method, c.args.userKey ?? c.args.id])).toEqual([['users.signOut', p.googleId]]);
     });
   });
 

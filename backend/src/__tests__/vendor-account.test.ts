@@ -129,8 +129,8 @@ describe('the keys in the offboarding service (read from its source)', () => {
   const source = readFileSync(fileURLToPath(new URL('../services/user-offboarding.service.ts', import.meta.url)), 'utf8');
   const all = (pattern: RegExp) => [...new Set([...source.matchAll(pattern)].map((m) => m[1]!))].sort();
 
-  it('a directory key is the linked id; only the new owner of the files is found by address', () => {
-    expect(all(/\b(?:userKey|memberKey): ([\w.]+)/g)).toEqual(['googleId', 'newOwnerEmail']);
+  it('a directory key is the linked id; only the new owner of the files may be found by address', () => {
+    expect(all(/\b(?:userKey|memberKey): ([\w.]+(?: \?\? \w+)?)/g)).toEqual(['googleId', 'newOwnerEmail']);
     expect(source.match(/googleId: string\b/g)).toBeNull();
   });
   it('a call for one person takes the run\'s account', () => {
