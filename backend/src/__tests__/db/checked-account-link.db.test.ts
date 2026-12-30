@@ -537,9 +537,9 @@ type Fields = Record<string, unknown>;
 
     it('block: every step carries the account\'s id, or its primary address where Google takes only an address', async () => {
       const person = await sharesAddress();
-      const receiver = await world.person('receiver', { google: true });
+      const [receiver, delegate] = [await world.person('receiver', { google: true }), await world.person('delegate', { google: true })];
       const res = await post(world.admin, `organization/users/${person.id}/block`, {
-        delegate_to: world.admin.email, data_transfer: { enabled: true, transfer_to: receiver.email, items: ['drive'] },
+        delegate_to: delegate.email, data_transfer: { enabled: true, transfer_to: receiver.email, items: ['drive'] },
       });
       expect(res.status).toBe(200);
       const user = `admin/directory/v1/users/${person.googleId}`;

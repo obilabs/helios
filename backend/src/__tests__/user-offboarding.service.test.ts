@@ -1,7 +1,9 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { mailboxesAt } from './helpers/mailbox-account.js';
 
 // Mock database
 const mockQuery = jest.fn<(...args: any[]) => Promise<any>>();
+jest.unstable_mockModule('../lib/mailbox-account.js', () => mailboxesAt('departing@obilabs.dev'));
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: {
     query: mockQuery,

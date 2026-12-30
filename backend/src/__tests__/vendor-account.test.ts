@@ -11,7 +11,7 @@ const query = jest.fn<(...args: any[]) => Promise<any>>();
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
 
 const {
-  asGoogleAccountId, asMicrosoftAccountId, googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, readMicrosoftAccount, renamedGoogleAccount,
+  asGoogleAccountId, asMicrosoftAccountId, createdGoogleAccount, googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, readGoogleAccountAt, readMicrosoftAccount, renamedGoogleAccount,
 } = await import('../lib/vendor-account.js');
 type GoogleAccountId = import('../lib/vendor-account.js').GoogleAccountId;
 type MicrosoftAccountId = import('../lib/vendor-account.js').MicrosoftAccountId;
@@ -86,6 +86,17 @@ describe('reading the account from Google', () => {
       nonEditableAliases: ['ann@test-google-a.example'], name: { fullName: 'Ann Lee' },
     } })), id);
     expect(answer).toMatchObject({ addresses: ['ann@acme.example', 'a@acme.example', 'ann@test-google-a.example'], displayName: 'Ann Lee' });
+  });
+  it('finds the account that has an address, under its primary one; an answer without that address is no account', async () => {
+    const directory = answers(async () => ({ data: { id: '113344', primaryEmail: 'ann@acme.example', aliases: ['a@acme.example'] } }));
+    expect(await readGoogleAccountAt(directory, ' A@acme.example ')).toMatchObject({ ok: true, account: { id: '113344', primaryEmail: 'ann@acme.example' } });
+    expect(directory.users.get).toHaveBeenCalledWith({ userKey: 'a@acme.example', projection: 'basic' });
+    expect(await readGoogleAccountAt(directory, 'bob@acme.example')).toMatchObject({ ok: false, code: 'lookup_failed' });
+    expect(await readGoogleAccountAt(failing(404), 'a@acme.example')).toEqual({ ok: false, code: 'account_gone', message: 'Google Workspace has no account with this address.' });
+  });
+  it('an account just created needs the id Google answered', () => {
+    expect(createdGoogleAccount('113344', 'ann@acme.example')).toEqual({ id: '113344', primaryEmail: 'ann@acme.example' });
+    expect(createdGoogleAccount(undefined, 'ann@acme.example')).toBeNull();
   });
   it('a rename keeps the id', () => {
     expect(renamedGoogleAccount({ id, primaryEmail: 'ann@acme.example' as any }, 'x.ann@acme.example')).toEqual({ id: '113344', primaryEmail: 'x.ann@acme.example' });

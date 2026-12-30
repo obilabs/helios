@@ -24,7 +24,7 @@
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { microsoftGraphService } from '../services/microsoft-graph.service.js';
-import { decideTarget, targetFacts, type TargetFacts } from './account-guard.js';
+import { decideTarget, peopleNamed, type TargetFacts } from './account-guard.js';
 import type { PlatformSource, Queryable } from './person-store.js';
 import { asGoogleAccountId, asMicrosoftAccountId, readMicrosoftAccount } from './vendor-account.js';
 
@@ -141,10 +141,8 @@ export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer
   // Everyone else this account's id or one of its addresses names, under the target rule.
   const others = new Map<string, TargetFacts>();
   const refusedByName = async (names: string[]): Promise<LinkRefusal | null> => {
-    for (const name of names) {
-      for (const facts of await targetFacts(actorAccountId, name)) {
-        if (facts.personId !== personId) others.set(facts.personId, facts);
-      }
+    for (const facts of await peopleNamed(actorAccountId, names)) {
+      if (facts.personId !== personId) others.set(facts.personId, facts);
     }
     if (others.has(actorAccountId)) {
       return refusal(403, 'own_account', 'This is your own account. It cannot be linked to someone else.');
@@ -188,12 +186,10 @@ export async function checkAccountLink(request: LinkRequest): Promise<LinkAnswer
   if (correcting && !old) {
     return refusal(502, 'upstream_error', `Helios could not look up the ${platform.name} account this person is linked to now. ${nothingSaved} Try again.`);
   }
-  for (const name of old?.names ?? []) {
-    const people = (await targetFacts(actorAccountId, name)).filter((facts) => facts.personId !== personId);
-    const decision = people.length > 0 ? decideTarget(people) : { ok: true };
-    if (!decision.ok) {
-      return refusal(decision.status!, decision.code!, `The ${platform.name} account this person is linked to now also belongs to someone whose account you cannot change. ${nothingSaved}`);
-    }
+  const alsoTheirs = (await peopleNamed(actorAccountId, old?.names ?? [])).filter((facts) => facts.personId !== personId);
+  const mayLetGo = alsoTheirs.length > 0 ? decideTarget(alsoTheirs) : { ok: true };
+  if (!mayLetGo.ok) {
+    return refusal(mayLetGo.status!, mayLetGo.code!, `The ${platform.name} account this person is linked to now also belongs to someone whose account you cannot change. ${nothingSaved}`);
   }
 
   const said = (address: string, name: string | null) => (name ? `${address} (${name})` : address);

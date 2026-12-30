@@ -143,6 +143,32 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Email settings, mail delegations and signatures act on the person's linked
+  Google Workspace account.** Helios reads the account's primary address from
+  Google in the same request. People who are not linked need a directory sync or
+  a link from their Connections tab first.
+  - `GET` and `POST /organization/users/{id}/email-settings`: 409 `not_linked`
+    when the person has no linked account, 502 when Google does not answer for it
+    or no longer has it. An account that also belongs to someone you may not
+    change is refused (403), for reading too.
+  - The mail settings of the admin account Helios connects with can be read, not
+    changed (409 `protected_admin`). Change them in Gmail.
+  - A delegate is someone in Helios with a linked account, and is added by the
+    primary address of that account; an owner may be one. Otherwise adding is
+    refused: 409 `delegate_not_linked`, 404 when Google has no such account, or
+    409 `account_mismatch` when the address is another account's at Google than
+    the one the person is linked to. This goes for `POST /organization/delegations`,
+    `add_delegates`, `delegate_to` of the block and the delegate of an offboarding.
+    A block with such a delegate changes nothing. Removing a delegate is as before.
+  - `POST` and `DELETE /organization/delegations` answer with the primary address
+    of the mailbox and, when adding, of the delegate. A mailbox that belongs to
+    nobody in Helios is still accepted when Google has an account with that address.
+  - `GET /organization/delegations` lists mailboxes by their primary address.
+    `mailboxes_checked` counts the ones that were read; the others are in `errors`,
+    with the reason, and the Email Delegations page shows them. The mailboxes of
+    people you may not change are among those.
+  - A signature is not deployed for a person with no linked account; the
+    signature status says so.
 - **A linked Google Workspace or Microsoft 365 account is looked up before it
   is saved.** Run a directory sync after the upgrade: Helios then also knows
   each account by its aliases and proxy addresses.
@@ -176,8 +202,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     Connections tab.
 - **These act on the linked account by its id**: block, status, delete, restore,
   data transfer, Google licences and group members. Where Google takes only an
-  address, Helios reads the account's primary address first. The email settings and
-  mail delegation routes go by the address Helios has on file, as before.
+  address, Helios reads the account's primary address first.
   - When what Helios has on record is not an account id, no change is sent to
     Google or Microsoft: a suspend, restore or bulk row fails and says so, and a
     delete is 409 `not_linked` unless `google_action` is `keep`. The same goes for

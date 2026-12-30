@@ -22,6 +22,7 @@ import {
   googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, renamedGoogleAccount,
   type GoogleAccount, type GoogleAccountId, type GooglePrimaryAddress, type MicrosoftAccountId,
 } from '../lib/vendor-account.js';
+import { mailDelegate } from '../lib/mailbox-account.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { fillTemplateVariables } from '../lib/template-variables.js';
 import { DEFAULT_RELEASE_GROUP_NAME, releaseGroupName, releaseGroupNameForStorage, releasedGroupDescription } from '../lib/released-address-group-name.js';
@@ -759,10 +760,13 @@ class UserOffboardingService {
           if (!delegateEmail) {
             throw new Error('No delegate address available (delegate, forward, manager, or forward user email missing)');
           }
+          // Someone in Helios with a linked account, at that account's address now.
+          const delegate = await mailDelegate(organizationId, delegateEmail, google.id);
+          if (delegate.ok === false) throw new Error(delegate.message);
           const delegationDetails = await this.setupMailboxDelegation(
             organizationId,
             google.primaryEmail,
-            delegateEmail
+            delegate.address
           );
           await lifecycleLogService.logSuccess(
             organizationId,
@@ -2138,7 +2142,7 @@ class UserOffboardingService {
   private async setupMailboxDelegation(
     organizationId: string,
     mailbox: GooglePrimaryAddress,
-    delegateEmail: string
+    delegateEmail: GooglePrimaryAddress
   ): Promise<Record<string, unknown>> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');

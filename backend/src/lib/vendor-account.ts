@@ -45,7 +45,7 @@ export function asMicrosoftAccountId(value: unknown): MicrosoftAccountId | null 
 export const NOT_AN_ACCOUNT_ID = 'The account Helios has on record for this person is not an account id. Link the account again.';
 
 /** The external id of the person's live account on one platform (one at most: platform_accounts_one_live_per_person). */
-async function linkedId(organizationId: string, personId: string, source: PlatformSource, q: Queryable): Promise<string | null> {
+export async function linkedId(organizationId: string, personId: string, source: PlatformSource, q: Queryable): Promise<string | null> {
   if (!UUID.test(personId ?? '')) return null;
   const r = await q.query(
     `SELECT external_id FROM platform_accounts
@@ -90,26 +90,40 @@ export type GoogleAccountAnswer =
  * account; the caller changes nothing at Google in either case.
  */
 export async function readGoogleAccount(directory: GoogleAccountReader, id: GoogleAccountId): Promise<GoogleAccountAnswer> {
+  return readGoogleUser(directory, id, (account) => account.id === id, "this person's account",
+    'The Google Workspace account Helios has on record for this person no longer exists in Google, so nothing was done in Google. Run a sync.');
+}
+
+/**
+ * Asks Google for the account that has this address now, as its primary one
+ * or an alias. For a mailbox or a delegate that was named by its address: the
+ * account's id is what the caller compares with the people Helios knows.
+ */
+export async function readGoogleAccountAt(directory: GoogleAccountReader, address: string): Promise<GoogleAccountAnswer> {
+  const asked = address.trim().toLowerCase();
+  return readGoogleUser(directory, asked, (_account, addresses) => addresses.includes(asked), 'this account',
+    'Google Workspace has no account with this address.');
+}
+
+async function readGoogleUser(
+  directory: GoogleAccountReader, userKey: string, asked: (account: GoogleAccount, addresses: string[]) => boolean,
+  what: string, gone: string,
+): Promise<GoogleAccountAnswer> {
   const failed = (why: string): GoogleAccountAnswer => ({
     ok: false, code: 'lookup_failed',
-    message: `Helios could not read this person's account from Google Workspace, so nothing was done (${why}). Try again.`,
+    message: `Helios could not read ${what} from Google Workspace, so nothing was done (${why}). Try again.`,
   });
   try {
-    const { data } = await directory.users.get({ userKey: id, projection: 'basic' });
-    if (data?.id !== id) return failed('Google answered with a different account');
+    const { data } = await directory.users.get({ userKey, projection: 'basic' });
+    const id = asGoogleAccountId(data?.id);
+    const addresses = distinctAddresses([data?.primaryEmail, ...(data?.aliases ?? []), ...(data?.nonEditableAliases ?? [])]);
+    const account = { id: id!, primaryEmail: data?.primaryEmail as GooglePrimaryAddress };
+    if (!id || !asked(account, addresses)) return failed('Google answered with a different account');
     if (!data.primaryEmail) return failed('Google gave no primary address');
-    return {
-      ok: true,
-      account: { id, primaryEmail: data.primaryEmail as GooglePrimaryAddress },
-      addresses: distinctAddresses([data.primaryEmail, ...(data.aliases ?? []), ...(data.nonEditableAliases ?? [])]),
-      displayName: data.name?.fullName || null,
-    };
+    return { ok: true, account, addresses, displayName: data.name?.fullName || null };
   } catch (error: any) {
     if (Number(error?.code ?? error?.status ?? error?.response?.status) === 404) {
-      return {
-        ok: false, code: 'account_gone',
-        message: 'The Google Workspace account Helios has on record for this person no longer exists in Google, so nothing was done in Google. Run a sync.',
-      };
+      return { ok: false, code: 'account_gone', message: gone };
     }
     return failed(error?.message || 'unknown error');
   }
@@ -155,6 +169,12 @@ export async function readMicrosoftAccount(read: MicrosoftAccountReader, id: Mic
 /** The addresses in lower case, each once, in the order given. */
 function distinctAddresses(addresses: Array<string | null | undefined>): string[] {
   return [...new Set(addresses.map((a) => String(a ?? '').trim().toLowerCase()).filter(Boolean))];
+}
+
+/** The account Google has just created, under the id it answered and the address it was asked for; null without an id. */
+export function createdGoogleAccount(id: unknown, acceptedAddress: string): GoogleAccount | null {
+  const account = asGoogleAccountId(id);
+  return account && { id: account, primaryEmail: acceptedAddress as GooglePrimaryAddress };
 }
 
 /** The account after Google accepted a rename: the same id, at its new primary address. */

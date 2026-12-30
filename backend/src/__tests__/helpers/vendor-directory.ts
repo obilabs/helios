@@ -23,7 +23,8 @@ export interface MicrosoftUser {
 }
 export interface VendorCall { vendor: 'google' | 'proxy' | 'microsoft'; method: string; args: any; subject?: string }
 
-const READS = new Set(['users.get', 'users.list', 'groups.list', 'licenseAssignments.listForProduct', 'domains.list', 'getUser', 'readAccount', 'tokens.list']);
+const READS = new Set(['users.get', 'users.list', 'groups.list', 'licenseAssignments.listForProduct', 'domains.list', 'getUser', 'readAccount', 'tokens.list',
+  'users.settings.getAutoForwarding', 'users.settings.getVacation', 'users.settings.delegates.list', 'users.settings.sendAs.list']);
 let made = 0;
 
 export function vendorDirectory() {
@@ -48,7 +49,12 @@ export function vendorDirectory() {
     if (!user) throw Object.assign(new Error('Resource Not Found: userKey'), { code: 404 });
     return user;
   };
-  const answers: Record<string, (args: any) => unknown> = {
+  /** Gmail delegates, by the address of the mailbox. */
+  const delegates = new Map<string, string[]>();
+  const answers: Record<string, (args: any, subject?: string) => unknown> = {
+    'users.settings.delegates.list': (_args, subject) => ({
+      delegates: (delegates.get(subject ?? '') ?? []).map((delegateEmail) => ({ delegateEmail, verificationStatus: 'accepted' })),
+    }),
     'users.get': ({ userKey }) => structuredClone(googleUser(userKey)),
     'users.update': ({ userKey }) => { googleUser(userKey); return {}; },
     'users.delete': ({ userKey }) => { googleUser(userKey); return {}; },
@@ -73,7 +79,7 @@ export function vendorDirectory() {
       const method = path.join('.');
       calls.push({ vendor: 'google', method, args: args[0], ...(subject ? { subject } : {}) });
       if (refused.has(method)) throw Object.assign(new Error('Not Authorized to access this resource/api'), { code: 403 });
-      return { data: answers[method]?.(args[0]) ?? {} };
+      return { data: answers[method]?.(args[0], subject) ?? {} };
     },
   });
 
@@ -119,7 +125,7 @@ export function vendorDirectory() {
     [...microsoft.values()].find((u) => [u.id, u.userPrincipalName].some((v) => v.toLowerCase() === String(id).toLowerCase())) ?? null;
 
   return {
-    calls, google, microsoft, unanswered, refused, deleted, state, addGoogle, addMicrosoft,
+    calls, google, microsoft, unanswered, refused, deleted, delegates, state, addGoogle, addMicrosoft,
     /** The calls that change something at a vendor. */
     changes: () => calls.filter((c) => !READS.has(c.method) && !c.method.startsWith('GET ')),
     clear: () => { calls.length = 0; unanswered.clear(); refused.clear(); state.microsoftConnected = true; },

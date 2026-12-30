@@ -175,6 +175,20 @@ export async function targetFacts(actorAccountId: string, target: string, q: Que
   });
 }
 
+/**
+ * Everyone these names belong to, each once: for an outside account, whose id
+ * and every address can each name someone. The person named first is first.
+ */
+export async function peopleNamed(actorAccountId: string, names: Iterable<string>, q: Queryable = db): Promise<TargetFacts[]> {
+  const people = new Map<string, TargetFacts>();
+  for (const name of new Set(names)) {
+    for (const facts of await targetFacts(actorAccountId, name, q)) {
+      if (!people.has(facts.personId)) people.set(facts.personId, facts);
+    }
+  }
+  return [...people.values()];
+}
+
 /** Said when the refusal is about someone other than the person named most directly. It does not say who. */
 const SHARED_ADDRESS = 'This address also belongs to someone else, and this cannot be done to them. Name the person by their id.';
 
