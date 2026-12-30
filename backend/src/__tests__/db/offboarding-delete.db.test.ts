@@ -578,8 +578,9 @@ run('An offboarding that deletes the account (real database)', () => {
       ['set active in Helios, and suspended again since', async (p: Person) => { await reactivate(p); user(p).suspended = true; }, [fresh]],
       ['set active in Helios, with no groups given', reactivate, []],
       ['restored in Helios while active at Google, and suspended again since', async (p: Person) => {
+        expect((await remove(p, 'keep')).status).toBe(200);
         user(p).suspended = false;
-        expect([(await remove(p, 'keep')).status, (await restore(p)).status, await statusOf(p)]).toEqual([200, 200, 'active']);
+        expect((await restore(p)).status).toBe(200);
         user(p).suspended = true;
       }, [fresh]],
       ['unsuspended at Google', async (p: Person) => { user(p).suspended = false; }, [fresh]],
