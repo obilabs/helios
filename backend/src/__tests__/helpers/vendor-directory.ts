@@ -74,6 +74,8 @@ export function vendorDirectory() {
   /** Groups by address, each with its aliases. */
   const googleGroups = new Map<string, string[]>();
   const microsoftGroups = new Map<string, string[]>();
+  /** Who a group lists, by the group's address. */
+  const groupMembers = new Map<string, Array<{ id: string; email: string; role: string }>>();
   const lower = (value: unknown) => String(value ?? '').toLowerCase();
 
   /** Makes a change of address, or fails as `state.addressChange` says. */
@@ -127,7 +129,8 @@ export function vendorDirectory() {
       if (!deleted.has(String(userKey))) throw Object.assign(new Error('No deleted user to undelete'), { code: 404 });
       return {};
     },
-    'groups.list': ({ userKey }) => { if (userKey === undefined) return { groups: [] as unknown[] }; googleUser(userKey); return { groups: [{ id: 'group-1', email: 'team@workspace.example' }] }; },
+    'groups.list': ({ userKey }) => { if (userKey === undefined) return { groups: [...groupMembers.keys()].map((email) => ({ id: `group-${email}`, email, name: 'A group' })) as unknown[] }; googleUser(userKey); return { groups: [{ id: 'group-1', email: 'team@workspace.example' }] }; },
+    'members.list': ({ groupKey }) => ({ members: structuredClone(groupMembers.get(String(groupKey).replace(/^group-/, '')) ?? []) }),
     'licenseAssignments.listForProduct': ({ productId }) => ({
       items: productId === 'Google-Apps' ? [...google.values()].map((u) => ({ productId, skuId: '1010020027', userId: u.primaryEmail })) : [],
     }),
@@ -189,7 +192,7 @@ export function vendorDirectory() {
     [...microsoft.values()].find((u) => [u.id, u.userPrincipalName].some((v) => v.toLowerCase() === String(id).toLowerCase())) ?? null;
 
   return {
-    calls, google, microsoft, unanswered, refused, deleted, delegates, googleGroups, microsoftGroups, state, renameGoogle, renameMicrosoft, addGoogle, addMicrosoft,
+    calls, google, microsoft, unanswered, refused, deleted, delegates, googleGroups, microsoftGroups, groupMembers, state, renameGoogle, renameMicrosoft, addGoogle, addMicrosoft,
     /** The calls that change something at a vendor. */
     changes: () => calls.filter((c) => !READS.has(c.method) && !c.method.startsWith('GET ')),
     clear: () => { calls.length = 0; unanswered.clear(); refused.clear(); state.microsoftConnected = true; state.onCall = null;

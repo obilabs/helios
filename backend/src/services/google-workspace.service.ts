@@ -7,7 +7,7 @@ import {
 import { newestReportDates, notYetAvailableAfter, pacificDate, seatTotalsFrom } from '../lib/google-usage-report.js';
 import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
-import { upsertExternalGroup, syncGroupMembers, deleteGroup, peopleByEmail, googleMemberRole } from '../lib/group-members.js';
+import { upsertExternalGroup, syncGroupMembers, deleteGroup, peopleByEmail, peopleByGoogleId, googleMemberRole } from '../lib/group-members.js';
 import { encodeServiceAccountKey, decodeServiceAccountKey } from './gw-credentials.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
 import {
@@ -1471,6 +1471,19 @@ export class GoogleWorkspaceService {
   }
 
   /**
+   * Who the listed members are in Helios: by account id, else by address. A
+   * list can go on showing an address for a while after it changed.
+   */
+  private async membersInHelios(organizationId: string, listed: Array<{ id?: string; email?: string; role?: string }>) {
+    const byId = await peopleByGoogleId(organizationId, listed.map((m) => m.id || ''));
+    const byEmail = await peopleByEmail(organizationId, listed.map((m) => m.email || ''));
+    return (members: typeof listed) => members.flatMap((m) => {
+      const personId = byId.get(m.id || '') ?? byEmail.get((m.email || '').toLowerCase());
+      return personId ? [{ personId, role: googleMemberRole(m.role) }] : [];
+    });
+  }
+
+  /**
    * Copy one Google group's members into Helios as synced members. Members
    * added in Helios by hand or by a rule are not touched.
    */
@@ -1482,11 +1495,8 @@ export class GoogleWorkspaceService {
       return { success: false, added: 0, removed: 0, unchanged: 0, notInHelios: 0,
                error: membersResult?.error || 'Google did not return the group\'s members' };
     }
-    const googleMembers: Array<{ email?: string; role?: string }> = membersResult.data.members;
-    const people = await peopleByEmail(organizationId, googleMembers.map((m) => m.email || ''));
-    const members = googleMembers
-      .filter((m) => m.email && people.has(m.email.toLowerCase()))
-      .map((m) => ({ personId: people.get(m.email!.toLowerCase())!, role: googleMemberRole(m.role) }));
+    const googleMembers: Array<{ id?: string; email?: string; role?: string }> = membersResult.data.members;
+    const members = (await this.membersInHelios(organizationId, googleMembers))(googleMembers);
     const counts = await syncGroupMembers({ groupId, members });
     return { success: true, ...counts, notInHelios: googleMembers.length - members.length };
   }
@@ -1515,7 +1525,7 @@ export class GoogleWorkspaceService {
 
       // Members of every group, read before anything is written. A group whose
       // members could not be read keeps its members as they are.
-      const membersByGroup = new Map<string, Array<{ email?: string; role?: string }>>();
+      const membersByGroup = new Map<string, Array<{ id?: string; email?: string; role?: string }>>();
       for (const group of groups) {
         try {
           const membersResult = await this.getGroupMembers(organizationId, group.id);
@@ -1530,8 +1540,7 @@ export class GoogleWorkspaceService {
           });
         }
       }
-      const allEmails = [...membersByGroup.values()].flat().map((m) => m.email || '');
-      const people = await peopleByEmail(organizationId, allEmails);
+      const inHelios = await this.membersInHelios(organizationId, [...membersByGroup.values()].flat());
 
       // gw_groups is the raw copy of Google's list.
       await db.inTransaction(async () => {
@@ -1565,10 +1574,7 @@ export class GoogleWorkspaceService {
           });
           const googleMembers = membersByGroup.get(group.id);
           if (googleMembers) {
-            const members = googleMembers
-              .filter((m) => m.email && people.has(m.email.toLowerCase()))
-              .map((m) => ({ personId: people.get(m.email!.toLowerCase())!, role: googleMemberRole(m.role) }));
-            await syncGroupMembers({ groupId: helioId, members });
+            await syncGroupMembers({ groupId: helioId, members: inHelios(googleMembers) });
           }
         });
         syncedExternalIds.push(group.id);

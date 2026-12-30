@@ -88,47 +88,95 @@ export async function storeAccountNames(
   }
 }
 
+/** An address whose entries are the person's: all of them, or (`before`) those made until then. */
+export interface HeldAddress { email: string; before: string | null }
+
+export interface KeptByAddress {
+  organizationId: string;
+  personId: string;
+  /** Their Google account id: Google names each allowed app's user by it. */
+  googleId: string | null;
+  /** Where what is theirs can be, most recent first. */
+  held: HeldAddress[];
+  /** Every address Helios knows the person had. */
+  former: string[];
+  newEmail: string;
+  /** The new address was not the person's until now, so what is kept under it is a former holder's. */
+  arrives: boolean;
+}
+
 /**
  * Moves what Helios keeps under a person's old addresses to the new one: the
  * first Google password an administrator can still reveal, the outside apps
  * the person allowed, messages a mail search found in their mailbox, and
- * scheduled actions that have not run. History (sign-ins, logs, snapshots) keeps the
- * address it was written with.
+ * scheduled actions that have not run. An address can have had other holders,
+ * so only what is shown to be this person's goes with them. History (sign-ins,
+ * logs, snapshots) keeps the address it was written with.
  */
-export async function moveKeptByAddress(
-  organizationId: string, personId: string, oldEmails: string[], newEmail: string, q: Queryable = db,
-): Promise<void> {
-  const old = [...new Set(oldEmails.map(lower))].filter((e) => e && e !== lower(newEmail));
-  if (old.length === 0) return;
-  // Something kept under both: what the person had goes with them, in place of
-  // what a former holder of the new address left.
-  for (const [table, extra] of [['user_initial_passwords', ''], ['user_oauth_tokens', 'AND mine.client_id = kept.client_id']] as const) {
-    await q.query(
-      `DELETE FROM ${table} kept
-        WHERE kept.organization_id = $1 AND lower(kept.user_email) = lower($3)
-          AND EXISTS (SELECT 1 FROM ${table} mine
-                       WHERE mine.organization_id = $1 AND lower(mine.user_email) = ANY($2::text[]) ${extra})`,
-      [organizationId, old, newEmail],
-    );
-    await q.query(
-      `UPDATE ${table} moved SET user_email = $3
-        WHERE moved.organization_id = $1 AND lower(moved.user_email) = ANY($2::text[])
-          AND moved.id = (SELECT mine.id FROM ${table} mine
-                           WHERE mine.organization_id = $1 AND lower(mine.user_email) = ANY($2::text[])
-                             ${extra.replace('kept', 'moved')}
-                           ORDER BY array_position($2::text[], lower(mine.user_email)) LIMIT 1)`,
-      [organizationId, old, newEmail],
-    );
+export async function moveKeptByAddress(kept: KeptByAddress, q: Queryable = db): Promise<void> {
+  const { organizationId, personId, googleId, newEmail } = kept;
+  const held = kept.held.map((h) => ({ ...h, email: lower(h.email) }))
+    .filter((h, i, everyone) => h.email && h.email !== lower(newEmail) && everyone.findIndex((e) => e.email === h.email) === i);
+  const params = [organizationId, personId, newEmail, held.map((h) => h.email), held.map((h) => h.before)];
+  const from = 'unnest($4::text[], $5::timestamptz[]) WITH ORDINALITY AS h(email, before, place)';
+  /** The entry was made while the person had the address, and nobody else had it since. */
+  const theirs = (made: string) => `(h.before IS NULL OR ${made} <= h.before) AND NOT EXISTS (
+    SELECT 1 FROM people o WHERE o.organization_id = $1 AND o.id <> $2 AND lower(o.email) = h.email AND (o.deleted_at IS NULL OR o.deleted_at >= ${made}))`;
+
+  if (kept.arrives) {
+    await q.query('DELETE FROM user_initial_passwords WHERE organization_id = $1 AND lower(user_email) = lower($2)', [organizationId, newEmail]);
+    await q.query('DELETE FROM user_oauth_tokens WHERE organization_id = $1 AND lower(user_email) = lower($2) AND user_key IS DISTINCT FROM $3',
+      [organizationId, newEmail, googleId]);
   }
-  await q.query(
-    `UPDATE mail_search_matches SET mailbox = $3 WHERE organization_id = $1 AND lower(mailbox) = ANY($2::text[])`,
-    [organizationId, old, newEmail],
-  );
+  if (held.length > 0) {
+    // Where both addresses have an entry, the latest one stays.
+    for (const { table, time, own, same, more } of [
+      { table: 'user_initial_passwords', time: 'created_at', own: theirs('mine.created_at'), same: '', more: [] as unknown[] },
+      {
+        table: 'user_oauth_tokens', time: 'synced_at', same: 'AND mine.client_id = other.client_id', more: [googleId],
+        own: `(mine.user_key = $6 OR (mine.user_key IS NULL AND ${theirs('mine.synced_at')}))`,
+      },
+    ]) {
+      const mine = `FROM ${table} mine JOIN ${from} ON lower(mine.user_email) = h.email WHERE mine.organization_id = $1 AND ${own} ${same}`;
+      await q.query(
+        `DELETE FROM ${table} other WHERE other.organization_id = $1 AND lower(other.user_email) = lower($3)
+            AND EXISTS (SELECT 1 ${mine} AND mine.${time} >= other.${time})`, [...params, ...more]);
+      await q.query(
+        `UPDATE ${table} other SET user_email = $3
+          WHERE other.organization_id = $1 AND other.id = (SELECT mine.id ${mine} ORDER BY h.place LIMIT 1)
+            AND NOT EXISTS (SELECT 1 FROM ${table} mine WHERE mine.organization_id = $1 AND lower(mine.user_email) = lower($3) ${same})`, [...params, ...more]);
+    }
+    await q.query(
+      `UPDATE mail_search_matches found SET mailbox = $3 FROM ${from}
+        WHERE found.organization_id = $1 AND lower(found.mailbox) = h.email AND ${theirs('found.created_at')}`, params);
+  }
+  // These name the person themselves.
   await q.query(
     `UPDATE scheduled_user_actions SET target_email = $4
       WHERE organization_id = $1 AND user_id = $2 AND status = 'pending' AND lower(target_email) = ANY($3::text[])`,
-    [organizationId, personId, old, newEmail],
+    [organizationId, personId, kept.former.map(lower).filter((e) => e && e !== lower(newEmail)), newEmail],
   );
+}
+
+const addressesOf = (asked: { email?: string; accounts?: AccountToChange[] } | null): string[] =>
+  [asked?.email, ...(asked?.accounts ?? []).flatMap((a) => a.old_emails ?? [])].map(lower).filter(Boolean);
+
+/**
+ * The addresses of changes Helios never saved (it stopped, or could not write),
+ * each with the time that change began: until then the address was the person's.
+ */
+export async function addressesLeftBehind(organizationId: string, personId: string, q: Queryable = db): Promise<HeldAddress[]> {
+  const r = await q.query(
+    `SELECT changes_before, created_at::text AS began FROM audit_logs
+      WHERE organization_id = $1 AND target_type = 'person' AND target_id = $2 AND action = $3 || '.requested'
+        AND chain_seq > COALESCE((SELECT max(chain_seq) FROM audit_logs
+                                   WHERE organization_id = $1 AND target_type = 'person' AND target_id = $2 AND action = $3
+                                     AND changes_after->'saved_in_helios' = 'true'), 0)
+      ORDER BY chain_seq DESC`,
+    [organizationId, personId, EMAIL_CHANGE_ACTION],
+  );
+  return r.rows.flatMap((row: { changes_before: Parameters<typeof addressesOf>[0]; began: string }) =>
+    addressesOf(row.changes_before).map((email) => ({ email, before: row.began })));
 }
 
 /** Every address Helios was asked to change this person from, latest first. */
@@ -139,43 +187,65 @@ export async function formerAddresses(organizationId: string, personId: string, 
       ORDER BY chain_seq DESC`,
     [organizationId, personId, `${EMAIL_CHANGE_ACTION}.requested`],
   );
-  return [...new Set(r.rows.flatMap((row: { changes_before: { email?: string; accounts?: AccountToChange[] } | null }) =>
-    [row.changes_before?.email, ...(row.changes_before?.accounts ?? []).flatMap((a) => a.old_emails ?? [])].map(lower)).filter(Boolean))] as string[];
+  return [...new Set(r.rows.flatMap((row: { changes_before: Parameters<typeof addressesOf>[0] }) => addressesOf(row.changes_before)))] as string[];
+}
+
+type LoggedAccount = AccountToChange & { outcome?: string };
+
+/**
+ * The changes of this account within the window that are known to have been
+ * made, first one first. A change without a recorded result (it is still
+ * running, or Helios stopped) counts for a name only when this very account is
+ * stored with the new one: what another account of the person shows proves
+ * nothing about it.
+ */
+async function confirmedChanges(organizationId: string, source: PlatformSource, externalId: string, q: Queryable): Promise<AccountToChange[]> {
+  const logged = (await q.query(
+    `SELECT action, changes_before, changes_after FROM audit_logs
+      WHERE organization_id = $1 AND created_at > now() - $2::interval
+        AND action IN ($3, $3 || '.requested') AND changes_before->'accounts' @> $4::jsonb
+      ORDER BY chain_seq`,
+    [organizationId, staleListing.window, EMAIL_CHANGE_ACTION, JSON.stringify([{ source, external_id: externalId }])],
+  )).rows as Array<{ action: string; changes_before: { accounts: LoggedAccount[] }; changes_after: { accounts?: LoggedAccount[] } | null }>;
+  if (logged.length === 0) return [];
+  const mine = (accounts: LoggedAccount[] | undefined) => accounts?.find((a) => a.source === source && a.external_id === externalId);
+  const stored = (await q.query(
+    `SELECT pa.email AS platform_email, COALESCE(g.email, m.upn) AS sign_in_name, COALESCE(g.email, m.email) AS email
+       FROM platform_accounts pa
+       LEFT JOIN gw_synced_users g ON pa.source = 'google_workspace' AND g.organization_id = pa.organization_id AND g.google_id = pa.external_id
+       LEFT JOIN ms_synced_users m ON pa.source = 'microsoft_365' AND m.organization_id = pa.organization_id AND m.ms_id = pa.external_id
+      WHERE pa.organization_id = $1 AND pa.source = $2 AND pa.external_id = $3`,
+    [organizationId, source, externalId],
+  )).rows[0] as { platform_email: string | null; sign_in_name: string | null; email: string | null } | undefined;
+  const has = (kind: AccountNameKind, address: string) =>
+    (source === 'google_workspace' || kind === 'sign_in_name' ? [stored?.platform_email, stored?.sign_in_name] : [stored?.email])
+      .some((name) => lower(name) === lower(address));
+
+  return logged.flatMap((row, i) => {
+    const change = mine(row.changes_before.accounts)!;
+    if (row.action === EMAIL_CHANGE_ACTION) return mine(row.changes_after?.accounts)?.outcome === 'changed' ? [change] : [];
+    if (logged[i + 1]?.action === EMAIL_CHANGE_ACTION) return []; // its result says it
+    const names = change.names.filter((kind) => has(kind, change.new_email));
+    return names.length > 0 ? [{ ...change, names }] : [];
+  });
 }
 
 /**
  * The names an account has, when a listing still shows an address Helios
- * changed a short while ago; null when the listing is right. A change that has
- * no recorded result yet counts once Helios itself has the new address.
+ * changed a short while ago; null when the listing is right. A list from
+ * before several changes is followed through all of them.
  */
 export async function namesAfterChange(
   organizationId: string, source: PlatformSource, externalId: string, shown: { email: string; signInName: string }, q: Queryable = db,
 ): Promise<AccountNamesNow | null> {
-  const r = await q.query(
-    `SELECT action, changes_before, changes_after FROM audit_logs
-      WHERE organization_id = $1 AND created_at > now() - $2::interval
-        AND action IN ($3, $3 || '.requested') AND changes_before->'accounts' @> $4::jsonb
-      ORDER BY chain_seq DESC LIMIT 1`,
-    [organizationId, staleListing.window, EMAIL_CHANGE_ACTION, JSON.stringify([{ source, external_id: externalId }])],
-  );
-  const row = r.rows[0];
-  const mine = <T extends { source: string; external_id: string }>(accounts: T[] | undefined): T | undefined =>
-    accounts?.find((a) => a.source === source && a.external_id === externalId);
-  const change = mine(row?.changes_before?.accounts as AccountToChange[] | undefined);
-  if (!change) return null;
-  const done = row.action === EMAIL_CHANGE_ACTION
-    ? mine(row.changes_after?.accounts as Array<{ source: string; external_id: string; outcome: string }> | undefined)?.outcome === 'changed'
-    : (await q.query(
-      `SELECT 1 FROM platform_accounts pa LEFT JOIN people p ON p.id = pa.person_id
-        WHERE pa.organization_id = $1 AND pa.source = $2 AND pa.external_id = $3
-          AND (lower(pa.email) = lower($4) OR lower(p.email) = lower($4))`,
-      [organizationId, source, externalId, change.new_email],
-    )).rows.length > 0;
-  if (!done) return null;
-  // At Google the one name is both.
-  const now = (kind: AccountNameKind, value: string) =>
-    (change.names.includes(source === 'google_workspace' ? 'email' : kind) && change.old_emails.includes(lower(value)) ? change.new_email : value);
-  const names = { email: now('email', shown.email), signInName: now('sign_in_name', shown.signInName) };
+  const names = { email: shown.email, signInName: shown.signInName };
+  for (const change of await confirmedChanges(organizationId, source, externalId, q)) {
+    // At Google the one name is both.
+    const now = (kind: AccountNameKind, value: string) =>
+      (change.names.includes(source === 'google_workspace' ? 'email' : kind) && change.old_emails.includes(lower(value)) ? change.new_email : value);
+    names.email = now('email', names.email);
+    names.signInName = now('sign_in_name', names.signInName);
+  }
   return names.email === shown.email && names.signInName === shown.signInName ? null : names;
 }
 
@@ -209,19 +279,33 @@ export async function correctStaleCopies(organizationId: string, source: Platfor
   }
 }
 
-/** An account the latest change of a person's email left with an old address. */
-export interface UnfinishedChange { source: PlatformSource; old_emails: string[] }
+/** What a change of a person's email left with an old address: an account, or what they sign in to Helios with. */
+export interface UnfinishedChange { source: PlatformSource | 'helios'; old_emails: string[] }
 
-/** What the latest change of this person's email did not finish, as far as Helios knows from the last sync. */
+/**
+ * What the change to this person's address did not finish, as far as Helios
+ * knows from the last sync. The address can have come here through a sync, after
+ * a change that was not confirmed or whose result was never recorded.
+ */
 export async function unfinishedChange(organizationId: string, personId: string, email: string | null, q: Queryable = db): Promise<UnfinishedChange[]> {
-  const last = (await q.query(
-    `SELECT changes_after FROM audit_logs
-      WHERE organization_id = $1 AND target_type = 'person' AND target_id = $2 AND action = $3 ORDER BY chain_seq DESC LIMIT 1`,
-    [organizationId, personId, EMAIL_CHANGE_ACTION],
-  )).rows[0]?.changes_after as { accounts?: Array<AccountToChange & { outcome: string }> } | undefined;
-  const left = (last?.accounts ?? []).filter((a) => ['not_changed', 'unknown'].includes(a.outcome) && lower(a.new_email) === lower(email));
+  const change = (await q.query(
+    `SELECT asked.changes_before AS asked, answer.changes_after AS answer FROM audit_logs asked
+       LEFT JOIN LATERAL (
+         SELECT next.action, next.changes_after FROM audit_logs next
+          WHERE next.organization_id = $1 AND next.target_type = 'person' AND next.target_id = $2
+            AND next.action IN ($3, $3 || '.requested') AND next.chain_seq > asked.chain_seq
+          ORDER BY next.chain_seq LIMIT 1) answer ON answer.action = $3
+      WHERE asked.organization_id = $1 AND asked.target_type = 'person' AND asked.target_id = $2
+        AND asked.action = $3 || '.requested' AND lower(asked.changes_before->>'new_email') = lower($4)
+      ORDER BY asked.chain_seq DESC LIMIT 1`,
+    [organizationId, personId, EMAIL_CHANGE_ACTION, email],
+  )).rows[0] as {
+    asked: { accounts?: LoggedAccount[]; helios_sign_in?: string }; answer: { saved_in_helios?: boolean; accounts?: LoggedAccount[] } | null;
+  } | undefined;
+  if (!change) return [];
   const unfinished: UnfinishedChange[] = [];
-  for (const { source, external_id: id, old_emails: old } of left) {
+  for (const { source, external_id: id, old_emails: old } of change.asked.accounts ?? []) {
+    if (change.answer?.accounts?.some((a) => a.source === source && a.external_id === id && a.outcome === 'changed')) continue;
     const still = await q.query(
       `SELECT 1 FROM platform_accounts pa
          LEFT JOIN ms_synced_users m ON pa.source = 'microsoft_365' AND m.organization_id = pa.organization_id AND m.ms_id = pa.external_id
@@ -230,6 +314,11 @@ export async function unfinishedChange(organizationId: string, personId: string,
       [organizationId, personId, source, id, old],
     );
     if (still.rows.length > 0) unfinished.push({ source, old_emails: old });
+  }
+  const signIn = change.asked.helios_sign_in;
+  if (signIn && !change.answer?.saved_in_helios) {
+    const still = await q.query(`SELECT email FROM accounts WHERE person_id = $1 AND status <> 'deleted' AND lower(email) = lower($2)`, [personId, signIn]);
+    if (still.rows.length > 0) unfinished.push({ source: 'helios', old_emails: [still.rows[0].email] });
   }
   return unfinished;
 }

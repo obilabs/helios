@@ -30,8 +30,8 @@ import { cacheService } from '../services/cache.service.js';
 import { isEmailFormat } from '../utils/email-format.js';
 import { logger } from '../utils/logger.js';
 import {
-  EMAIL_CHANGE_ACTION, formerAddresses, moveKeptByAddress, storeAccountNames,
-  type AccountNameKind, type AccountNamesNow, type AccountToChange,
+  addressesLeftBehind, EMAIL_CHANGE_ACTION, formerAddresses, moveKeptByAddress, storeAccountNames,
+  type AccountNameKind, type AccountNamesNow, type AccountToChange, type HeldAddress,
 } from './account-address.js';
 import { askedOf, decideTarget, peopleNamed } from './account-guard.js';
 import { AUDIT_REFUSAL, type AuditedChange, type OpenAudit } from './audited-change.js';
@@ -277,12 +277,18 @@ function planAccount(source: PlatformSource, externalId: string, live: LiveNames
 const toConfirm = (plan: AccountPlan, newEmail: string): AccountToChange =>
   ({ source: plan.source, external_id: plan.externalId, names: plan.names, old_emails: plan.oldEmails, new_email: newEmail });
 
+/** Has the form of a confirmation; what it confirms is looked at later. */
+function isConfirmation(value: unknown): value is AccountToChange[] {
+  const texts = (list: unknown) => Array.isArray(list) && list.every((item) => typeof item === 'string');
+  return Array.isArray(value) && value.every((a: Record<string, unknown> | null) => typeof a === 'object' && a !== null
+    && [a['source'], a['external_id'], a['new_email']].every((text) => typeof text === 'string') && texts(a['names']) && texts(a['old_emails']));
+}
+
 /** The confirmation names exactly the accounts, names and addresses that change now. */
-function isConfirmed(confirmed: unknown, wanted: AccountToChange[]): boolean {
-  if (!Array.isArray(confirmed) || confirmed.length !== wanted.length) return false;
-  const key = (a: Partial<AccountToChange> | null) => JSON.stringify([
-    a?.source, lower(a?.external_id), [...(Array.isArray(a?.names) ? a.names : [])].map(String).sort(),
-    [...(Array.isArray(a?.old_emails) ? a.old_emails : [])].map(lower).sort(), lower(a?.new_email),
+function isConfirmed(confirmed: AccountToChange[] | null, wanted: AccountToChange[]): boolean {
+  if (confirmed?.length !== wanted.length) return false;
+  const key = (a: AccountToChange) => JSON.stringify([
+    a.source, lower(a.external_id), [...a.names].sort(), a.old_emails.map(lower).sort(), lower(a.new_email),
   ]);
   const given = new Set(confirmed.map(key));
   return wanted.every((a) => given.has(key(a)));
@@ -441,7 +447,7 @@ async function alone<T>(keys: string[], work: () => Promise<T>): Promise<T | nul
 class LinkChangedError extends Error {}
 class Rehearsed extends Error {}
 
-interface ToStore { person: Person; newEmail: string; signInChanges: boolean; former: string[]; accounts: Array<{ source: PlatformSource; externalId: string; now: AccountNamesNow }> }
+interface ToStore { person: Person; newEmail: string; signInChanges: boolean; held: HeldAddress[]; former: string[]; accounts: Array<{ source: PlatformSource; externalId: string; now: AccountNamesNow }> }
 
 /** Everything Helios keeps of the address, in one transaction. */
 async function store(organizationId: string, change: ToStore): Promise<void> {
@@ -458,7 +464,10 @@ async function store(organizationId: string, change: ToStore): Promise<void> {
   }
   if (lower(person.email) !== newEmail) await updatePerson(person.id, { email: newEmail });
   if (change.signInChanges) await db.query(`UPDATE accounts SET email = $2 WHERE person_id = $1 AND status <> 'deleted'`, [person.id, newEmail]);
-  await moveKeptByAddress(organizationId, person.id, change.former, newEmail);
+  await moveKeptByAddress({
+    organizationId, personId: person.id, googleId: person.links.google_workspace ?? null, held: change.held, former: change.former, newEmail,
+    arrives: lower(person.email) !== newEmail,
+  });
 }
 
 /** Records the accounts' own names when the person keeps their address; the next sync writes what cannot be written here. */
@@ -511,20 +520,26 @@ async function rehearse(organizationId: string, change: ToStore): Promise<EmailC
 
 /** The new address in the form it is stored, or why it is none. */
 export function newAddress(value: unknown): string | EmailChangeRefusal {
-  const email = lower(value);
-  return typeof value === 'string' && isEmailFormat(email) ? email
+  const email = typeof value === 'string' ? lower(value) : '';
+  // The database takes no control characters in text (a NUL), and no address has one.
+  return isEmailFormat(email) && !/[\u0000-\u001f\u007f]/.test(email) ? email
     : refusal(400, 'invalid_request', 'email must be a full email address, such as name@example.com.');
 }
 
 export async function changeEmail(request: EmailChangeRequest): Promise<EmailChangeAnswer> {
   const newEmail = newAddress(request.newEmail);
   if (typeof newEmail !== 'string') return newEmail;
-  const answer = await alone([`${request.organizationId}:${request.personId}`, `${request.organizationId}:${newEmail}`], () => change(request, newEmail));
+  const given = request.confirmed ?? null;
+  const confirmed = isConfirmation(given) ? given : null;
+  if (given !== null && !confirmed) {
+    return refusal(400, 'invalid_request', `${CONFIRM_FIELD} must be sent back exactly as the reply gave it in details.${CONFIRM_FIELD}. ${NOTHING_CHANGED}`);
+  }
+  const answer = await alone([`${request.organizationId}:${request.personId}`, `${request.organizationId}:${newEmail}`], () => change(request, newEmail, confirmed));
   return answer ?? refusal(409, 'email_change_running',
     `Another change of this person's email, or to ${newEmail}, is being made right now. ${NOTHING_CHANGED} Look at the person again in a moment.`);
 }
 
-async function change(request: EmailChangeRequest, newEmail: string): Promise<EmailChangeAnswer> {
+async function change(request: EmailChangeRequest, newEmail: string, confirmed: AccountToChange[] | null): Promise<EmailChangeAnswer> {
   const { organizationId, actorAccountId, personId, mayChangeAccounts } = request;
   const person = await loadPerson(organizationId, personId);
   if (!person) return refusal(404, 'not_found', 'User not found');
@@ -579,18 +594,17 @@ async function change(request: EmailChangeRequest, newEmail: string): Promise<Em
     if (refused) return refused;
   }
 
-  // What is kept under an old address goes with the person, unless someone else has that address by now.
-  const taken = (await db.query(
-    `SELECT lower(email) AS email FROM people WHERE organization_id = $1 AND id <> $2 AND deleted_at IS NULL AND lower(email) = ANY($3::text[])`,
-    [organizationId, personId, [...former]],
-  )).rows.map((row: { email: string }) => row.email);
-  const movedFrom = [...former].filter((a) => !taken.includes(a));
+  // What is kept under the address the person has now is theirs, and what an earlier change left behind.
+  const held: HeldAddress[] = [
+    ...[person.email, google?.live.signInName].map((email): HeldAddress => ({ email: email ?? '', before: null })),
+    ...(await addressesLeftBehind(organizationId, personId)),
+  ];
   const names = (plan: AccountPlan): AccountNamesNow => ({
     signInName: plan.source === 'google_workspace' || plan.names.includes('sign_in_name') ? newEmail : plan.live.signInName,
     email: plan.names.includes('email') ? newEmail : plan.live.email,
   });
   const change: ToStore = {
-    person, newEmail, signInChanges: signIn?.changes === true, former: movedFrom,
+    person, newEmail, signInChanges: signIn?.changes === true, held, former: [...former],
     accounts: plans.map((plan) => ({ source: plan.source, externalId: plan.externalId, now: names(plan) })),
   };
   const refused = await rehearse(organizationId, change);
@@ -598,15 +612,15 @@ async function change(request: EmailChangeRequest, newEmail: string): Promise<Em
 
   const wanted = toChange.map((plan) => toConfirm(plan, newEmail));
   const others = plans.filter((plan) => plan.names.length === 0);
-  const alsoNamed = people.some((p) => p.personId !== personId);
-  if (wanted.length > 0 && !isConfirmed(request.confirmed, wanted)) {
+  const warning = people.some((p) => p.personId !== personId) ? 'One of the addresses of these accounts is another person\'s in Helios.' : null;
+  if (wanted.length > 0 && !isConfirmed(confirmed, wanted)) {
     const stays = (plan: AccountPlan) => (plan.staysBecause ? `The ${NAME[plan.source]} account stays as it is. ${plan.staysBecause}` : `The ${NAME[plan.source]} account has ${newEmail} already.`);
     return refusal(409, 'account_confirmation_required', [
       `This changes more than Helios.`,
       ...toChange.map((plan) => consequences(plan, newEmail)),
       ...others.map(stays),
       signIn?.message ?? '',
-      alsoNamed ? 'One of the addresses of these accounts is another person\'s in Helios.' : '',
+      warning ?? '',
       'Nothing is changed until you confirm.',
     ].filter(Boolean).join(' '), {
       old_email: person.email, new_email: newEmail, confirm_field: CONFIRM_FIELD, [CONFIRM_FIELD]: wanted,
@@ -614,13 +628,15 @@ async function change(request: EmailChangeRequest, newEmail: string): Promise<Em
         source: plan.source, external_id: plan.externalId, will_change: plan.names.length > 0,
         message: plan.names.length > 0 ? consequences(plan, newEmail) : stays(plan),
       })),
-      helios_sign_in: signIn,
+      helios_sign_in: signIn, warning,
     });
   }
 
   const audit = await request.audit({
     action: EMAIL_CHANGE_ACTION, targetType: 'person', targetId: personId, targetIdentifier: person.email ?? newEmail,
-    changesBefore: { email: person.email, new_email: newEmail, accounts: wanted },
+    changesBefore: {
+      email: person.email, new_email: newEmail, accounts: wanted, ...(signIn?.changes ? { helios_sign_in: person.account!.email } : {}),
+    },
   });
   if (!audit) return refusal(500, 'internal_error', AUDIT_REFUSAL);
   return makeChange(organizationId, change, plans, signIn, audit);
@@ -654,8 +670,8 @@ async function makeChange(
 
   const summary = results.map(({ source, external_id, outcome, names, old_emails, new_email, message }) =>
     ({ source, external_id, outcome, names, old_emails, new_email, message }));
-  const record = (outcome: Outcome, email: string | null, error?: string) => audit.done(outcome, {
-    changesAfter: { email, accounts: summary, ...(signIn && email === newEmail ? { helios_sign_in: signIn.email } : {}) },
+  const record = (outcome: Outcome, saved: boolean, error?: string) => audit.done(outcome, {
+    changesAfter: { email: saved ? newEmail : person.email, saved_in_helios: saved, accounts: summary, ...(signIn && saved ? { helios_sign_in: signIn.email } : {}) },
     ...(error ? { errorMessage: error } : {}),
   });
   const parts = results.filter((r) => r.outcome !== 'stays').map((r) => `${NAME[r.source]}: ${r.message}`);
@@ -666,7 +682,7 @@ async function makeChange(
     await storeWhatVendorsHave(organizationId, toStore);
     const { outcome } = results[0]!;
     const message = [...parts, 'The address in Helios was not changed.'].join(' ');
-    await record('failure', person.email, message);
+    await record('failure', false, message);
     return outcome === 'unknown'
       ? refusal(502, 'outcome_unknown', message, details(person.email))
       : refusal(409, 'vendor_refused', message, details(person.email));
@@ -681,7 +697,7 @@ async function makeChange(
       ? 'The address in Helios was not changed, because this person was linked to another account meanwhile.'
       : 'Helios could not save the new address. Save it again, or run a sync.';
     const message = [...parts, why].join(' ');
-    await record('partial', person.email, message);
+    await record('partial', false, message);
     return refusal(502, 'partially_applied', message, details(person.email));
   }
   if (change.signInChanges) forgetRequestAccess(person.id);
@@ -694,9 +710,9 @@ async function makeChange(
     left.length ? `To finish ${listed(left.map((r) => NAME[r.source]))}, save the same address again.` : '',
   ].filter(Boolean).join(' ');
   if (left.length > 0) {
-    await record('partial', newEmail, left.map((r) => r.message).join(' '));
+    await record('partial', true, left.map((r) => r.message).join(' '));
     return refusal(502, 'partially_applied', message, details(newEmail));
   }
-  await record('success', newEmail);
+  await record('success', true);
   return { ok: true, result: { person_id: person.id, email: newEmail, old_email: person.email, accounts: results, helios_sign_in: signIn, message } };
 }

@@ -103,6 +103,8 @@ type Fields = Record<string, any>;
     return row as { person: string; helios_account: string; google: string | null; microsoft: string | null };
   }
   const all = (email: string) => ({ person: email, helios_account: email, google: email, microsoft: email });
+  const unfinished = async (p: TestPerson) =>
+    (await request(app).get(`/api/v1/organization/users/${p.id}/details`).set(as(world.admin))).body.data.email_change_unfinished;
   const audits = async (p: TestPerson) => (await world.db.query(
     `SELECT action, outcome, changes_before, changes_after FROM audit_logs WHERE target_id = $1 AND action LIKE 'person.email.update%' ORDER BY chain_seq`, [p.id])).rows;
   const peopleAt = async (email: string) => (await world.db.query('SELECT id FROM people WHERE organization_id = $1 AND lower(email) = lower($2)', [org, email])).rows.map((r: Fields) => r['id']);
@@ -115,6 +117,22 @@ type Fields = Record<string, any>;
     expect(vendors.changes()).toEqual([]);
     expect(await stored(person)).toEqual(before);
     return res;
+  }
+
+  /** Helios stops right after it recorded that it starts: the vendor may or may not have been asked by then. */
+  async function stopped(p: TestPerson, email: string) {
+    const { changeEmail } = await import('../../lib/email-change.js');
+    const { beginAudit } = await import('../../lib/audited-change.js');
+    const asked = await change(world.admin, p, { email });
+    await expect(changeEmail({
+      organizationId: org, actorAccountId: world.admin.id, personId: p.id, newEmail: email, mayChangeAccounts: true,
+      confirmed: asked.body.error.details.confirm_email_change,
+      audit: async (entry) => {
+        const req = { user: { userId: world.admin.id, organizationId: org, email: world.admin.email }, headers: {}, get: (): undefined => undefined };
+        expect(await beginAudit(req as any, entry)).not.toBeNull();
+        throw new Error('stopped');
+      },
+    })).rejects.toThrow('stopped');
   }
 
   describe('the question first', () => {
@@ -136,18 +154,27 @@ type Fields = Record<string, any>;
       expect(message).toContain(`Google keeps ${p.email} as an alias`);
       expect(message).toContain('The Microsoft 365 account\'s sign-in name and email address change');
       expect(message).toContain('Nothing is changed until you confirm.');
+      expect(details.warning).toBeNull();
       expect(await audits(p)).toEqual([]);
     });
 
+    it('says when an address of the accounts is another person\'s in Helios', async () => {
+      const p = await both();
+      const other = await world.person('other');
+      vendors.google.get(p.googleId)!.aliases.push(other.email);
+      const res = await refuses(p, { email: at('new') }, [409, 'account_confirmation_required']);
+      expect(res.body.error.details.warning).toBe('One of the addresses of these accounts is another person\'s in Helios.');
+      expect(res.body.error.message).toContain(res.body.error.details.warning);
+    });
+
     it.each<[string, (c: Fields[]) => unknown]>([
-      ['a plain yes', () => true],
       ['one account of two', (c) => c.slice(0, 1)],
       ['another account', (c) => [{ ...c[0], external_id: '1' }, c[1]]],
       ['another old address', (c) => [{ ...c[0], old_emails: ['x@y.example'] }, c[1]]],
       ['another new address', (c) => [{ ...c[0], new_email: 'x@y.example' }, c[1]]],
       ['fewer names', (c) => [c[0], { ...c[1], names: ['email'] }]],
       ['the same account twice', (c) => [c[0], c[0]]],
-      ['nothing in it', () => [null, null]],
+      ['nothing', () => []],
     ])('a confirmation of %s is asked again', async (_what, alter) => {
       const p = await both();
       const email = at('new');
@@ -226,6 +253,84 @@ type Fields = Record<string, any>;
       const [m] = await rows('SELECT upn, email, raw_data, sync_hash FROM ms_synced_users WHERE ms_id = $1', [p.microsoftId]);
       expect([m.upn, m.email, m.raw_data.userPrincipalName, m.raw_data.mail, m.sync_hash]).toEqual([email, email, email, email, null]);
       expect(m.raw_data.proxyAddresses).toEqual([`SMTP:${email}`, `smtp:${p.email}`]);
+    });
+
+    describe('what is kept under an address that had other holders', () => {
+      const keep = async (email: string, what: string, googleId: string | null = null) => {
+        await world.db.query(
+          `INSERT INTO user_initial_passwords (organization_id, user_email, encrypted_password) VALUES ($1, $2, $3)
+           ON CONFLICT (organization_id, user_email) DO UPDATE SET encrypted_password = $3, created_at = now()`, [org, email, what]);
+        await world.db.query(
+          `INSERT INTO user_oauth_tokens (organization_id, user_email, client_id, display_name, user_key) VALUES ($1, $2, 'app-1', $3, $4)
+           ON CONFLICT (organization_id, user_email, client_id) DO UPDATE SET display_name = $3, user_key = $4, synced_at = now()`, [org, email, what, googleId]);
+      };
+      const keptAt = async (email: string) => (await world.db.query(
+        `SELECT (SELECT encrypted_password FROM user_initial_passwords WHERE organization_id = $1 AND user_email = $2) AS password,
+                (SELECT display_name FROM user_oauth_tokens WHERE organization_id = $1 AND user_email = $2) AS app`, [org, email])).rows[0];
+      const has = (what: string | null) => ({ password: what, app: what });
+      const moveTo = (p: TestPerson, email: string) => world.db.query('UPDATE people SET email = $2 WHERE id = $1', [p.id, email]);
+      const drop = (p: TestPerson) => world.db.query('UPDATE people SET deleted_at = now() WHERE id = $1', [p.id]);
+      const google = () => world.person('holder', { google: true });
+
+      it.each(['live', 'deleted since'])('a former address someone else has had: %s', async (how) => {
+        const p = await google();
+        const [b, c] = [at('b'), at('c')];
+        expect((await confirmed(world.admin, p, b)).status).toBe(200);
+        const other = await world.person('next');
+        await moveTo(other, p.email);
+        await keep(p.email, 'of the next holder');
+        if (how !== 'live') await drop(other);
+        await keep(b, 'mine');
+        expect((await confirmed(world.admin, p, c)).status).toBe(200);
+        expect([await keptAt(p.email), await keptAt(b), await keptAt(c)]).toEqual([has('of the next holder'), has(null), has('mine')]);
+      });
+
+      it.each(['live', 'deleted since'])('the address of the account in Google, when it is someone else\'s in Helios: %s', async (how) => {
+        const p = await google();
+        const other = await world.person('holder-there');
+        vendors.renameGoogle(vendors.google.get(p.googleId)!, other.email);
+        await keep(other.email, 'theirs');
+        await keep(p.email, 'mine');
+        if (how !== 'live') await drop(other);
+        const email = at('new');
+        expect((await confirmed(world.admin, p, email)).status).toBe(200);
+        expect([await keptAt(other.email), await keptAt(email)]).toEqual([has('theirs'), has('mine')]);
+      });
+
+      it('a change that a sync brought in: what was there before it began is theirs, what came later is not', async () => {
+        for (const later of [false, true]) {
+          const p = await google();
+          const email = at('new');
+          await keep(p.email, 'mine');
+          await stopped(p, email);
+          vendors.renameGoogle(vendors.google.get(p.googleId)!, email);
+          await moveTo(p, email);
+          if (later) await keep(p.email, 'of the next holder');
+          expect((await change(world.admin, p, { email })).status).toBe(200);
+          expect([await keptAt(p.email), await keptAt(email)]).toEqual(later ? [has('of the next holder'), has(null)] : [has(null), has('mine')]);
+        }
+      });
+
+      it('an app is theirs when Google names their account, whoever has the address', async () => {
+        const p = await google();
+        await keep(p.email, 'mine', p.googleId);
+        const email = at('new');
+        await keep(email, 'of another account', '1');
+        expect((await confirmed(world.admin, p, email)).status).toBe(200);
+        expect(await keptAt(email)).toEqual(has('mine'));
+        await keep(email, 'of another account', '1');
+        const next = at('next');
+        expect((await confirmed(world.admin, p, next)).status).toBe(200);
+        expect([(await keptAt(email)).app, (await keptAt(next)).app]).toEqual(['of another account', null]);
+      });
+
+      it('what a former holder left under the new address does not become theirs', async () => {
+        const p = await google();
+        const email = at('new');
+        await keep(email, 'of a former holder');
+        expect((await confirmed(world.admin, p, email)).status).toBe(200);
+        expect(await keptAt(email)).toEqual(has(null));
+      });
     });
 
     it('queues the signature again, as a corrected link does', async () => {
@@ -336,15 +441,14 @@ type Fields = Record<string, any>;
       expect(res.body.error.message).toContain('To finish Microsoft 365, save the same address again.');
       expect(await stored(p)).toEqual({ ...all(email), microsoft: p.email });
       expect((await audits(p)).at(-1)).toMatchObject({ outcome: 'partial', changes_after: { email } });
-      const details = () => request(app).get(`/api/v1/organization/users/${p.id}/details`).set(as(world.admin));
-      expect((await details()).body.data.email_change_unfinished).toEqual([{ source: 'microsoft_365', old_emails: [p.email] }]);
+      expect(await unfinished(p)).toEqual([{ source: 'microsoft_365', old_emails: [p.email] }]);
 
       vendors.clear();
       const again = await confirmed(world.admin, p, email);
       expect([again.status, outcomes(again)]).toEqual([200, { google_workspace: 'already_there', microsoft_365: 'changed' }]);
       expect(vendors.changes().map((c) => c.vendor)).toEqual(['microsoft']);
       expect(await stored(p)).toEqual(all(email));
-      expect((await details()).body.data.email_change_unfinished).toEqual([]);
+      expect(await unfinished(p)).toEqual([]);
     });
 
     it('Google refused: Microsoft is not asked, and Helios keeps the old address', async () => {
@@ -456,7 +560,20 @@ type Fields = Record<string, any>;
   describe('refused before anything is changed', () => {
     it('something that is no address', async () => {
       const p = await both();
-      for (const email of [undefined, null, '', 'word', 'a@b', 'a b@c.example', 7, [at('x')]]) await refuses(p, { email }, [400, 'invalid_request']);
+      const odd = [undefined, null, '', 'word', 'a@b', 'a b@c.example', 7, true, [at('x')], { toString: 1 }, `a\u0000${at('x')}`, `\u0007${at('x')}`];
+      for (const email of odd) await refuses(p, { email }, [400, 'invalid_request']);
+      expect(vendors.calls).toEqual([]);
+    });
+
+    it('a confirmation that is not of the form the reply gave', async () => {
+      const p = await both();
+      const email = at('new');
+      const [google, microsoft] = (await change(world.admin, p, { email })).body.error.details.confirm_email_change;
+      vendors.clear();
+      for (const confirmation of [
+        true, 'yes', 1, {}, { toString: 1 }, [null, null], ['yes', 'yes'], [google, { ...microsoft, external_id: { toString: 1 } }],
+        [{ ...google, old_emails: [{ toString: 1 }] }, microsoft], [{ ...google, names: 'email' }, microsoft], [{ ...google, new_email: 5 }, microsoft],
+      ]) await refuses(p, { email, confirm_email_change: confirmation }, [400, 'invalid_request']);
       expect(vendors.calls).toEqual([]);
     });
 
@@ -619,6 +736,16 @@ type Fields = Record<string, any>;
         [org, world.owner.id]);
     });
 
+    it('what Helios remembers of their access is read again', async () => {
+      const { requestAccess } = await import('../../lib/session-gate.js');
+      const p = await world.person('signed-in');
+      expect(await requestAccess(p.id)).toMatchObject({ allowed: true, mustChangePassword: false });
+      await world.db.query('UPDATE accounts SET must_change_password = true WHERE id = $1', [p.id]);
+      expect(await requestAccess(p.id)).toMatchObject({ mustChangePassword: false });
+      expect((await change(world.admin, p, { email: at('new') })).status).toBe(200);
+      expect(await requestAccess(p.id)).toMatchObject({ mustChangePassword: true });
+    });
+
     it('with Google: a move to another domain is said before it is confirmed', async () => {
       const p = await world.person('google-signer', { google: true });
       await pinned(p);
@@ -758,6 +885,91 @@ type Fields = Record<string, any>;
       expect(await peopleAt(p.email)).toEqual([]);
     });
 
+    it.each(['Helios stopped after Google had changed it', 'Google did not confirm it, and made it later'])(
+      '%s: a sync takes what each vendor has, and the person is shown as unfinished', async (how) => {
+        const p = await both();
+        const email = at('new');
+        await runs();
+        if (how.startsWith('Helios')) await stopped(p, email);
+        else {
+          vendors.state.addressChange.google = { status: 503 };
+          expect(code(await confirmed(world.admin, p, email))).toEqual([502, 'outcome_unknown']);
+          vendors.clear();
+        }
+        expect(await unfinished(p)).toEqual([]);
+        const google = vendors.google.get(p.googleId)!;
+        vendors.renameGoogle(google, email);
+        await runs();
+        const now = { person: email, google: email, microsoft: p.email, helios_account: p.email };
+        expect(await stored(p)).toEqual(now);
+        expect(await unfinished(p)).toEqual([{ source: 'microsoft_365', old_emails: [p.email] }, { source: 'helios', old_emails: [p.email] }]);
+        const copy = (await world.db.query('SELECT upn, email FROM ms_synced_users WHERE ms_id = $1', [p.microsoftId])).rows[0];
+        expect(copy).toEqual({ upn: p.email, email: p.email });
+
+        // Finished from the address the person has by now.
+        const done = await confirmed(world.admin, p, email);
+        expect([done.status, outcomes(done)]).toEqual([200, { google_workspace: 'already_there', microsoft_365: 'changed' }]);
+        expect([await stored(p), await unfinished(p)]).toEqual([all(email), []]);
+      });
+
+    it('Helios stopped before it saved: a list from before does not take back what this account is stored with', async () => {
+      const p = await both();
+      const email = at('new');
+      await runs();
+      await stopped(p, email);
+      const google = vendors.google.get(p.googleId)!;
+      const before = structuredClone(google);
+      vendors.renameGoogle(google, email);
+      await runs();
+      Object.assign(google, before);
+      await runs();
+      expect(await stored(p)).toMatchObject({ person: email, google: email, microsoft: p.email });
+    });
+
+    it('several changes within the hour: a list from before any of them is followed to the last', async () => {
+      const p = await both();
+      const [b, c] = [at('b'), at('c')];
+      const google = vendors.google.get(p.googleId)!;
+      const microsoft = vendors.microsoft.get(p.microsoftId)!;
+      const lists = [structuredClone([google, microsoft])];
+      expect((await confirmed(world.admin, p, b)).status).toBe(200);
+      lists.push(structuredClone([google, microsoft]));
+      expect((await confirmed(world.admin, p, c)).status).toBe(200);
+      for (const [oldGoogle, oldMicrosoft] of lists) {
+        Object.assign(google, oldGoogle);
+        Object.assign(microsoft, oldMicrosoft);
+        await runs();
+        expect(await stored(p)).toEqual(all(c));
+      }
+      // Back to the first one: the list is right again.
+      Object.assign(google, { primaryEmail: c });
+      Object.assign(microsoft, { userPrincipalName: c, mail: c });
+      expect((await confirmed(world.admin, p, p.email)).status).toBe(200);
+      await runs();
+      expect(await stored(p)).toEqual(all(p.email));
+    });
+
+    it('a group that still lists the old address keeps its member', async () => {
+      const p = await both();
+      const address = at('team');
+      vendors.groupMembers.set(address, [{ id: p.googleId, email: p.email, role: 'MEMBER' }]);
+      const members = async () => (await world.db.query(
+        `SELECT m.person_id FROM group_members m JOIN groups g ON g.id = m.group_id WHERE g.organization_id = $1 AND g.email = $2`, [org, address])).rows.map((r: Fields) => r['person_id']);
+      const { googleWorkspaceService } = await import('../../services/google-workspace.service.js');
+      const groupSync = async () => expect(await googleWorkspaceService.syncGroups(org)).toMatchObject({ success: true, count: 1 });
+      try {
+        await groupSync();
+        expect(await members()).toEqual([p.id]);
+        expect((await confirmed(world.admin, p, at('new'))).status).toBe(200);
+        // Someone else has the old address by now.
+        await world.db.query('UPDATE people SET email = $2 WHERE id = $1', [(await world.person('next')).id, p.email]);
+        await groupSync();
+        expect(await members()).toEqual([p.id]);
+      } finally {
+        vendors.groupMembers.clear();
+      }
+    });
+
     it('a refused change leaves nothing for a sync to keep', async () => {
       const p = await both();
       vendors.state.addressChange.google = { status: 403 };
@@ -855,7 +1067,7 @@ type Fields = Record<string, any>;
       expect(await stored(p)).toEqual(all(p.email));
     });
 
-    it('a relayed Google call: refused for a person\'s account, by id, address or alias', async () => {
+    it('a relayed Google call: refused for a person\'s account, by id or address', async () => {
       const p = await both();
       const relay = (key: string, body: Fields, method: 'put' | 'patch' = 'put') =>
         request(app)[method](`/api/v1/google/admin/directory/v1/users/${encodeURIComponent(key)}`).set(as(world.admin)).send(body);
