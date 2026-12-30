@@ -148,12 +148,12 @@ run('An offboarding that deletes the account (real database)', () => {
   let service: any;
   let made = 0;
 
-  async function person(name: string, has: { google?: boolean; microsoft?: boolean; groups?: string[]; orgUnit?: string } = {}): Promise<Person> {
+  async function person(name: string, has: { account?: boolean; google?: boolean; microsoft?: boolean; groups?: string[]; orgUnit?: string } = {}): Promise<Person> {
     const p: Person = { id: randomUUID(), email: at(`${name}-${++made}`), googleId: `1${String(Date.now()).slice(-9)}${String(made).padStart(11, '0')}`, microsoftId: randomUUID() };
     await db.query(`INSERT INTO people (id, organization_id, person_type, first_name, last_name, email, reports_to_id) VALUES ($1, $2, 'staff', $3, 'Test', $4, $5)`,
       [p.id, org, name, p.email, manager?.id ?? null]);
     const { createAccount } = await import('../../lib/accounts.js');
-    await createAccount({ personId: p.id, organizationId: org, email: p.email, status: 'active' });
+    if (has.account !== false) await createAccount({ personId: p.id, organizationId: org, email: p.email, status: 'active' });
     const link = (source: string, externalId: string) => db.query(
       `INSERT INTO platform_accounts (organization_id, person_id, source, external_id, email) VALUES ($1, $2, $3, $4, $5)`, [org, p.id, source, externalId, p.email]);
     if (has.google !== false) {
@@ -542,8 +542,7 @@ run('An offboarding that deletes the account (real database)', () => {
     });
 
     it('someone without a Helios account, linked to another Google account since: that one is offboarded, and is not taken for them being back', async () => {
-      const leaver = await person('leaver');
-      await db.query(`DELETE FROM accounts WHERE id = $1`, [leaver.id]);
+      const leaver = await person('leaver', { account: false });
       fails('users.signOut', 503, { times: 1 });
       const id = await schedule(leaver, {});
       await processDue();
