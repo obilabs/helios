@@ -32,7 +32,7 @@ export interface MailboxRefusal { ok: false; status: number; code: string; messa
 export type MailboxAnswer = { ok: true; mailbox: Mailbox } | MailboxRefusal;
 export type DelegateAnswer = { ok: true; address: GooglePrimaryAddress } | MailboxRefusal;
 
-type Use = 'read' | 'change';
+type Use = 'read' | 'change' | 'offboard';
 type LiveAccount = { ok: true; account: GoogleAccount; addresses: string[] };
 
 const refusal = (status: number, code: string, message: string): MailboxRefusal => ({ ok: false, status, code, message });
@@ -41,13 +41,13 @@ const NOT_LINKED = 'This person is not linked to a Google Workspace account, so 
 const DELEGATE_OUTSIDE = 'The delegate must belong to one of this organization\'s verified Workspace domains.';
 
 /** Why an account could not be used, as the routes answer it. `gone` is the status when Google has no such account. */
-function unread(answer: { code: string; message: string }, gone = 502): MailboxRefusal {
+function unread(answer: { code: string; message: string }, use: Use, gone = 502): MailboxRefusal {
   switch (answer.code) {
     case 'not_configured':
       return refusal(409, 'not_configured', 'Google Workspace is not configured for this organization.');
     case 'protected_admin':
-      return refusal(409, 'protected_admin',
-        'This is the Google Workspace admin account Helios connects with. Its mail settings cannot be changed from Helios; change them in Gmail. Nothing was changed.');
+      return refusal(409, 'protected_admin', use === 'offboard' ? answer.message
+        : 'This is the Google Workspace admin account Helios connects with. Its mail settings cannot be changed from Helios; change them in Gmail. Nothing was changed.');
     case 'account_gone':
       return refusal(gone, gone === 404 ? 'not_found' : 'upstream_error', answer.message);
     default:
@@ -56,7 +56,7 @@ function unread(answer: { code: string; message: string }, gone = 502): MailboxR
 }
 
 /** `action` makes the Google service refuse the admin account Helios connects with. */
-const actionFor = (use: Use) => (use === 'change' ? 'change the mail settings of' : undefined);
+const actionFor = (use: Use) => ({ read: undefined, change: 'change the mail settings of', offboard: 'offboard' })[use];
 
 async function usable(organizationId: string, live: LiveAccount): Promise<MailboxAnswer> {
   const { id, primaryEmail } = live.account;
@@ -81,7 +81,7 @@ async function linkedAccount(organizationId: string, personId: string, use: Use)
   const id = asGoogleAccountId(linked);
   if (!id) return refusal(409, 'not_linked', NOT_AN_ACCOUNT_ID);
   const live = await googleWorkspaceService.readAccount(organizationId, id, actionFor(use));
-  return live.ok === false ? unread(live) : live;
+  return live.ok === false ? unread(live, use) : live;
 }
 
 /** The person's mailbox, for work Helios does on its own (a signature it deploys): nobody is asking, so no target rule. */
@@ -104,8 +104,9 @@ export async function personMailbox(
  * When it is the address of a person in Helios, that must be their linked
  * account: an address that moved to someone else at Google does not follow the
  * name on file. An address Google no longer knows still names the person.
+ * Also for an offboarding asked for by MTP, which names people by address.
  */
-async function accountNamed(organizationId: string, address: string, use: Use): Promise<LiveAccount | MailboxRefusal> {
+export async function accountNamed(organizationId: string, address: string, use: Use): Promise<LiveAccount | MailboxRefusal> {
   const onFile = (await db.query(
     `SELECT id, google_workspace_id FROM person_directory
       WHERE organization_id = $1 AND lower(email) = lower($2) AND deleted_at IS NULL`,
@@ -115,7 +116,7 @@ async function accountNamed(organizationId: string, address: string, use: Use): 
   if (live.ok === false) {
     return live.code === 'account_gone' && onFile.length === 1
       ? linkedAccount(organizationId, onFile[0]!.id, use)
-      : unread(live, 404);
+      : unread(live, use, 404);
   }
   if (onFile.length === 0 || onFile.some((p) => p.google_workspace_id === live.account.id)) return live;
   if (onFile.every((p) => !asGoogleAccountId(p.google_workspace_id))) {

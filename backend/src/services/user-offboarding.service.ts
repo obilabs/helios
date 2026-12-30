@@ -68,11 +68,21 @@ import { MADE_ACTIVE, RESTORED } from '../lib/unfinished-offboardings.js';
 import { readAllPages } from '../lib/list-paging.js';
 
 /** A step that did part of what was asked: failed, and not worth running everything again for. */
-class PartlyDoneError extends Error {
+export class PartlyDoneError extends Error {
   /** `details`: for the step's log row. */
   constructor(message: string, readonly details?: Record<string, unknown>) {
     super(message);
   }
+}
+
+/** A transfer Google has. `transfer_confirmed`: Google says that every part of it is complete. */
+export interface TransferOutcome {
+  transferred: true;
+  transfer_id: string | null;
+  application_ids: string[];
+  transfer_status: string;
+  transfer_confirmed: boolean;
+  application_statuses: Array<{ application_id: string; status: string }>;
 }
 
 /** On the row of a step that must not be done a second time, though it failed. */
@@ -2190,11 +2200,40 @@ class UserOffboardingService {
       throw new Error(`The account of the person who gets the files could not be used, so no transfer was asked for: ${answer.message}`);
     }
 
-    const oldOwnerUserId = account.id;
     const newOwnerUserId = linked ?? (await directory.users.get({ userKey: newOwnerEmail })).data.id;
     if (!newOwnerUserId) {
       throw new Error('Could not resolve the new owner\'s Google user ID for Drive transfer');
     }
+    const asked = await this.askForTransfer(datatransfer, account, newOwnerUserId, { withCalendar: !!config.calendar_transfer_meeting_ownership && withCalendar });
+    return { action: config.drive_action, new_owner_email: newOwnerEmail, ...asked };
+  }
+
+  /**
+   * Transfer the Drive files of an account and wait for Google to confirm it,
+   * at most `maxWaitMs`. For a request that offboards someone without a run:
+   * `transfer_confirmed` alone says that the account may be deleted.
+   */
+  async transferDrive(organizationId: string, from: GoogleAccount, to: GoogleAccountId, maxWaitMs: number): Promise<TransferOutcome> {
+    const credentials = await this.getCredentials(organizationId);
+    if (!credentials) throw new Error('Google Workspace not configured');
+    const adminEmail = await this.getAdminEmail(organizationId);
+    if (!adminEmail) throw new Error('Admin email not configured');
+    const { datatransfer } = this.createDataTransferClients(credentials, adminEmail);
+    return this.askForTransfer(datatransfer, from, to, { withCalendar: false, maxWaitMs });
+  }
+
+  /**
+   * Asks Google for the transfer and follows it. Throws when Google did not
+   * take it or it failed; `PartlyDoneError` when Google has it and Helios could
+   * not read how it went.
+   */
+  private async askForTransfer(
+    datatransfer: ReturnType<UserOffboardingService['createDataTransferClients']>['datatransfer'],
+    from: GoogleAccount,
+    newOwnerUserId: string,
+    options: { withCalendar: boolean; maxWaitMs?: number }
+  ): Promise<TransferOutcome> {
+    const oldOwnerUserId = from.id;
     if (newOwnerUserId === oldOwnerUserId) {
       throw new Error('The files were to go to the account of the person who is leaving. Choose someone else.');
     }
@@ -2211,7 +2250,7 @@ class UserOffboardingService {
 
     // Fold Calendar into the same transfer when calendar-ownership transfer is
     // requested, so both Drive and Calendar data move to the same successor.
-    if (config.calendar_transfer_meeting_ownership && withCalendar) {
+    if (options.withCalendar) {
       applicationDataTransfers.push({
         applicationId: DATA_TRANSFER_APPLICATION_IDS.calendar,
         applicationTransferParams: [],
@@ -2228,8 +2267,8 @@ class UserOffboardingService {
 
     const applicationIds = applicationDataTransfers.map((a) => a.applicationId);
     logger.info('Data transfer initiated', {
-      from: account.primaryEmail,
-      to: newOwnerEmail,
+      from: from.primaryEmail,
+      to: newOwnerUserId,
       transferId: transferResponse.data.id,
       applicationIds,
     });
@@ -2243,7 +2282,7 @@ class UserOffboardingService {
     // honest state; it is not reported as completed.
     const transferId = transferResponse.data.id ?? null;
     const confirmation = transferId
-      ? await this.awaitTransferCompletion(datatransfer, transferId, applicationIds).catch((error: any) => {
+      ? await this.awaitTransferCompletion(datatransfer, transferId, applicationIds, options.maxWaitMs).catch((error: any) => {
         // Google has the transfer: a second one is not asked for.
         throw new PartlyDoneError(
           `Google accepted the transfer (${transferId}), but Helios could not read whether it finished: ${error.message}. Follow it in the Google Admin console.`,
@@ -2264,9 +2303,7 @@ class UserOffboardingService {
       });
     }
     return {
-      action: config.drive_action,
       transferred: true,
-      new_owner_email: newOwnerEmail,
       transfer_id: transferId,
       application_ids: applicationIds,
       transfer_status: confirmation.status,
@@ -2279,7 +2316,8 @@ class UserOffboardingService {
    * Poll the Data Transfer API until the transfer reports `completed` or
    * `failed`, or the bounded window elapses. Interval / window are env-tunable
    * (HELIOS_TRANSFER_POLL_INTERVAL_MS, HELIOS_TRANSFER_POLL_WINDOW_MS) so tests
-   * and small tenants can shorten them; defaults 5 s / 120 s.
+   * and small tenants can shorten them; defaults 5 s / 120 s. `maxWaitMs`: for a
+   * caller who has less time than the window.
    *
    * Confirmed means that Google says so of the transfer as a whole, of each
    * application asked for (`applicationIds`) and of every other one it lists. An
@@ -2288,11 +2326,12 @@ class UserOffboardingService {
   private async awaitTransferCompletion(
     datatransfer: { transfers: { get: (p: { dataTransferId: string }) => Promise<{ data: any }> } },
     transferId: string,
-    applicationIds: string[]
+    applicationIds: string[],
+    maxWaitMs = Infinity
   ): Promise<{ status: string; confirmed: boolean; applications: Array<{ applicationId: string; status: string }> }> {
     const intervalMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_INTERVAL_MS || '5000', 10));
     const windowMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_WINDOW_MS || '120000', 10));
-    const deadline = Date.now() + windowMs;
+    const deadline = Date.now() + Math.min(windowMs, maxWaitMs);
     const is = (status: string, what: string) => status.toLowerCase() === what;
     for (;;) {
       const res = await datatransfer.transfers.get({ dataTransferId: transferId });
@@ -2308,8 +2347,9 @@ class UserOffboardingService {
       if (is(status, 'completed') && completed.length === applications.length && applicationIds.every((id) => completed.includes(id))) {
         return { status, confirmed: true, applications };
       }
-      if (Date.now() >= deadline) return { status, confirmed: false, applications };
-      await new Promise((r) => setTimeout(r, intervalMs));
+      const left = deadline - Date.now();
+      if (left <= 0) return { status, confirmed: false, applications };
+      await new Promise((r) => setTimeout(r, Math.min(intervalMs, left)));
     }
   }
   /**

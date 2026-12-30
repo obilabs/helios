@@ -15,7 +15,8 @@
  *      as 'blocked'.
  *   4. Drive transfer (when requested) runs BEFORE the destructive step and a
  *      failed transfer aborts the whole action (502 drive_transfer_failed,
- *      suspend/delete never called).
+ *      suspend/delete never called). Which transfer counts as confirmed, and
+ *      who may be offboarded: db/mtp-offboard.db.test.ts.
  *   5. Google Workspace rejection → 502 workspace_error, audited as
  *      'failure'.
  *   6. Every outcome writes the security audit with the asserted MSP
@@ -25,8 +26,9 @@
  * runs against the mocked db (a real bearer key in valid helios_{env}_{random}
  * format), and requirePairedMtpKey / requirePermission / requireActorAssertion
  * are the real implementations (real hasPermission). Only the database,
- * logger, Google Workspace service, audit service, and the sibling MTP
- * services are mocked.
+ * logger, Google Workspace service, the offboarding's Drive transfer, the
+ * account an address names, audit service, and the sibling MTP services are
+ * mocked.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
@@ -47,16 +49,23 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 type GwResult = { success: boolean; error?: string };
 const mockSuspendUser = jest.fn<(organizationId: string, googleId: string) => Promise<GwResult>>();
 const mockDeleteUser = jest.fn<(organizationId: string, googleId: string) => Promise<GwResult>>();
-const mockTransferDriveOwnership = jest.fn<
-  (organizationId: string, fromEmail: string, toEmail: string) => Promise<GwResult>
->();
+const mockTransferDrive = jest.fn<(organizationId: string, from: { id: string }, to: string, maxWaitMs: number) => Promise<object>>();
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: {
     suspendUser: mockSuspendUser,
     deleteUser: mockDeleteUser,
-    transferDriveOwnership: mockTransferDriveOwnership,
   },
   GoogleWorkspaceService: class {},
+}));
+jest.unstable_mockModule('../services/user-offboarding.service.js', () => ({
+  userOffboardingService: { transferDrive: mockTransferDrive },
+  PartlyDoneError: class extends Error {},
+}));
+/** The account at Google an address names: the target, or the one who gets the files. */
+jest.unstable_mockModule('../lib/mailbox-account.js', () => ({
+  accountNamed: async (_organizationId: string, address: string) => (
+    { ok: true, account: { id: address === TARGET_EMAIL ? 'g1' : 'g2', primaryEmail: address }, addresses: [address] }
+  ),
 }));
 
 const mockAuditLog = jest.fn<(entry: Record<string, unknown>) => Promise<string>>();
@@ -153,7 +162,7 @@ beforeEach(() => {
   mockQuery.mockReset();
   mockSuspendUser.mockReset();
   mockDeleteUser.mockReset();
-  mockTransferDriveOwnership.mockReset();
+  mockTransferDrive.mockReset();
   mockAuditLog.mockReset();
 
   // Happy-path defaults; individual tests override what they need.
@@ -161,7 +170,7 @@ beforeEach(() => {
   targetRows = [{ google_id: 'g1', is_suspended: false }];
   mockSuspendUser.mockResolvedValue({ success: true });
   mockDeleteUser.mockResolvedValue({ success: true });
-  mockTransferDriveOwnership.mockResolvedValue({ success: true });
+  mockTransferDrive.mockResolvedValue({ transfer_id: 't1', transfer_confirmed: true });
   mockAuditLog.mockResolvedValue('audit-id');
   primeDb();
 });
@@ -328,14 +337,10 @@ describe('successful offboard', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.outcome).toBe('suspended');
-    expect(mockTransferDriveOwnership).toHaveBeenCalledWith(
-      ORG_ID,
-      TARGET_EMAIL,
-      'boss@corp.com'
-    );
+    expect(mockTransferDrive).toHaveBeenCalledWith(ORG_ID, expect.objectContaining({ id: 'g1' }), 'g2', 0);
     expect(mockSuspendUser).toHaveBeenCalledWith(ORG_ID, 'g1');
     // Preservation strictly precedes destruction.
-    expect(mockTransferDriveOwnership.mock.invocationCallOrder[0]!).toBeLessThan(
+    expect(mockTransferDrive.mock.invocationCallOrder[0]!).toBeLessThan(
       mockSuspendUser.mock.invocationCallOrder[0]!
     );
   });
@@ -347,7 +352,7 @@ describe('successful offboard', () => {
 
 describe('failure paths', () => {
   it('aborts on failed Drive transfer: 502 drive_transfer_failed, no suspend/delete', async () => {
-    mockTransferDriveOwnership.mockResolvedValue({ success: false, error: 'x' });
+    mockTransferDrive.mockRejectedValue(new Error('x'));
 
     const res = await offboard(buildApp(), {
       user_email: TARGET_EMAIL,
