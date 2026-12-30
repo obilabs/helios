@@ -214,14 +214,18 @@ describe('changing the email address', () => {
     expect(document.getElementById('person-email')).toHaveTextContent(PLAIN.email);
   });
 
-  it('offers to finish a change that was made in part', async () => {
+  it('offers to finish a change that was made in part, until it is finished', async () => {
+    let left = [{ source: 'microsoft_365', old_emails: [PLAIN.email] }, { source: 'helios', old_emails: [PLAIN.email] }];
     const view = await open({ ...LINKED, email: NEW }, [microsoftLeft(), done(account('microsoft_365', 'changed', 'Microsoft changed it.'))],
-      { [`GET ${ORG}/users/p1/details`]: ok({ id: 'p1', email_change_unfinished: [{ source: 'microsoft_365', old_emails: [PLAIN.email] }, { source: 'helios', old_emails: [PLAIN.email] }] }) });
+      { [`GET ${ORG}/users/p1/details`]: () => ok({ id: 'p1', email_change_unfinished: left }) });
     expect(await screen.findByText(new RegExp(`The Microsoft 365 account still has ${PLAIN.email}`))).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`They still sign in to Helios with ${PLAIN.email}`))).toBeInTheDocument();
     await view.user.click(screen.getByRole('button', { name: 'Finish the change' }));
+    left = [];
     await answerQuestion(view, 'Change the address');
     expect(await screen.findByText('Microsoft 365: Changed')).toBeInTheDocument();
+    // The person in the list is the same as before.
+    await waitFor(() => expect(screen.queryByText(/still has/)).toBeNull());
     expect(view.puts()).toEqual([['email', { email: NEW }], ['email', { email: NEW, confirm_email_change: LEFT }]]);
     expect(view.onUserUpdated).toHaveBeenCalled();
   });

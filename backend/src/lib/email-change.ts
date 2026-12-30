@@ -659,7 +659,7 @@ async function makeChange(
       continue;
     }
     if (!leadDone) {
-      results.push({ ...base, outcome: 'not_tried', message: `Not changed: the ${NAME[plans[0]!.source]} account comes first, and it was not changed.` });
+      results.push({ ...base, outcome: 'not_tried', message: `Not asked for: the ${NAME[plans[0]!.source]} account comes first, and ${results[0]!.outcome === 'unknown' ? 'its change is not confirmed' : 'it was not changed'}.` });
       continue;
     }
     const { result, now } = await changeAccount(organizationId, plan, newEmail);

@@ -521,7 +521,10 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     }
   };
 
+  // Counts finished tries: one that changed only an account leaves the person as they are in the list.
+  const [emailTries, setEmailTries] = useState(0);
   const emailDone = (result: EmailResult) => {
+    setEmailTries((n) => n + 1);
     setEditedUser((edited) => ({ ...edited, email: result.email ?? '' }));
     onUserUpdated?.();
   };
@@ -537,7 +540,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       .then((d) => { if (current) setUnfinishedEmail(d.email_change_unfinished ?? []); })
       .catch(() => { if (current) setUnfinishedEmail('unknown'); });
     return () => { current = false; };
-  }, [user, hasAccount]);
+  }, [user, hasAccount, emailTries]);
 
   const handleSaveUser = async () => {
     setIsSaving(true);

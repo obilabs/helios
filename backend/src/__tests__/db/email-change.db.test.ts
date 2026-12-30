@@ -505,6 +505,7 @@ type Fields = Record<string, any>;
         const res = await confirmed(world.admin, p, email);
         expect(code(res)).toEqual([502, 'outcome_unknown']);
         expect(outcomes(res)).toEqual({ google_workspace: 'unknown', microsoft_365: 'not_tried' });
+        expect(res.body.error.message).toContain('Not asked for: the Google Workspace account comes first, and its change is not confirmed.');
         expect(await stored(p)).toEqual(all(p.email));
         // Google makes it a moment later.
         vendors.renameGoogle(vendors.google.get(p.googleId)!, email);
