@@ -551,9 +551,10 @@ async function change(request: EmailChangeRequest, newEmail: string): Promise<Em
     accounts.push({ source, externalId, live: read.live });
   }
 
-  // The target rule, about everyone these accounts' ids and addresses name.
-  const people = await peopleNamed(actorAccountId, accounts.flatMap((a) => [a.externalId, ...a.live.addresses]));
-  const decision = people.length > 0 ? decideTarget(people) : { ok: true };
+  // The target rule, about the person and everyone these accounts' ids and addresses name.
+  const people = await peopleNamed(actorAccountId, [personId, ...accounts.flatMap((a) => [a.externalId, ...a.live.addresses])]);
+  const decision = decideTarget(people);
+  if (decision.code === 'not_found') return refusal(404, 'not_found', 'User not found');
   if (!decision.ok) {
     return refusal(decision.status!, decision.code!, `One of this person's accounts belongs to someone whose account you cannot change. ${askedOf(decision.code)} ${NOTHING_CHANGED}`);
   }
