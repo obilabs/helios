@@ -161,6 +161,12 @@ describe('csrfProtection', () => {
 });
 
 describe('verifyCsrfToken', () => {
+  it('is false for tokens as long as each other but not in bytes', () => {
+    expect(verifyCsrfToken('é'.repeat(64), TOKEN)).toBe(false);
+    expect(verifyCsrfToken(TOKEN, 'é'.repeat(64))).toBe(false);
+    expect(verifyCsrfToken('é'.repeat(64), 'é'.repeat(64))).toBe(true);
+  });
+
   it('requires two equal strings of sufficient length', () => {
     expect(verifyCsrfToken(TOKEN, TOKEN)).toBe(true);
     expect(verifyCsrfToken(TOKEN, OTHER)).toBe(false);

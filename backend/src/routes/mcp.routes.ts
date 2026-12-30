@@ -459,7 +459,7 @@ router.get('/resources', requirePermission('ai:write'), async (req: Request, res
  */
 router.get('/resources/:uri(*)', requirePermission('ai:write'), async (req: Request, res: Response) => {
   try {
-    const uri = decodeURIComponent(req.params.uri);
+    const { uri } = req.params;
     const path = RESOURCE_PATHS[uri];
 
     let data: unknown;

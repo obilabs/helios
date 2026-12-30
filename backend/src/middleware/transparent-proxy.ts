@@ -98,7 +98,7 @@ interface GoogleCredentials {
  * Combined authentication middleware for transparent proxy
  * Accepts the session cookie or an API key
  */
-const combinedAuth = (req: Request, res: Response, next: NextFunction): void => {
+const combinedAuth = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   // If API key is set (by api-key-auth middleware), populate req.user from it
   if (req.apiKey) {
     // SECURITY: an API key carries ONLY the permissions it was issued with.
@@ -130,7 +130,7 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
   }
 
   // Otherwise, use JWT authentication
-  authenticateToken(req, res, next);
+  await authenticateToken(req, res, next);
 };
 
 /**

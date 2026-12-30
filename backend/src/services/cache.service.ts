@@ -1,5 +1,6 @@
 import { createClient, RedisClientType } from 'redis';
 import { logger } from '../utils/logger.js';
+import { inBackground } from '../lib/background.js';
 
 class CacheService {
   private client: RedisClientType | null = null;
@@ -9,7 +10,7 @@ class CacheService {
   private readonly port = parseInt(process.env.REDIS_PORT || '6379');
 
   constructor() {
-    this.connect();
+    inBackground('Connecting to Redis', this.connect());
   }
 
   private async connect(): Promise<void> {

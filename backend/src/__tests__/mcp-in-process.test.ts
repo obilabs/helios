@@ -127,6 +127,12 @@ describe('MCP resources answer what the API answers the same person', () => {
     }
   });
 
+  it.each(['%', 'helios%3A%2F%2Fusers', '%E0%A4%A'])('%s names no resource: 404', async (uri) => {
+    clearRequestAccessCacheForTests();
+    const res = await request(buildApp()).get(resourceUrl(uri)).set('Cookie', 'session=admin');
+    expect([res.status, res.body.error?.code]).toEqual([404, 'not_found']);
+  });
+
   it('no session: 401, and nothing is read', async () => {
     const res = await request(buildApp()).get(resourceUrl('helios://departments'));
     expect(res.status).toBe(401);
