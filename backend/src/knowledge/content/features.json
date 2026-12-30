@@ -142,7 +142,7 @@
       "category": "lifecycle",
       "subcategory": "offboarding",
       "summary": "Reusable templates for employee departure workflows",
-      "content": "Offboarding Templates ensure consistent departure procedures.\n\n**Key Capabilities**:\n- Define account suspension timeline\n- Specify data transfer requirements\n- Configure group removal\n- Set up email forwarding\n- Schedule license recovery\n- Track compliance requirements\n\n**Access**:\nNavigate to Lifecycle > Offboarding Templates.\n\n**Usage**:\n1. Create templates for different departure scenarios\n2. Apply template to departing users\n3. Track completion in Scheduled Actions",
+      "content": "Offboarding Templates ensure consistent departure procedures.\n\n**Key Capabilities**:\n- Suspend the account, or keep it active\n- Transfer Drive files and meetings\n- Remove from all groups\n- Set up email forwarding\n- Revoke app access, sign out and reset the password\n- Remove Microsoft 365 licences\n\n**Access**:\nNavigate to Lifecycle > Offboarding Templates.\n\n**Usage**:\n1. Create templates for different departure scenarios\n2. Apply template to departing users\n3. Track completion in Scheduled Actions",
       "keywords": ["offboarding", "templates", "departure", "terminate", "deactivate"],
       "aliases": ["offboard template", "departure workflow", "termination template"],
       "examples": [],

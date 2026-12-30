@@ -311,7 +311,9 @@ const TimelineEditor: React.FC<TimelineEditorProps> = ({
         <div className="timeline-info">
           <h3>Timeline Actions</h3>
           <p className="timeline-description">
-            Configure when actions should be executed during the {requestType === 'offboard' ? 'offboarding' : 'onboarding'} process.
+            {requestType === 'offboard'
+              ? 'Not available yet for an offboarding you start or schedule: none of these actions are done. They only become tasks when an offboarding request that names this template and a last day is approved.'
+              : 'Configure when actions should be executed during the onboarding process.'}{' '}
             Drag to reorder entries.
           </p>
         </div>

@@ -34,6 +34,8 @@ export interface OffboardOrchestratorConfig {
   email_forward_address?: string;
   delegate_email?: string;
   email_auto_reply_message?: string;
+  /** The auto-reply in addition to forwarding. */
+  email_auto_reply_enabled?: boolean;
 
   // Access / membership
   revoke_oauth_tokens?: boolean;
@@ -102,13 +104,13 @@ export function buildOffboardConfigPayload(
   let emailAutoReplyMessage: string | undefined;
 
   if (wantsMailHandover) {
-    // Forwarding/delegation take precedence over a vacation responder: the
-    // orchestrator's emailAction is single-valued and cannot do both at once.
     emailAction = 'forward_manager';
     emailForwardAddress = forward ?? delegate ?? manager;
     delegateEmail = delegate ?? forward ?? manager;
   } else if (wantsVacation) {
     emailAction = 'auto_reply';
+  }
+  if (wantsVacation) {
     emailAutoReplyMessage = val('vacation') ?? DEFAULT_VACATION_MESSAGE;
   }
 
@@ -124,6 +126,7 @@ export function buildOffboardConfigPayload(
   if (emailForwardAddress) config.email_forward_address = emailForwardAddress;
   if (delegateEmail) config.delegate_email = delegateEmail;
   if (emailAutoReplyMessage) config.email_auto_reply_message = emailAutoReplyMessage;
+  if (wantsMailHandover && wantsVacation) config.email_auto_reply_enabled = true;
   if (wantsCalendarTransfer) config.calendar_transfer_meeting_ownership = true;
   if (has('cancel-events')) config.cancel_future_events = true;
   if (val('add-group')) config.offboarded_group_email = val('add-group');

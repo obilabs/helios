@@ -86,32 +86,31 @@ describe('template editors', () => {
     await screen.findByDisplayValue('Leaver');
     openAll(container);
     await waitFor(() => expect((document.getElementById('driveTransferTo') as HTMLSelectElement).options.length).toBeGreaterThan(2));
-    for (const shown of ['For leavers', 'Gone', 'Left', 'left', 'Mail', 'Bye', '12', '13', 'Note']) expect(screen.getByDisplayValue(shown)).toBeInTheDocument();
+    for (const shown of ['For leavers', 'Gone', 'Left', 'left', 'Mail']) expect(screen.getByDisplayValue(shown)).toBeInTheDocument();
     expect(screen.getByText('hr@example.com')).toBeInTheDocument();
 
-    type('driveTransferTo', 'p2'); type('emailForwardTo', 'p2'); type('calendarTransferTo', 'p2'); type('forwardDuration', '21'); type('deleteAfterDays', '22');
-    type('autoReplySubject', 's'); type('autoReplyMessage', 'm'); type('offboardingSignature', 'o'); type('notificationMessage', 'n');
+    type('driveTransferTo', 'p2'); type('emailForwardTo', 'p2'); type('calendarTransferTo', 'p2');
+    type('autoReplySubject', 's'); type('autoReplyMessage', 'm');
     fireEvent.change(screen.getByLabelText('Prefix'), { target: { value: 'old' } });
     fireEvent.change(screen.getByLabelText(/^Group name/), { target: { value: 'G' } });
     // The ones that hide another field are changed after it.
     for (const name of [
       /^Active \(can/, /^Set as default/, /^Also give the forwarding target/, /^Create a group on the old address/, /^Decline all future/, /^Remove from all groups/, /^Remove from all Shared Drives/, /^Revoke OAuth/,
       /^Revoke app passwords/, /^Sign out from all/, /^Reset password/, /^Remove email signature/, /^Set offboarding signature/, /^Require manual confirmation/, /^Remote wipe/, /^Notify user's manager/, /^Notify IT/, /^Notify HR/,
-      /^Schedule account for deletion/, /^Transfer ownership of meetings/, /^Also send an auto-reply/, /^Release the address/, /^Keep files/, /^Keep mailbox/, /^Keep active/, /^Keep licenses/,
+      /^Stop forwarding after 12 days/, /^Delete the account after 13 days/, /^Transfer ownership of meetings/, /^Also send an auto-reply/, /^Release the address/, /^Keep files/, /^Keep mailbox/, /^Keep active/, /^Keep licenses/,
     ]) click(name);
-    await user.type(screen.getByPlaceholderText('email@example.com'), 'it@example.com');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await user.click(within(screen.getByText('hr@example.com')).getByRole('button'));
     await user.click(screen.getByRole('button', { name: /Save|Update/ }));
 
     await waitFor(() => expect(sent(api, `PUT ${L}/offboarding-templates/t2`)).toBeTruthy());
     expect(sent(api, `PUT ${L}/offboarding-templates/t2`)).toEqual({
       id: 't2', name: 'Leaver', timeline: [], description: 'For leavers', drive_archive_shared_drive_id: 'sd1', drive_delete_after_days: 11, calendar_transfer_to_manager: false,
-      drive_action: 'keep', drive_transfer_to_person_id: 'p2', email_action: 'keep', email_forward_to_person_id: 'p2', email_forward_duration_days: 21, email_auto_reply_message: 'm', email_auto_reply_subject: 's',
+      drive_action: 'keep', drive_transfer_to_person_id: 'p2', email_action: 'keep', email_forward_to_person_id: 'p2', email_forward_duration_days: null, email_auto_reply_message: 'm', email_auto_reply_subject: 's',
       email_auto_reply_enabled: false, email_delegate_enabled: false, email_release_address: false, email_release_prefix: 'old', email_release_group_enabled: false, email_release_group_name: 'G',
       calendar_decline_future_meetings: false, calendar_transfer_meeting_ownership: false, calendar_transfer_to_person_id: 'p2', remove_from_all_groups: false, remove_from_shared_drives: false, revoke_oauth_tokens: false,
-      revoke_app_passwords: false, sign_out_all_devices: false, reset_password: false, remove_signature: false, set_offboarding_signature: false, offboarding_signature_text: 'o', wipe_mobile_devices: false,
-      wipe_requires_confirmation: false, account_action: 'keep_active', delete_account: false, delete_after_days: 22, license_action: 'keep', notify_manager: false, notify_it_admin: false, notify_hr: false,
-      notification_email_addresses: ['hr@example.com', 'it@example.com'], notification_message: 'n', is_active: false, is_default: true,
+      revoke_app_passwords: false, sign_out_all_devices: false, reset_password: false, remove_signature: false, set_offboarding_signature: false, offboarding_signature_text: 'Bye', wipe_mobile_devices: false,
+      wipe_requires_confirmation: false, account_action: 'keep_active', delete_account: false, delete_after_days: 13, license_action: 'keep', notify_manager: false, notify_it_admin: false, notify_hr: false,
+      notification_email_addresses: [], notification_message: 'Note', is_active: false, is_default: true,
     });
   });
 });
@@ -146,7 +145,7 @@ describe('template lists', () => {
     });
     const { user } = renderPage(<OffboardingTemplates organizationId="org-1" />, ADMIN);
     const card = (await screen.findByText('Leaver')).closest('.template-card') as HTMLElement;
-    for (const shown of ['Transfer to specific user', 'Forward to specific user', 'Suspend on last day', '5 security actions']) expect(card.textContent).toContain(shown);
+    for (const shown of ['Transfer to specific user', 'Forward to specific user', 'Suspend on last day (not available yet)', '4 security actions']) expect(card.textContent).toContain(shown);
 
     await user.click(within(card).getByTitle('Deactivate'));
     expect(await within(card).findByText('Inactive')).toBeInTheDocument();
@@ -155,8 +154,11 @@ describe('template lists', () => {
     await waitFor(() => expect(api.called(`POST ${L}/offboarding-templates`)).toBe(true));
     expect(api.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([{ is_active: false }, { is_default: true }]);
     expect(sent(api, `POST ${L}/offboarding-templates`)).toEqual({
-      name: 'Leaver (Copy)', description: 'For leavers', drive_action: 'transfer_user', email_action: 'forward_user', account_action: 'suspend_on_last_day', remove_from_all_groups: true, revoke_oauth_tokens: true,
-      sign_out_all_devices: true, notify_manager: true, is_active: false,
+      ...Object.fromEntries(Object.entries(OFFBOARDING).filter(([field]) => !['id', 'is_default'].includes(field))),
+      name: 'Leaver (Copy)', is_active: false,
+      // What Helios does not carry out is off in a copy.
+      email_forward_duration_days: null, set_offboarding_signature: false, remove_from_shared_drives: false, revoke_app_passwords: false, wipe_mobile_devices: false,
+      wipe_requires_confirmation: false, delete_account: false, notify_manager: false, notify_it_admin: false, notify_hr: false, notification_email_addresses: [],
     });
   });
 });
@@ -202,16 +204,16 @@ describe('the wizards', () => {
     expect(await screen.findByText('Transfer to user')).toBeInTheDocument();
     await next();
     type('lastDay', '2026-12-31');
-    type('customMessage', 'Thanks');
     await next();
     for (const row of [
-      'DriveFilesTransfer to user', 'EmailForward to user', 'AccountSuspend on last day', 'Auto-replyYes', 'Mailbox delegationYes', 'Release the addressYes, with a group on the old address',
-      'Calendardecline future meetings, transfer meetings they organise', 'Securityremove from all groups, revoke app access, revoke app passwords, sign out of all devices, reset the password', 'SignatureRemoved',
+      'DriveFilesTransfer to user', 'EmailForward to user', 'AccountSuspend on last day (not available yet)', 'Auto-replyYes', 'Mailbox delegationYes', 'Release the addressYes, with a group on the old address',
+      'Calendardecline future meetings, transfer meetings they organise', 'Securityremove from all groups, revoke app access, sign out of all devices, reset the password', 'SignatureRemoved',
+      'Not done by Heliosstop forwarding after a number of days, set an offboarding signature, remove from Shared Drives, revoke app passwords, wipe mobile devices, suspend on the last day, delete the account after a number of days, send notification email',
     ]) expect(container.textContent!.replace(/\s+/g, '')).toContain(row.replace(/\s+/g, ''));
     await user.click(container.querySelector('.step-footer button:last-child')!);
 
     await waitFor(() => expect(sent(api, `POST ${L}/offboard`)).toBeTruthy());
-    expect(sent(api, `POST ${L}/offboard`)).toEqual({ person_id: 'p1', template_id: 't2', last_day: '2026-12-31', config_overrides: { notify_manager: true, notification_message: 'Thanks' } });
+    expect(sent(api, `POST ${L}/offboard`)).toEqual({ person_id: 'p1', template_id: 't2', last_day: '2026-12-31' });
   });
 });
 

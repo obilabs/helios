@@ -35,6 +35,8 @@ import type {
   OffboardingTemplateFields,
 } from '../../lib/lifecycleTemplates';
 import { loadPeople } from '../../lib/people';
+import { countSecurityActions } from '../../lib/offboardingSecurity';
+import { SETTINGS_OFF, UNAVAILABLE_ACCOUNT_ACTIONS, UNAVAILABLE_DRIVE_ACTIONS, UNAVAILABLE_EMAIL_ACTIONS } from '../../lib/offboardingNotCarriedOut';
 import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css'; // Reuse the same styles
 
@@ -49,6 +51,11 @@ interface OffboardingTemplate extends OffboardingTemplateFields {
   timeline: TimelineEntry[];
 }
 
+/** The boxes of settings that are stored but not carried out. */
+type UnavailableBox = {
+  [K in keyof typeof SETTINGS_OFF]: (typeof SETTINGS_OFF)[K] extends boolean ? K : never
+}[keyof typeof SETTINGS_OFF];
+
 interface OffboardingTemplateEditorProps {
   templateId?: string;
   organizationId: string;
@@ -60,6 +67,9 @@ interface OffboardingTemplateEditorProps {
 const DEFAULT_RELEASE_GROUP_NAME = '{{full_name}} (offboarded)';
 
 const defaultTemplate: OffboardingTemplate = {
+  // A new template starts with nothing Helios does not carry out.
+  ...SETTINGS_OFF,
+
   name: '',
   description: '',
 
@@ -72,7 +82,6 @@ const defaultTemplate: OffboardingTemplate = {
   // Email handling
   email_action: 'forward_manager',
   email_forward_to_person_id: '',
-  email_forward_duration_days: 30,
   email_auto_reply_message: `Thank you for your email. {{first_name}} {{last_name}} is no longer with {{company_name}}. For assistance, please contact {{manager_email}}.`,
   email_auto_reply_subject: 'Out of Office',
   email_auto_reply_enabled: false,
@@ -91,35 +100,22 @@ const defaultTemplate: OffboardingTemplate = {
 
   // Access revocation
   remove_from_all_groups: true,
-  // Off by default: removal is not implemented, so a default tick promised it silently.
-  remove_from_shared_drives: false,
   revoke_oauth_tokens: true,
-  revoke_app_passwords: true,
   sign_out_all_devices: true,
   reset_password: true,
 
   // Signature
   remove_signature: true,
-  set_offboarding_signature: false,
   offboarding_signature_text: '',
-
-  // Mobile devices
-  wipe_mobile_devices: false,
-  wipe_requires_confirmation: true,
 
   // Account handling
   account_action: 'suspend_immediately',
-  delete_account: false,
   delete_after_days: 90,
 
   // License handling
   license_action: 'remove_on_suspension',
 
   // Notifications
-  notify_manager: true,
-  notify_it_admin: true,
-  notify_hr: false,
-  notification_email_addresses: [],
   notification_message: '',
 
   // Status
@@ -146,18 +142,9 @@ const emailActionLabels: Record<EmailAction, { label: string; description: strin
   keep: { label: 'Keep mailbox', description: 'Mailbox will remain accessible without changes' },
 };
 
-/**
- * Actions the backend does not perform. They stay visible so an admin knows they are
- * coming, but cannot be chosen: an offboarding that promises an archive or a timed
- * deletion and then does neither is worse than no option. Remove an entry in the same
- * change that implements it.
- */
-const UNAVAILABLE_DRIVE_ACTIONS: ReadonlySet<DriveAction> = new Set<DriveAction>(['archive', 'delete']);
-const UNAVAILABLE_EMAIL_ACTIONS: ReadonlySet<EmailAction> = new Set<EmailAction>(['archive']);
-
 const accountActionLabels: Record<AccountAction, { label: string; description: string }> = {
   suspend_immediately: { label: 'Suspend immediately', description: 'Account will be suspended as soon as offboarding runs' },
-  suspend_on_last_day: { label: 'Suspend on last day', description: 'Account will be suspended on the user\'s last day' },
+  suspend_on_last_day: { label: 'Suspend on last day', description: 'Not available yet. Nothing suspends the account later; schedule the offboarding for the last day and choose Suspend immediately.' },
   keep_active: { label: 'Keep active', description: 'Account will remain active (not recommended)' },
 };
 
@@ -190,12 +177,24 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
     notifications: false,
     timeline: false,
   });
-  const [newEmailAddress, setNewEmailAddress] = useState('');
 
   const isEditing = !!templateId;
 
   // One place to change fields, so a name the template does not have fails the type check.
   const change = (fields: Partial<OffboardingTemplate>) => setTemplate((prev) => ({ ...prev, ...fields }));
+
+  /** A box for something Helios does not do: it can be cleared on a template that has it, not newly ticked. */
+  const notAvailable = (field: UnavailableBox, label: string, hint: string, when = 'not available yet') => (
+    <label className="checkbox-label">
+      <input
+        type="checkbox"
+        checked={template[field]}
+        disabled={!template[field]}
+        onChange={() => change({ [field]: false })}
+      />
+      <span>{label} <em className="form-hint">({when}: {hint})</em></span>
+    </label>
+  );
 
   // Fetch template if editing
   useEffect(() => {
@@ -261,16 +260,6 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
       ...prev,
       [section]: !prev[section],
     }));
-  };
-
-  const addEmailAddress = () => {
-    if (newEmailAddress && newEmailAddress.includes('@')) {
-      setTemplate((prev): OffboardingTemplate => ({
-        ...prev,
-        notification_email_addresses: [...prev.notification_email_addresses, newEmailAddress],
-      }));
-      setNewEmailAddress('');
-    }
   };
 
   const removeEmailAddress = (email: string) => {
@@ -423,21 +412,6 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                   </select>
                 </div>
               )}
-
-              {template.drive_action === 'delete' && (
-                <div className="form-group">
-                  <label htmlFor="driveDeleteDays">Delete files after (days)</label>
-                  <input
-                    id="driveDeleteDays"
-                    type="number"
-                    min="1"
-                    max="365"
-                    value={template.drive_delete_after_days}
-                    onChange={(e) => change({ drive_delete_after_days: parseInt(e.target.value) || 30 })}
-                  />
-                  <p className="form-hint">Files will be held for this many days before permanent deletion</p>
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -579,16 +553,15 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
 
               {(template.email_action === 'forward_manager' || template.email_action === 'forward_user') && (
                 <div className="form-group">
-                  <label htmlFor="forwardDuration">Forward for (days)</label>
-                  <input
-                    id="forwardDuration"
-                    type="number"
-                    min="1"
-                    max="365"
-                    value={template.email_forward_duration_days}
-                    onChange={(e) => change({ email_forward_duration_days: parseInt(e.target.value) || 30 })}
-                  />
-                  <p className="form-hint">Email forwarding will automatically stop after this period</p>
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={!!template.email_forward_duration_days}
+                      disabled={!template.email_forward_duration_days}
+                      onChange={() => change({ email_forward_duration_days: null })}
+                    />
+                    <span>Stop forwarding after {template.email_forward_duration_days || 'a number of'} days <em className="form-hint">(not available yet: mail is forwarded until someone turns it off or the account is deleted)</em></span>
+                  </label>
                 </div>
               )}
 
@@ -691,6 +664,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                       </select>
                     </div>
                   )}
+                  <p className="form-hint">Meetings move together with the Drive files, so only to the person who gets those. With another choice they stay in the account, and the offboarding's result says so.</p>
                 </>
               )}
             </div>
@@ -707,14 +681,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
               <Shield size={16} />
               <span>Access Revocation</span>
               <span className="badge">
-                {[
-                  template.remove_from_all_groups,
-                  template.remove_from_shared_drives,
-                  template.revoke_oauth_tokens,
-                  template.revoke_app_passwords,
-                  template.sign_out_all_devices,
-                  template.reset_password
-                ].filter(Boolean).length}
+                {countSecurityActions(template)}
               </span>
             </div>
             {expandedSections.access ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -735,16 +702,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                   />
                   <span>Remove from all groups</span>
                 </label>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={template.remove_from_shared_drives}
-                    // Can be cleared on a legacy template, cannot be newly ticked.
-                    disabled={!template.remove_from_shared_drives}
-                    onChange={(e) => change({ remove_from_shared_drives: e.target.checked })}
-                  />
-                  <span>Remove from all Shared Drives <em className="form-hint">(not available yet: remove them in the Google Admin console)</em></span>
-                </label>
+                {notAvailable('remove_from_shared_drives', 'Remove from all Shared Drives', 'remove them in the Google Admin console')}
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
@@ -753,14 +711,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                   />
                   <span>Revoke OAuth tokens (third-party app access)</span>
                 </label>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={template.revoke_app_passwords}
-                    onChange={(e) => change({ revoke_app_passwords: e.target.checked })}
-                  />
-                  <span>Revoke app passwords</span>
-                </label>
+                {notAvailable('revoke_app_passwords', 'Revoke app passwords', 'revoke them in the Google Admin console')}
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
@@ -806,28 +757,8 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                   />
                   <span>Remove email signature</span>
                 </label>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={template.set_offboarding_signature}
-                    onChange={(e) => change({ set_offboarding_signature: e.target.checked })}
-                  />
-                  <span>Set offboarding signature (shows alternative contact)</span>
-                </label>
+                {notAvailable('set_offboarding_signature', 'Set offboarding signature (shows alternative contact)', 'the signature text is not set')}
               </div>
-
-              {template.set_offboarding_signature && (
-                <div className="form-group" style={{ marginTop: '16px' }}>
-                  <label htmlFor="offboardingSignature">Offboarding Signature Text</label>
-                  <textarea
-                    id="offboardingSignature"
-                    value={template.offboarding_signature_text}
-                    onChange={(e) => change({ offboarding_signature_text: e.target.value })}
-                    placeholder="This mailbox is no longer monitored. Please contact support@company.com for assistance."
-                    rows={3}
-                  />
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -848,32 +779,9 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
           {expandedSections.mobile && (
             <div className="section-content">
               <div className="form-group checkbox-group">
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={template.wipe_mobile_devices}
-                    onChange={(e) => change({ wipe_mobile_devices: e.target.checked })}
-                  />
-                  <span>Remote wipe mobile devices (company-owned devices only)</span>
-                </label>
+                {notAvailable('wipe_mobile_devices', 'Remote wipe mobile devices (company-owned devices only)', 'Helios wipes no device; do it in the Google Admin console', 'not available')}
+                {template.wipe_requires_confirmation && notAvailable('wipe_requires_confirmation', 'Require manual confirmation before wiping', 'there is no wipe to confirm', 'not available')}
               </div>
-
-              {template.wipe_mobile_devices && (
-                <div className="form-group checkbox-group" style={{ marginTop: '12px', marginLeft: '28px' }}>
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={template.wipe_requires_confirmation}
-                      onChange={(e) => change({ wipe_requires_confirmation: e.target.checked })}
-                    />
-                    <span>Require manual confirmation before wiping</span>
-                  </label>
-                </div>
-              )}
-
-              <p className="form-hint" style={{ marginTop: '12px' }}>
-                Warning: Remote wipe will erase all data on company-managed devices. Use with caution.
-              </p>
             </div>
           )}
         </div>
@@ -903,6 +811,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                         name="accountAction"
                         value={value}
                         checked={template.account_action === value}
+                        disabled={UNAVAILABLE_ACCOUNT_ACTIONS.has(value)}
                         onChange={() => change({ account_action: value })}
                       />
                       <div className="radio-content">
@@ -936,30 +845,8 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
               </div>
 
               <div className="form-group checkbox-group" style={{ marginTop: '20px' }}>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={template.delete_account}
-                    onChange={(e) => change({ delete_account: e.target.checked })}
-                  />
-                  <span>Schedule account for deletion</span>
-                </label>
+                {notAvailable('delete_account', template.delete_account ? `Delete the account after ${template.delete_after_days} days` : 'Delete the account after a number of days', 'nothing is scheduled; delete it yourself when it is time')}
               </div>
-
-              {template.delete_account && (
-                <div className="form-group" style={{ marginLeft: '28px' }}>
-                  <label htmlFor="deleteAfterDays">Delete account after (days)</label>
-                  <input
-                    id="deleteAfterDays"
-                    type="number"
-                    min="30"
-                    max="365"
-                    value={template.delete_after_days}
-                    onChange={(e) => change({ delete_after_days: parseInt(e.target.value) || 90 })}
-                  />
-                  <p className="form-hint">Account will be permanently deleted after this retention period</p>
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -980,56 +867,18 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
           {expandedSections.notifications && (
             <div className="section-content">
               <p className="form-hint" style={{ marginBottom: '16px' }}>
-                Select who should be notified when this offboarding template is executed.
+                Helios does not send email from an offboarding yet. Tell the people who need to know yourself.
               </p>
 
               <div className="form-group checkbox-group">
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={template.notify_manager}
-                    onChange={(e) => change({ notify_manager: e.target.checked })}
-                  />
-                  <span>Notify user's manager</span>
-                </label>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={template.notify_it_admin}
-                    onChange={(e) => change({ notify_it_admin: e.target.checked })}
-                  />
-                  <span>Notify IT administrators</span>
-                </label>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={template.notify_hr}
-                    onChange={(e) => change({ notify_hr: e.target.checked })}
-                  />
-                  <span>Notify HR department</span>
-                </label>
+                {notAvailable('notify_manager', 'Notify user\'s manager', 'no email is sent')}
+                {notAvailable('notify_it_admin', 'Notify IT administrators', 'no email is sent')}
+                {notAvailable('notify_hr', 'Notify HR department', 'no email is sent')}
               </div>
 
-              <div className="form-group" style={{ marginTop: '16px' }}>
-                <label>Additional email addresses</label>
-                <div className="email-input-row" style={{ display: 'flex', gap: '8px' }}>
-                  <input
-                    type="email"
-                    value={newEmailAddress}
-                    onChange={(e) => setNewEmailAddress(e.target.value)}
-                    placeholder="email@example.com"
-                    onKeyPress={(e) => e.key === 'Enter' && addEmailAddress()}
-                  />
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={addEmailAddress}
-                    style={{ whiteSpace: 'nowrap' }}
-                  >
-                    Add
-                  </button>
-                </div>
-                {template.notification_email_addresses.length > 0 && (
+              {template.notification_email_addresses.length > 0 && (
+                <div className="form-group" style={{ marginTop: '16px' }}>
+                  <span className="form-hint">Additional addresses on this template (no email is sent to them):</span>
                   <div className="email-tags" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
                     {template.notification_email_addresses.map((email) => (
                       <span
@@ -1063,19 +912,8 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                       </span>
                     ))}
                   </div>
-                )}
-              </div>
-
-              <div className="form-group" style={{ marginTop: '16px' }}>
-                <label htmlFor="notificationMessage">Custom notification message (optional)</label>
-                <textarea
-                  id="notificationMessage"
-                  value={template.notification_message}
-                  onChange={(e) => change({ notification_message: e.target.value })}
-                  placeholder="Add any additional context for the notification recipients..."
-                  rows={3}
-                />
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>

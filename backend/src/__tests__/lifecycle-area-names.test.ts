@@ -40,6 +40,11 @@ const OFFBOARDING_VALUES: Row = {
   wipe_mobile_devices: true, wipe_requires_confirmation: false, account_action: 'suspend_immediately', delete_account: true, delete_after_days: 13, license_action: 'keep',
   notify_manager: false, notify_it_admin: false, notify_hr: true, notification_email_addresses: ['hr@example.test'], notification_message: 'Note', is_active: false, is_default: true,
 };
+/** For a new template: the settings Helios does not carry out cannot be on (offboarding-not-carried-out.test.ts). */
+const NEW_OFFBOARDING_VALUES: Row = {
+  ...OFFBOARDING_VALUES, drive_action: 'transfer_user', email_forward_duration_days: null, set_offboarding_signature: false,
+  wipe_mobile_devices: false, delete_account: false, notify_hr: false, notification_email_addresses: [],
+};
 const COLUMN: Record<string, string> = {
   drive_transfer_to_person_id: 'drive_transfer_to_user_id', email_forward_to_person_id: 'email_forward_to_user_id', calendar_transfer_to_person_id: 'calendar_transfer_to_user_id',
 };
@@ -179,7 +184,7 @@ describe('lifecycle requests: each field reaches its column', () => {
   it.each<[string, string, string, Row]>([
     ['post', '/onboarding-templates', 'onboarding_templates', onboarding],
     ['put', '/onboarding-templates/t1', 'onboarding_templates', onboarding],
-    ['post', '/offboarding-templates', 'offboarding_templates', OFFBOARDING_VALUES],
+    ['post', '/offboarding-templates', 'offboarding_templates', NEW_OFFBOARDING_VALUES],
     ['put', '/offboarding-templates/t2', 'offboarding_templates', OFFBOARDING_VALUES],
   ])('%s %s', async (verb, path, table, fields) => {
     const res = await (request(app) as any)[verb](`/l${path}`).send({ name: 'N', ...fields });
@@ -189,10 +194,10 @@ describe('lifecycle requests: each field reaches its column', () => {
   });
 
   it('PUT /scheduled-actions/:id', async () => {
-    const body = { scheduled_for: '2027-01-04T09:00:00.000Z', config_overrides: { drive_action: 'archive' }, requires_approval: false, approval_notes: 'later' };
+    const body = { scheduled_for: '2027-01-04T09:00:00.000Z', config_overrides: { drive_action: 'transfer_manager' }, requires_approval: false, approval_notes: 'later' };
     expect((await request(app).put('/l/scheduled-actions/a1').send(body)).status).toBe(200);
     expect(written('scheduled_user_actions')).toMatchObject({
-      scheduled_for: new Date(body.scheduled_for), config_overrides: JSON.stringify(body.config_overrides), action_config: JSON.stringify({ drive_action: 'archive' }), requires_approval: false, approval_notes: 'later',
+      scheduled_for: new Date(body.scheduled_for), config_overrides: JSON.stringify(body.config_overrides), action_config: JSON.stringify({ drive_action: 'transfer_manager' }), requires_approval: false, approval_notes: 'later',
     });
   });
 
@@ -285,7 +290,7 @@ const ONBOARD_CONFIG = [
 const OFFBOARD_CONFIG = [
   'person_id', 'person_email', 'manager_email', 'last_day', 'email_forward_address', 'delegate_email', 'cancel_future_events', 'offboarded_group_email',
   'org_unit_path', 'preserve_with_vault', 'vault_matter_name', 'delete_immediately',
-  ...Object.keys(OFFBOARDING_VALUES).filter((f) => !['drive_delete_after_days', 'calendar_transfer_to_manager', 'wipe_requires_confirmation', 'is_active', 'is_default'].includes(f)),
+  ...Object.keys(OFFBOARDING_VALUES).filter((f) => !['drive_delete_after_days', 'wipe_requires_confirmation', 'is_active', 'is_default'].includes(f)),
 ];
 const nest = (key: string) => (body: Row): Row => ({ [key]: body });
 const top = (body: Row): Row => body;

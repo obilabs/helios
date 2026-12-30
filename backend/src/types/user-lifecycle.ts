@@ -151,7 +151,8 @@ export interface OffboardingTemplate {
   // Email handling
   email_action: EmailAction;
   email_forward_to_person_id?: string | null;
-  email_forward_duration_days: number;
+  /** Null: until someone turns it off. */
+  email_forward_duration_days: number | null;
   email_auto_reply_message: string;
   email_auto_reply_subject: string;
   /** Send the auto-reply in ADDITION to forwarding / archiving (not only when email_action is auto_reply). */
@@ -542,7 +543,7 @@ export interface OffboardingConfig {
   // Email handling
   email_action: EmailAction;
   email_forward_to_person_id?: string;
-  email_forward_duration_days: number;
+  email_forward_duration_days?: number;
   email_auto_reply_message?: string;
   email_auto_reply_subject?: string;
   email_auto_reply_enabled?: boolean;
@@ -568,6 +569,7 @@ export interface OffboardingConfig {
   // Calendar handling
   calendar_decline_future_meetings: boolean;
   calendar_transfer_meeting_ownership: boolean;
+  calendar_transfer_to_manager?: boolean;
   calendar_transfer_to_person_id?: string;
   /**
    * Cancel/decline the departing user's FUTURE calendar events (organizer events
@@ -616,18 +618,15 @@ export interface OffboardingConfig {
   account_action: AccountAction;
   delete_account: boolean;
   /**
-   * Days after which a delete-flagged account is deleted (deferred deletion).
-   * Optional so the org OFFBOARDING POLICY default can fill it when a per-offboard
-   * config leaves it unset (two-tier resolution); the deferred-deletion step
-   * falls back to 90 at the point of use.
+   * Days after which the account is to be deleted. Nothing carries this out:
+   * a run with `delete_account` and no `delete_immediately` records that the
+   * account was not deleted (lib/offboarding-not-carried-out.ts).
    */
   delete_after_days?: number;
   /**
    * When true, the departing user is HARD-DELETED inline during offboarding
    * (opt-in, on top of `delete_account`, and guarded by the admin self-lockout
-   * check). When false, deletion is DEFERRED: the intent and its scheduled date
-   * (now + `delete_after_days`) are recorded in the audit log, and suspension
-   * remains the safe default.
+   * check).
    */
   delete_immediately?: boolean;
 
@@ -666,7 +665,7 @@ export interface OffboardingPolicy {
   auto_reply_template?: string;
   /** Default Gmail auto-reply subject. */
   auto_reply_subject?: string;
-  /** Default number of days after which a delete-flagged account is deleted. */
+  /** Default of the `delete_after_days` setting, which nothing carries out yet. */
   delete_after_days: number;
   /**
    * Default handling for the departing user's FUTURE calendar events:
@@ -678,7 +677,7 @@ export interface OffboardingPolicy {
 /**
  * Sensible built-in defaults used when an organization has no stored policy.
  * Deliberately conservative: no OU move, no group, no auto-reply, keep future
- * events, and a 90-day deferred-deletion window.
+ * events.
  */
 export const DEFAULT_OFFBOARDING_POLICY: OffboardingPolicy = {
   target_org_unit_path: undefined,
@@ -765,24 +764,31 @@ export const OFFBOARDING_STEPS = [
   'snapshot_account',
   'transfer_drive_files',
   'setup_email_forwarding',
+  'archive_mailbox',
+  'stop_email_forwarding',
   'setup_mailbox_delegation',
+  'remove_signature',
+  'set_offboarding_signature',
   'set_auto_reply',
-  'decline_future_meetings',
+  'cancel_future_events',
   'transfer_calendar_events',
   'remove_from_groups',
   'remove_from_shared_drives',
+  'add_to_offboarded_group',
   'revoke_oauth_tokens',
   'revoke_app_passwords',
   'sign_out_devices',
-  'reset_password',
-  'remove_signature',
-  'set_offboarding_signature',
   'wipe_mobile_devices',
+  'reset_password',
+  'move_to_org_unit',
   'release_address',
   'suspend_account',
   'suspend_helios_account',
+  'm365_offboard',
+  'preserve_vault',
+  'delete_account',
   'delete_helios_account',
-  'schedule_deletion',
+  'schedule_account_deletion',
   'send_notifications',
   'finalize',
 ] as const;

@@ -364,7 +364,21 @@ export function openApiToMcpTools(
         description: description || `${method.toUpperCase()} ${path}`,
         inputSchema,
         handler: async (input: unknown) => {
-          const params = input as Record<string, unknown>;
+          const params = (input ?? {}) as Record<string, unknown>;
+
+          // An argument the tool does not have is refused. Left out unseen, an
+          // old or misspelt filter would answer with everything. A tool with a
+          // body passes the rest on in it, and the route says what it refuses.
+          const takesBody = !!operation.requestBody && ['post', 'put', 'patch'].includes(method);
+          if (!takesBody) {
+            const known = [...pathParams, ...(operation.parameters ?? []).filter((p) => p.in === 'query').map((p) => p.name)];
+            const unknown = Object.keys(params).filter((name) => params[name] !== undefined && !known.includes(name));
+            if (unknown.length > 0) {
+              throw new ToolCallError(
+                `${toolName} does not take ${unknown.join(', ')}. ${known.length > 0 ? `It takes ${known.join(', ')}.` : 'It takes no arguments.'}`,
+              );
+            }
+          }
 
           // Build URL with path parameters
           let url = servedPath(path);
@@ -391,7 +405,7 @@ export function openApiToMcpTools(
 
           // Build request body
           let body: Record<string, unknown> | undefined;
-          if (operation.requestBody && ['post', 'put', 'patch'].includes(method)) {
+          if (takesBody) {
             const bodyData: Record<string, unknown> = {};
             // Exclude path and query params from body
             const excludeKeys = new Set([
