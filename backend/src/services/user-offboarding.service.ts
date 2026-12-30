@@ -1257,8 +1257,13 @@ class UserOffboardingService {
       // Step 8b: Release the address (rename, drop alias, group on the old
       // address). Runs after every mailbox setting and before the suspend, so
       // the old address keeps delivering even once the account is gone.
+      // The group on the old address is confirmed only when nothing was left undone.
+      const releaseKept = (details?: Record<string, unknown>) => {
+        if (details?.left_undone) why.set('release_address', 'the earlier release of the address left something undone, see its record');
+        else kept.add('release_address');
+      };
       if (await doneEarlier('release_address')) {
-        kept.add('release_address');
+        releaseKept(earlier.steps.get('release_address')!.details);
       } else if (config.email_release_address && !google) {
         await googleStepNotDone('release_address');
       } else if (config.email_release_address) {
@@ -1301,11 +1306,11 @@ class UserOffboardingService {
             // action (scheduled-action.service recordOutcome).
             await settle('warning', notDone.join('\n'));
             result.stepsCompleted.push('release_address');
-            kept.add('release_address');
+            why.set('release_address', notDone.join(' '));
           } else if (rel.success) {
             await settle('success');
             result.stepsCompleted.push('release_address');
-            kept.add('release_address');
+            releaseKept(details);
           } else {
             result.errors.push(`Release address failed: ${rel.error}`);
             await settle('failed', rel.error || 'unknown');
@@ -1381,11 +1386,11 @@ class UserOffboardingService {
       }
 
       // Everything this run keeps is behind it now: may it delete the account?
-      // Only when each step that keeps data is confirmed. A hold never is: see
-      // lib/offboarding-keeps-data.ts.
+      // Only when each step that keeps data is confirmed. A hold never counts as
+      // that: see lib/offboarding-keeps-data.ts.
       const deletes = deletesNow(config);
       const unconfirmed = deletes && (google || microsoftId)
-        ? stepsThatKeepData(config).filter((step) => step === HOLD_STEP || !kept.has(step)) : [];
+        ? stepsThatKeepData(config).filter((step) => !kept.has(step)) : [];
       const keptBack = unconfirmed.length > 0;
       const notDeleted = (provider: string) => new PartlyDoneError(
         `The ${provider} account was not deleted, because what this offboarding was to keep first is not confirmed: `
@@ -1405,20 +1410,22 @@ class UserOffboardingService {
       } else if (suspends && !google) {
         await accountStepWithoutGoogle('suspend_account');
         // The Helios account does not depend on the Google one.
-        stepOrder++;
-        const heliosStart = Date.now();
-        try {
-          await this.suspendHeliosAccount(config.person_id, options.triggeredByUserId || null);
-          await lifecycleLogService.logSuccess(organizationId, 'offboard', 'suspend_helios_account', {
-            ...logOptions, stepOrder, durationMs: Date.now() - heliosStart, ...suspendNote,
-          });
-          result.stepsCompleted.push('suspend_helios_account');
-        } catch (error: any) {
-          result.errors.push(`Failed to suspend the Helios account: ${error.message}`);
-          await lifecycleLogService.logFailure(organizationId, 'offboard', 'suspend_helios_account', error, {
-            ...logOptions, stepOrder, durationMs: Date.now() - heliosStart,
-          });
-          result.stepsFailed.push('suspend_helios_account');
+        if (!(await doneEarlier('suspend_helios_account'))) {
+          stepOrder++;
+          const heliosStart = Date.now();
+          try {
+            await this.suspendHeliosAccount(config.person_id, options.triggeredByUserId || null);
+            await lifecycleLogService.logSuccess(organizationId, 'offboard', 'suspend_helios_account', {
+              ...logOptions, stepOrder, durationMs: Date.now() - heliosStart, ...suspendNote,
+            });
+            result.stepsCompleted.push('suspend_helios_account');
+          } catch (error: any) {
+            result.errors.push(`Failed to suspend the Helios account: ${error.message}`);
+            await lifecycleLogService.logFailure(organizationId, 'offboard', 'suspend_helios_account', error, {
+              ...logOptions, stepOrder, durationMs: Date.now() - heliosStart,
+            });
+            result.stepsFailed.push('suspend_helios_account');
+          }
         }
       } else if (suspends) {
         stepOrder++;
@@ -2386,6 +2393,8 @@ class UserOffboardingService {
     renamed?: boolean;
     /** True when an earlier run had already finished and this one did nothing. */
     already_released?: boolean;
+    /** With `already_released`: that run finished with something left undone. */
+    left_undone?: boolean;
     /** The group's display name, as sent to Google (absent when the group was already there). */
     group_name?: string;
     /** True when Google answered this run's create; false when the group was already there. */
@@ -2416,7 +2425,7 @@ class UserOffboardingService {
       const note = wantGroup && !record.groupEmail
         ? `${record.oldEmail} was released earlier without a group, so no group was made on it now. Create one in Google if mail to that address should still arrive.`
         : undefined;
-      return { success: true, google_workspace_id: googleId, old_email: record.oldEmail, new_email: currentEmail, renamed: false, already_released: true, group_email: record.groupEmail, group_member: null, ...(note ? { note } : {}) };
+      return { success: true, google_workspace_id: googleId, old_email: record.oldEmail, new_email: currentEmail, renamed: false, already_released: true, group_email: record.groupEmail, group_member: null, ...(record.leftUndone ? { left_undone: true } : {}), ...(note ? { note } : {}) };
     }
     if (record.kind === 'elsewhere') {
       return { success: false, google_workspace_id: googleId, error: `An earlier release of this account stopped part way: it was renamed to ${record.newEmail}, and ${record.oldEmail} may still have no group. The account is now ${currentEmail}, so Helios changed nothing. To finish that release, rename the account back to ${record.newEmail} in Google and run this step again. Until then this step will not release ${currentEmail}.` };
@@ -2591,7 +2600,7 @@ class UserOffboardingService {
     | { kind: 'none' }
     | { kind: 'old_names' }
     | { kind: 'elsewhere'; newEmail: string; oldEmail: string }
-    | { kind: 'finished' | 'unfinished'; oldEmail: string; groupEmail: string | null }
+    | { kind: 'finished' | 'unfinished'; oldEmail: string; groupEmail: string | null; leftUndone: boolean }
   > {
     const rows = await db.query(
       `SELECT status, details FROM user_lifecycle_logs
@@ -2606,9 +2615,14 @@ class UserOffboardingService {
     if (!list.length) return { kind: 'none' };
     if (list.some((r) => r.details?.googleId)) return { kind: 'old_names' };
     const isFinished = (r: { status: string }) => r.status === 'success' || r.status === 'warning';
-    const mine = list.find((r) => String(r.details?.new_email).toLowerCase() === currentEmail && r.details?.old_email);
+    const forThis = list.filter((r) => String(r.details?.new_email).toLowerCase() === currentEmail && r.details?.old_email);
+    const mine = forThis[0];
     if (mine) {
-      return { kind: isFinished(mine) ? 'finished' : 'unfinished', oldEmail: String(mine.details.old_email).toLowerCase(), groupEmail: mine.details.group_email ?? null };
+      return {
+        kind: isFinished(mine) ? 'finished' : 'unfinished', oldEmail: String(mine.details.old_email).toLowerCase(), groupEmail: mine.details.group_email ?? null,
+        // Runs after the one that released it only say that it was.
+        leftUndone: forThis.find((r) => !r.details.already_released)?.status === 'warning',
+      };
     }
     // The account has an address no record gave it: it was renamed outside
     // Helios since. After a finished release that is a new start (a person

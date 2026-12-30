@@ -29,6 +29,8 @@ const directory = new Map<string, GoogleUser>();
 /** The groups at Google, by address: what they were made with, and their settings. */
 const groups = new Map<string, { description?: string; settings: object }>();
 const microsoft = new Set<string>();
+/** Addresses with a licence, besides the admin's. */
+const licensed = new Set<string>();
 let calls: { method: string; args: any }[] = [];
 /** What a method does instead of answering: an error to throw, or another answer; for the calls `only` picks. */
 const instead = new Map<string, { answer: () => unknown; only?: (args: any) => boolean; times?: number }>();
@@ -89,7 +91,7 @@ const google: Record<string, (args: any) => unknown> = {
   'matters.create': () => ({ matterId: 'matter-1' }),
   'matters.holds.create': () => ({ holdId: 'hold-1' }),
   // An edition with Vault in it (Business Plus).
-  'licenseAssignments.listForProduct': ({ productId }) => (productId === 'Google-Apps' ? { items: [{ productId, skuId: '1010020025', userId: workspaceAdmin }] } : {}),
+  'licenseAssignments.listForProduct': ({ productId }) => (productId === 'Google-Apps' ? { items: [workspaceAdmin, ...licensed].map((userId) => ({ productId, skuId: '1010020025', userId })) } : {}),
 };
 async function call(method: string, args: any): Promise<unknown> {
   calls.push({ method, args });
@@ -163,7 +165,7 @@ run('An offboarding that deletes the account (real database)', () => {
       WHERE organization_id = $1 AND user_id = $2 AND ($3::text IS NULL OR action_step = $3) ORDER BY executed_at, step_order`, [org, p.id, step ?? null])).rows;
   const isDeletedInHelios = async (p: Person) => (await db.query('SELECT deleted_at FROM people WHERE id = $1', [p.id])).rows[0].deleted_at !== null;
   const statusOf = async (p: Person) => (await db.query('SELECT status FROM accounts WHERE id = $1', [p.id])).rows[0].status;
-  const made_ = (method: string) => calls.filter((c) => c.method === method);
+  const called = (method: string) => calls.filter((c) => c.method === method);
   const deletes = () => calls.filter((c) => ['users.delete', 'microsoft.deleteUser'].includes(c.method)).length;
   const action = async (id: string) => (await db.query('SELECT status, retry_count, error_message FROM scheduled_user_actions WHERE id = $1', [id])).rows[0];
   const makeDue = (id: string) => db.query(`UPDATE scheduled_user_actions SET scheduled_for = now() - interval '1 minute' WHERE id = $1`, [id]);
@@ -248,6 +250,7 @@ run('An offboarding that deletes the account (real database)', () => {
       ['nobody was chosen for the calendar', { ...TRANSFER, calendar_transfer_meeting_ownership: true, calendar_transfer_to_manager: false }, 'transfer_calendar_events', () => undefined],
       ['the old address could not be released', { email_release_address: true }, 'release_address', () => fails('users.update', 503, { only: (a) => !!a.requestBody.primaryEmail })],
       ['the old address is someone else\'s group', { email_release_address: true }, 'release_address', (p) => { groups.set(p.email, { settings: {} }); }],
+      ['Google did not take a setting of the group on the old address', { email_release_address: true }, 'release_address', () => fails('groups.patch', 403)],
     ];
     for (const [way, start] of Object.entries(WAYS)) {
       it.each(NOT_CONFIRMED)(`${way}: %s, so the account stays at both providers, suspended`, async (_what, settings, step, arrange) => {
@@ -261,7 +264,7 @@ run('An offboarding that deletes the account (real database)', () => {
         const rows = await logOf(leaver, 'delete_account');
         expect(rows.every((r: any) => r.status === 'failed')).toBe(true);
         expect(rows.at(-1)).toMatchObject({ error_message: expect.stringContaining(step), details: { deleted: false, unconfirmed_steps: expect.arrayContaining([step]) } });
-        expect([directory.get(leaver.googleId)!.suspended, made_('microsoft.disableUser').length > 0, await isDeletedInHelios(leaver), await statusOf(leaver)])
+        expect([directory.get(leaver.googleId)!.suspended, called('microsoft.disableUser').length > 0, await isDeletedInHelios(leaver), await statusOf(leaver)])
           .toEqual([true, true, false, 'suspended']);
       });
     }
@@ -279,11 +282,30 @@ run('An offboarding that deletes the account (real database)', () => {
       expect(directory.get(leaver.googleId)!.suspended).toBe(true);
     });
 
+    it('an address released earlier with something left undone is not confirmed by asking again', async () => {
+      const leaver = await person('leaver', { microsoft: true });
+      fails('groups.patch', 403);
+      await WAYS['a raw config'](leaver, { email_release_address: true });
+      instead.clear();
+      for (const _run of [1, 2]) {
+        const { failed, said } = await WAYS['a raw config'](leaver, { email_release_address: true, ...DELETE_NOW });
+        expect([failed.includes('delete_account'), deletes()]).toEqual([true, 0]);
+        expect(said).toMatch(/release_address \(the earlier release of the address left something undone/);
+      }
+    });
+
+    it('an address released completely earlier is confirmed', async () => {
+      const leaver = await person('leaver');
+      await WAYS['a raw config'](leaver, { email_release_address: true });
+      await WAYS['a raw config'](leaver, { email_release_address: true, ...DELETE_NOW });
+      expect(deletes()).toBe(1);
+    });
+
     it.each(['keep_active', 'suspend_immediately'])('kept back with account_action %s: suspended, and the log says when that is why', async (account_action) => {
       const leaver = await person('leaver', { microsoft: true });
       answers('transfers.get', running);
       await WAYS['a raw config'](leaver, { ...TRANSFER, ...DELETE_NOW, account_action, license_action: 'remove_immediately' });
-      expect([directory.get(leaver.googleId)!.suspended, made_('microsoft.disableUser').length, made_('microsoft.removeLicense').length, deletes()]).toEqual([true, 1, 0, 0]);
+      expect([directory.get(leaver.googleId)!.suspended, called('microsoft.disableUser').length, called('microsoft.removeLicense').length, deletes()]).toEqual([true, 1, 0, 0]);
       expect((await logOf(leaver, 'suspend_account')).map((l: any) => [l.status, l.step_description]))
         .toEqual([['success', account_action === 'keep_active' ? 'Suspended because the account was not deleted.' : null]]);
     });
@@ -304,7 +326,7 @@ run('An offboarding that deletes the account (real database)', () => {
       const leaver = await person('leaver');
       fails('users.signOut');
       const row = await settle(await schedule(leaver, DELETE_NOW));
-      expect([row.status, row.retry_count, made_('users.delete').length, directory.get(leaver.googleId)!.deleted]).toEqual(['failed', 0, 1, true]);
+      expect([row.status, row.retry_count, called('users.delete').length, directory.get(leaver.googleId)!.deleted]).toEqual(['failed', 0, 1, true]);
     });
 
     it('nothing asked to be kept: "delete now" deletes, whatever the snapshot has', async () => {
@@ -325,7 +347,7 @@ run('An offboarding that deletes the account (real database)', () => {
     it('the files are never given to the person who is leaving', async () => {
       const leaver = await person('leaver');
       const { failed, said } = await WAYS['a raw config'](leaver, { drive_action: 'transfer_user', drive_transfer_to_person_id: leaver.id, ...DELETE_NOW });
-      expect([failed, made_('transfers.insert'), deletes()]).toEqual([['transfer_drive_files', 'delete_account'], [], 0]);
+      expect([failed, called('transfers.insert'), deletes()]).toEqual([['transfer_drive_files', 'delete_account'], [], 0]);
       expect(said).toContain('the person who is leaving');
     });
   });
@@ -354,7 +376,7 @@ run('An offboarding that deletes the account (real database)', () => {
     it('is not deleted when files were to be transferred: there is no Google account to transfer from', async () => {
       const leaver = await person('leaver', { google: false, microsoft: true });
       const res = await offboard({ person_id: leaver.id, template_id: templateId, config_overrides: { drive_action: 'transfer_manager', ...DELETE_NOW } });
-      expect([deletes(), res.body.data.steps_failed, made_('microsoft.disableUser').length]).toEqual([0, ['m365_offboard'], 1]);
+      expect([deletes(), res.body.data.steps_failed, called('microsoft.disableUser').length]).toEqual([0, ['m365_offboard'], 1]);
       expect(res.body.data.errors.join('\n')).toMatch(/The Microsoft 365 account was not deleted, because .*transfer_drive_files \(No Google Workspace account/);
     });
   });
@@ -394,7 +416,7 @@ run('An offboarding that deletes the account (real database)', () => {
     it('each alone is taken', async () => {
       const leaver = await person('leaver');
       const hold = await offboard({ person_id: leaver.id, template_id: templateId, config_overrides: { preserve_with_vault: true } });
-      expect([hold.status, hold.body.data?.steps_failed, made_('matters.holds.create').length]).toEqual([200, [], 2]);
+      expect([hold.status, hold.body.data?.steps_failed, called('matters.holds.create').length]).toEqual([200, [], 2]);
       const both = await offboard({ person_id: leaver.id, template_id: templateId, config_overrides: DELETE_NOW });
       expect([both.status, directory.get(leaver.googleId)!.deleted]).toEqual([200, true]);
     });
@@ -413,13 +435,13 @@ run('An offboarding that deletes the account (real database)', () => {
     it('run with both: the hold is placed, the person suspended, nothing deleted', async () => {
       const leaver = await person('leaver');
       const row = await settle(await schedule(leaver, {}, BOTH));
-      expect([row.status, row.retry_count, deletes(), made_('matters.holds.create').length, directory.get(leaver.googleId)!.suspended]).toEqual(['failed', 0, 0, 2, true]);
+      expect([row.status, row.retry_count, deletes(), called('matters.holds.create').length, directory.get(leaver.googleId)!.suspended]).toEqual(['failed', 0, 0, 2, true]);
       expect(row.error_message).toMatch(/preserve_vault \(the account is on a Vault hold/);
     });
   });
 
   describe('a scheduled run that is tried again', () => {
-    const count = () => ({ passwords: calls.filter((c) => c.method === 'users.update' && c.args.requestBody.password).length, signOuts: made_('users.signOut').length, transfers: made_('transfers.insert').length });
+    const count = () => ({ passwords: calls.filter((c) => c.method === 'users.update' && c.args.requestBody.password).length, signOuts: called('users.signOut').length, transfers: called('transfers.insert').length });
     const snapshots = async (p: Person) => (await db.query('SELECT id FROM user_google_snapshots WHERE user_id = $1', [p.id])).rows.length;
 
     it('does what failed, and reports what was done before as done earlier', async () => {
@@ -494,7 +516,7 @@ run('An offboarding that deletes the account (real database)', () => {
       const leaver = await person('leaver', { microsoft: true });
       fails('microsoft.deleteUser', 503, { times: 1 });
       const row = await settle(await schedule(leaver, { drive_action: 'transfer_manager', ...DELETE_NOW }));
-      expect([row.status, row.error_message, made_('users.delete').length, microsoft.has(leaver.microsoftId), count().transfers]).toEqual(['completed', null, 1, false, 1]);
+      expect([row.status, row.error_message, called('users.delete').length, microsoft.has(leaver.microsoftId), count().transfers]).toEqual(['completed', null, 1, false, 1]);
     });
 
     it('a run that recurs is another run', async () => {
@@ -530,11 +552,14 @@ run('An offboarding that deletes the account (real database)', () => {
     /** What Helios does to the Google account of someone set active again. */
     const reactivate = async (p: Person) => { expect((await setActive(p)).status).toBe(200); user(p).suspended = false; };
 
-    it('offboarded once, then deleted: the groups from before the offboarding', async () => {
+    it('offboarded once, then deleted: the groups, licence and org unit from before the offboarding', async () => {
       const p = await person('back', { groups: [team, board] });
+      licensed.add(p.email);
       await offboardOnce(p);
       expect(user(p).groups).toEqual([former]);
+      licensed.delete(p.email);
       expect(await madeAgain(p)).toEqual({ groups: [board, team], address: p.email, orgUnit: '/Staff' });
+      expect(called('licenseAssignments.insert').map((c) => c.args)).toEqual([expect.objectContaining({ skuId: '1010020025', requestBody: { userId: p.email } })]);
     });
 
     it('offboarded several times: still the groups from before the first', async () => {
@@ -616,7 +641,7 @@ run('An offboarding that deletes the account (real database)', () => {
       await offboardOnce(p);
       expect((await remove(p)).status).toBe(200);
       expect((await restore(p)).status).toBe(200);
-      expect(made_('users.undelete').map((c) => c.args.requestBody)).toEqual([{ orgUnitPath: '/Former' }]);
+      expect(called('users.undelete').map((c) => c.args.requestBody)).toEqual([{ orgUnitPath: '/Former' }]);
       // Still suspended, so still gone: deleted once more, the groups are the first ones.
       expect((await madeAgain(p)).groups).toEqual([team]);
     });
@@ -634,7 +659,7 @@ run('An offboarding that deletes the account (real database)', () => {
   });
 
   describe('who gets the files', () => {
-    const newOwner = () => made_('transfers.insert')[0]?.args.requestBody.newOwnerUserId;
+    const newOwner = () => called('transfers.insert')[0]?.args.requestBody.newOwnerUserId;
     const raw = async (config: object) => {
       calls = [];
       const leaver = await person('leaver');
@@ -684,7 +709,7 @@ run('An offboarding that deletes the account (real database)', () => {
       calls = [];
       const leaver = await person('leaver');
       await offboard({ config: { person_email: leaver.email, account_action: 'keep_active', drive_action: 'transfer_manager', manager_email, calendar_transfer_meeting_ownership: true, calendar_transfer_to_person_id } });
-      return made_('transfers.insert')[0].args.requestBody.applicationDataTransfers.length === 2;
+      return called('transfers.insert')[0].args.requestBody.applicationDataTransfers.length === 2;
     }
     const atGoogle = async (p: Person, address: string) => {
       directory.get(p.googleId)!.aliases.push(address.toLowerCase());

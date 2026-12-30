@@ -140,6 +140,7 @@ jest.unstable_mockModule('../services/user-snapshot.service.js', () => ({
     capture: jest.fn(async () => ({ success: true, snapshot: { id: 'snap', snapshot: { partial: [] } } })),
     latest: jest.fn(async () => null),
     recreate: jest.fn(),
+    endDeparture: jest.fn(),
     list: jest.fn(async () => []),
   },
 }));

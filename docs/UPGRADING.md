@@ -148,8 +148,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - The steps that keep something: the Drive transfer (or a stored setting to
     archive the files or keep them for a number of days), the calendar transfer,
     archiving the mailbox, the group on a released address, and a Vault hold.
-    One that failed, was skipped or is not confirmed (a transfer Google has not
-    reported as finished, for example) leaves the account in place.
+    One that failed, was skipped, left something undone or is not confirmed (a
+    transfer Google has not reported as finished, for example) leaves the account
+    in place.
   - The account is then suspended, whatever `account_action` says.
     `delete_account` and `m365_offboard` are failed steps, and the reply, the log
     and the scheduled action name the step that held them back. Delete the

@@ -197,18 +197,18 @@ run('The account an offboarding acts on (real database)', () => {
   /** The calls and the text of everything they carried. */
   const sent = () => JSON.stringify(calls);
 
-  /** Every Google step a run can ask for, except the address release. */
+  /** Every Google step a run can ask for, except the address release and the Vault hold, which does not go with a deletion. */
   const EVERYTHING = {
     drive_action: 'transfer_manager', email_action: 'forward_manager', email_delegate_enabled: true,
     email_auto_reply_enabled: true, email_auto_reply_message: 'Gone', remove_signature: true, cancel_future_events: true,
     remove_from_all_groups: true, offboarded_group_email: `offboarded@${domain}`, revoke_oauth_tokens: true,
-    sign_out_all_devices: true, reset_password: true, org_unit_path: '/Offboarded', preserve_with_vault: true,
+    sign_out_all_devices: true, reset_password: true, org_unit_path: '/Offboarded',
     account_action: 'suspend_immediately', delete_account: true, delete_immediately: true, license_action: 'remove_immediately',
   };
   const EVERY_GOOGLE_STEP = [
     'snapshot_account', 'transfer_drive_files', 'setup_email_forwarding', 'setup_mailbox_delegation', 'remove_signature',
     'set_auto_reply', 'cancel_future_events', 'remove_from_groups', 'add_to_offboarded_group', 'revoke_oauth_tokens',
-    'sign_out_devices', 'reset_password', 'move_to_org_unit', 'suspend_account', 'preserve_vault', 'delete_account',
+    'sign_out_devices', 'reset_password', 'move_to_org_unit', 'suspend_account', 'delete_account',
   ];
   const NO_LINK = 'No Google Workspace account is linked to this person in Helios, so nothing was done in Google. Run a sync and try again if they have one.';
   const GONE = 'The Google Workspace account Helios has on record for this person no longer exists in Google, so nothing was done in Google. Run a sync.';
@@ -292,7 +292,7 @@ run('The account an offboarding acts on (real database)', () => {
         `users.delete ${leaver.googleId}`,
         // The person, the new owner of the files, and the admin Helios connects with.
         `users.get ${leaver.googleId}`,
-        `users.get ${manager.email}`,
+        `users.get ${manager.googleId}`,
         `users.get ${workspaceAdmin}`,
         `users.signOut ${leaver.googleId}`,
         `users.update ${leaver.googleId}`,
@@ -302,8 +302,10 @@ run('The account an offboarding acts on (real database)', () => {
       // Acting as the person: their mailbox and calendar only.
       expect([...new Set(calls.map((c) => c.subject))].sort()).toEqual([leaver.email, workspaceAdmin].sort());
       expect(calls.find((c) => c.method === 'members.insert')!.args.requestBody.email).toBe(leaver.email);
+      const held = await person('leaver');
+      await offboard(admin, { person_id: held.id, template_id: templateId, config_overrides: { preserve_with_vault: true } });
       expect(calls.filter((c) => c.method === 'matters.holds.create').map((c) => c.args.requestBody.accounts))
-        .toEqual([[{ email: leaver.email }], [{ email: leaver.email }]]);
+        .toEqual([[{ email: held.email }], [{ email: held.email }]]);
     });
 
     it('the address Helios has on file is not a key: the linked account is offboarded', async () => {

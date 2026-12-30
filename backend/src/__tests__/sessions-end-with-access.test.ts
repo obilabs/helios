@@ -45,7 +45,7 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   AuditActions: new Proxy({}, { get: (_t, k) => String(k).toLowerCase() }),
 }));
 jest.unstable_mockModule('../services/user-snapshot.service.js', () => ({
-  userSnapshotService: { capture: jest.fn(async () => ({ success: true, snapshot: { id: 's' } })), latest: jest.fn(async () => null), recreate: jest.fn(), list: jest.fn(async () => []) },
+  userSnapshotService: { capture: jest.fn(async () => ({ success: true, snapshot: { id: 's' } })), latest: jest.fn(async () => null), recreate: jest.fn(), endDeparture: jest.fn(), list: jest.fn(async () => []) },
 }));
 
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
