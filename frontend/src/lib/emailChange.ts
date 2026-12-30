@@ -27,6 +27,8 @@ export interface EmailQuestion {
   new_email: string;
   accounts: PlannedAccount[];
   helios_sign_in: HeliosSignIn | null;
+  /** What else to know first: an address of the accounts is another person's. */
+  warning: string | null;
   confirm: unknown;
 }
 
@@ -49,6 +51,7 @@ interface ReplyDetails {
   new_email?: string;
   helios_sign_in?: HeliosSignIn | null;
   confirm_email_change?: unknown;
+  warning?: string | null;
 }
 
 const NO_REPLY = 'Helios did not get an answer to the change, so it is not known what was changed. Save the same address again: Helios looks at the accounts first and changes only what is left.';
@@ -64,7 +67,7 @@ export async function changePersonEmail(personId: string, email: string, confirm
     if (e instanceof ApiError && Array.isArray(details?.accounts) && details.new_email) {
       const { new_email, helios_sign_in = null } = details;
       if (e.code === 'account_confirmation_required') {
-        return { kind: 'question', new_email, accounts: details.accounts as PlannedAccount[], helios_sign_in, confirm: details.confirm_email_change };
+        return { kind: 'question', new_email, accounts: details.accounts as PlannedAccount[], helios_sign_in, warning: details.warning ?? null, confirm: details.confirm_email_change };
       }
       return { kind: 'unfinished', email: details.email ?? null, new_email, accounts: details.accounts as ChangedAccount[], helios_sign_in, message: e.message };
     }

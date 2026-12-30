@@ -17,14 +17,31 @@ const PUT_PERSON = `PUT ${ORG}/users/p1`;
 
 const refused = (status: number, code: string, message: string, details?: object) => ({ status, body: { error: { code, message, details } } });
 const CONFIRM = [{ source: 'google_workspace', external_id: '123', names: ['email'], old_emails: [PLAIN.email], new_email: NEW }];
-const question = (google = 'Google keeps the old one as an alias.') => refused(409, 'account_confirmation_required', 'This changes more than Helios.', {
+const question = (google = 'Google keeps the old one as an alias.', more: object = {}) => refused(409, 'account_confirmation_required', 'This changes more than Helios.', {
   old_email: PLAIN.email, new_email: NEW, confirm_field: 'confirm_email_change', confirm_email_change: CONFIRM,
   accounts: [
     { source: 'google_workspace', will_change: true, message: google },
     { source: 'microsoft_365', will_change: false, message: 'The Microsoft 365 account stays as it is.' },
   ],
-  helios_sign_in: { email: NEW, changes: true, message: 'They sign in to Helios with the new address.' },
+  helios_sign_in: { email: NEW, changes: true, message: 'They sign in to Helios with the new address.' }, warning: null, ...more,
 });
+/** What is asked when only Microsoft is left, as the server asks it: an account would still change. */
+const LEFT = [{ source: 'microsoft_365', external_id: LINKED.microsoft365Id, names: ['sign_in_name', 'email'], old_emails: [PLAIN.email], new_email: NEW }];
+const microsoftLeft = () => question(undefined, {
+  confirm_email_change: LEFT,
+  accounts: [
+    { source: 'google_workspace', will_change: false, message: `The Google Workspace account has ${NEW} already.` },
+    { source: 'microsoft_365', will_change: true, message: 'The Microsoft 365 account changes.' },
+  ],
+});
+/** Answers the question a retry opens; its buttons have to work. */
+async function answerQuestion(view: Awaited<ReturnType<typeof open>>, button: string) {
+  const dialog = await screen.findByRole('alertdialog', { name: 'Change the email address in Microsoft 365 too?' });
+  expect(within(dialog).getByText('The Microsoft 365 account changes.')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  expect(within(dialog).getByRole('button', { name: 'Change the address' })).toBeEnabled();
+  await view.user.click(within(dialog).getByRole('button', { name: button }));
+}
 const account = (source: string, outcome: string, message: string) => ({ source, outcome, message });
 const done = (...accounts: object[]) => ok({ person_id: 'p1', email: NEW, old_email: PLAIN.email, accounts, helios_sign_in: null, message: `The address in Helios is ${NEW} now.` });
 
@@ -107,14 +124,36 @@ describe('changing the email address', () => {
       person_id: 'p1', email: NEW, new_email: NEW,
       accounts: [account('google_workspace', 'changed', 'Google changed it.'), account('microsoft_365', 'not_changed', 'Microsoft refused the change: no rights.')],
     });
-    const view = await open(LINKED, [question(), part, done(account('google_workspace', 'already_there', 'Has it.'), account('microsoft_365', 'changed', 'Microsoft changed it.'))]);
+    const view = await open(LINKED, [question(), part, microsoftLeft(), done(account('google_workspace', 'already_there', 'Has it.'), account('microsoft_365', 'changed', 'Microsoft changed it.'))]);
     await save(view);
     await view.user.click(await screen.findByRole('button', { name: 'Change the address' }));
     const result = await screen.findByRole('alertdialog', { name: 'The email address was changed in part' });
     expect(within(result).getByText('Microsoft 365: Not changed')).toBeInTheDocument();
     expect(within(result).getByText('Microsoft refused the change: no rights.')).toBeInTheDocument();
     await view.user.click(within(result).getByRole('button', { name: 'Try again' }));
+    await answerQuestion(view, 'Change the address');
     expect(await screen.findByText('Microsoft 365: Changed')).toBeInTheDocument();
+    expect(view.puts().slice(2)).toEqual([['email', { email: NEW }], ['email', { email: NEW, confirm_email_change: LEFT }]]);
+  });
+
+  it('Try again, then Cancel: nothing more is asked for', async () => {
+    const part = refused(502, 'partially_applied', 'Partly.', {
+      person_id: 'p1', email: NEW, new_email: NEW,
+      accounts: [account('google_workspace', 'changed', 'Google changed it.'), account('microsoft_365', 'unknown', 'Microsoft did not confirm the change.')],
+    });
+    const view = await open(LINKED, [question(), part, microsoftLeft()]);
+    await save(view);
+    await view.user.click(await screen.findByRole('button', { name: 'Change the address' }));
+    await view.user.click(await screen.findByRole('button', { name: 'Try again' }));
+    await answerQuestion(view, 'Cancel');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(view.puts()).toHaveLength(3);
+  });
+
+  it('says when an address of the accounts is another person\'s', async () => {
+    const view = await open(LINKED, [question(undefined, { warning: 'One of the addresses is another person\'s in Helios.' })]);
+    await save(view);
+    expect(within(await screen.findByRole('alertdialog')).getByText('One of the addresses is another person\'s in Helios.')).toBeInTheDocument();
   });
 
   it('refused by the leading account: says Helios keeps the old address, and saves nothing else', async () => {
@@ -176,12 +215,14 @@ describe('changing the email address', () => {
   });
 
   it('offers to finish a change that was made in part', async () => {
-    const view = await open({ ...LINKED, email: NEW }, [done(account('microsoft_365', 'changed', 'Microsoft changed it.'))],
-      { [`GET ${ORG}/users/p1/details`]: ok({ id: 'p1', email_change_unfinished: [{ source: 'microsoft_365', old_emails: [PLAIN.email] }] }) });
+    const view = await open({ ...LINKED, email: NEW }, [microsoftLeft(), done(account('microsoft_365', 'changed', 'Microsoft changed it.'))],
+      { [`GET ${ORG}/users/p1/details`]: ok({ id: 'p1', email_change_unfinished: [{ source: 'microsoft_365', old_emails: [PLAIN.email] }, { source: 'helios', old_emails: [PLAIN.email] }] }) });
     expect(await screen.findByText(new RegExp(`The Microsoft 365 account still has ${PLAIN.email}`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`They still sign in to Helios with ${PLAIN.email}`))).toBeInTheDocument();
     await view.user.click(screen.getByRole('button', { name: 'Finish the change' }));
+    await answerQuestion(view, 'Change the address');
     expect(await screen.findByText('Microsoft 365: Changed')).toBeInTheDocument();
-    expect(view.puts()).toEqual([['email', { email: NEW }]]);
+    expect(view.puts()).toEqual([['email', { email: NEW }], ['email', { email: NEW, confirm_email_change: LEFT }]]);
     expect(view.onUserUpdated).toHaveBeenCalled();
   });
 

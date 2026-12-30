@@ -528,7 +528,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const { changeEmail, retry: finishEmail, busy: finishingEmail, dialogs: emailDialogs } = useEmailChange(user.id, emailDone);
   const hasAccount = !!(user.googleWorkspaceId || user.microsoft365Id);
 
-  // An account an earlier email change left with the old address.
+  // What an earlier email change left with the old address.
   const [unfinishedEmail, setUnfinishedEmail] = useState<UnfinishedEmail[] | 'unknown'>([]);
   useEffect(() => {
     if (!hasAccount) { setUnfinishedEmail([]); return; }
@@ -998,16 +998,18 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       </p>
                     )}
                     {unfinishedEmail === 'unknown' && <p>Helios could not check whether an earlier change of this address is finished.</p>}
-                    {Array.isArray(unfinishedEmail) && unfinishedEmail.map(({ source, old_emails }) => (
-                      <p key={source}>
-                        The {PLATFORM_NAMES[source]} account still has {old_emails.join(' and ')}.{' '}
+                    {Array.isArray(unfinishedEmail) && unfinishedEmail.length > 0 && (
+                      <p>
+                        {unfinishedEmail.map(({ source, old_emails }) => (source === 'helios'
+                          ? `They still sign in to Helios with ${old_emails.join(' and ')}.`
+                          : `The ${PLATFORM_NAMES[source]} account still has ${old_emails.join(' and ')}.`)).join(' ')}{' '}
                         {can('people:write') && can('accounts:write') && (
                           <button type="button" className="btn-secondary" disabled={finishingEmail} onClick={() => void finishEmail(user.email)}>
                             Finish the change
                           </button>
                         )}
                       </p>
-                    ))}
+                    )}
                   </div>
                 </div>
                 <div className="info-item">

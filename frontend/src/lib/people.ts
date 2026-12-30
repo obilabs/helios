@@ -69,12 +69,12 @@ export interface PersonDetails {
   alternate_email?: string | null;
   /** Single-person details only: what the latest create, delete or restore left for the admin. */
   notices?: PersonNotice[];
-  /** Single-person details only: accounts the latest change of the person's email left with an old address. */
+  /** Single-person details only: what the change to the person's email address left with an old one. */
   email_change_unfinished?: UnfinishedEmail[];
 }
 
-/** An account that still has an address the person was changed from. */
-export interface UnfinishedEmail { source: 'google_workspace' | 'microsoft_365'; old_emails: string[] }
+/** What still has an address the person was changed from: an account, or (`helios`) what they sign in to Helios with. */
+export interface UnfinishedEmail { source: 'google_workspace' | 'microsoft_365' | 'helios'; old_emails: string[] }
 
 /**
  * A note the latest write on a person left for the admin (backend

@@ -33,6 +33,16 @@ export function useEmailChange(personId: string, onRetried?: (result: EmailResul
   const [result, setResult] = useState<EmailResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  /** Busy while Helios answers, never while a question waits for the administrator. */
+  const send = async (email: string, confirmation?: unknown) => {
+    setBusy(true);
+    try {
+      return await changePersonEmail(personId, email, confirmation);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const settle = (answer: (result: Answer) => void, value: Answer) => {
     setAsked(null);
     if (value?.kind === 'unfinished' || (value?.kind === 'done' && value.accounts.length > 0)) setResult(value);
@@ -40,7 +50,7 @@ export function useEmailChange(personId: string, onRetried?: (result: EmailResul
   };
 
   const changeEmail = async (email: string): Promise<Answer> => {
-    const reply = await changePersonEmail(personId, email);
+    const reply = await send(email);
     return new Promise((answer) => {
       if (reply.kind === 'question') setAsked({ question: reply, again: false, answer });
       else settle(answer, reply);
@@ -48,20 +58,16 @@ export function useEmailChange(personId: string, onRetried?: (result: EmailResul
   };
 
   const confirm = async (now: Asked) => {
-    setBusy(true);
-    const reply = await changePersonEmail(personId, now.question.new_email, now.question.confirm);
-    setBusy(false);
+    const reply = await send(now.question.new_email, now.question.confirm);
     // An account or address changed since: the question is another one.
     if (reply.kind === 'question') setAsked({ ...now, question: reply, again: true });
     else settle(now.answer, reply);
   };
 
   const retry = async (email: string) => {
-    setBusy(true);
     setError(null);
     setResult(null);
     const reply = await changeEmail(email);
-    setBusy(false);
     if (reply?.kind === 'refused') setError(reply.message);
     else if (reply) onRetried?.(reply);
   };
@@ -84,6 +90,7 @@ export function useEmailChange(personId: string, onRetried?: (result: EmailResul
               <li key={a.source}><strong>{PLATFORM_NAMES[a.source]}</strong><p>{a.message}</p></li>
             ))}
             {asked?.question.helios_sign_in && <li><strong>Helios</strong><p>{asked.question.helios_sign_in.message}</p></li>}
+            {asked?.question.warning && <li className="email-change-bad"><strong><AlertTriangle size={16} aria-hidden="true" /> Another person</strong><p>{asked.question.warning}</p></li>}
           </ul>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
