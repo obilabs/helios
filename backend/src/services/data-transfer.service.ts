@@ -4,10 +4,12 @@ import {
   isDataTransferApplication,
 } from '../config/google-application-ids.js';
 import type { GoogleCall } from '../lib/in-process-request.js';
+import type { GoogleAccountId } from '../lib/vendor-account.js';
 
-interface DataTransferConfig {
-  enabled: boolean;
-  transfer_to: string;
+interface DataTransfer {
+  /** The Google accounts the data moves from and to. */
+  from: GoogleAccountId;
+  to: GoogleAccountId;
   items: string[];  // 'drive' and/or 'calendar'
 }
 
@@ -17,8 +19,7 @@ interface DataTransferConfig {
 // single source of truth instead — see config/google-application-ids.ts.
 
 export async function initiateDataTransfer(
-  user: any,
-  config: DataTransferConfig,
+  config: DataTransfer,
   google: GoogleCall
 ): Promise<{ success: boolean; transferId?: string; error?: string }> {
   // An item with no known id used to be sent as an undefined applicationId,
@@ -38,8 +39,8 @@ export async function initiateDataTransfer(
     }));
 
     const transfer = await google('POST', 'admin/datatransfer/v1/transfers', {
-      oldOwnerUserId: user.email,
-      newOwnerUserId: config.transfer_to,
+      oldOwnerUserId: config.from,
+      newOwnerUserId: config.to,
       applicationDataTransfers
     });
 
@@ -51,8 +52,8 @@ export async function initiateDataTransfer(
     const transferData: any = transfer.body;
 
     logger.info('Data transfer initiated', {
-      from: user.email,
-      to: config.transfer_to,
+      from: config.from,
+      to: config.to,
       items: config.items,
       transferId: transferData.id
     });
@@ -61,7 +62,7 @@ export async function initiateDataTransfer(
 
   } catch (error: any) {
     logger.error('Failed to initiate data transfer', {
-      userEmail: user.email,
+      from: config.from,
       error: error.message
     });
     // The caught text stays in the log; the caller gets a fixed message.

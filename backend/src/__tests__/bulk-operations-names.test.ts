@@ -39,7 +39,7 @@ const query = async (text: string, params: any[] = []): Promise<{ rows: Row[]; r
   sent.push({ sql, params });
   const rows = /bulk_operation_templates/.test(sql) ? [TEMPLATE]
     : /bulk_operations/.test(sql) ? [operation]
-      : /FROM person_directory/.test(sql) ? [{ id: P, email: 'pat@example.test', role: null, google_workspace_id: 'g-pat', account_id: null }]
+      : /FROM person_directory/.test(sql) ? [{ id: P, email: 'pat@example.test', role: null, google_workspace_id: '100001', account_id: null }]
         : /FROM groups/.test(sql) ? [GROUP]
           : /FROM group_members/.test(sql) ? [{ membership_source: 'synced' }]
             : /organization_modules/.test(sql) ? [{ is_enabled: true }] : [];
@@ -48,7 +48,10 @@ const query = async (text: string, params: any[] = []): Promise<{ rows: Row[]; r
 const fn = (value?: unknown) => jest.fn<(...a: any[]) => Promise<any>>(async () => value);
 const createPerson = fn(P);
 const updatePerson = fn();
-const google = { updateUser: fn({ success: true }), suspendUser: fn({ success: true }), addUserToGroup: fn({ success: true }), removeUserFromGroup: fn({ success: true }) };
+const google = {
+  readAccount: fn({ ok: true, account: { id: '100001', primaryEmail: 'pat@corp.test' }, addresses: ['pat@corp.test'], displayName: 'Pat' }),
+  updateUser: fn({ success: true }), suspendUser: fn({ success: true }), addUserToGroup: fn({ success: true }), removeUserFromGroup: fn({ success: true }),
+};
 const queued = fn({ id: 1 });
 let runJob: ((job: any) => Promise<any>) | undefined;
 const audit = fn();
@@ -294,8 +297,8 @@ describe('what is sent is read, stored and queued under the new names', () => {
   });
 
   it('an update answered at once reaches Google and Helios, its manager Google only', async () => {
-    await send('post', '/sync/users', { items: [{ ...PERSON, manager_email: 'boss@example.test', google_workspace_id: 'g-pat' }] });
-    expect(google.updateUser.mock.calls).toEqual([[ORG, 'g-pat', {
+    await send('post', '/sync/users', { items: [{ ...PERSON, manager_email: 'boss@example.test', google_workspace_id: '100001' }] });
+    expect(google.updateUser.mock.calls).toEqual([[ORG, '100001', {
       firstName: 'Pat', lastName: 'Lee', job_title_name: 'Lead', department: 'Ops', managerEmail: 'boss@example.test', organizationalUnit: '/Ops',
     }]]);
     expect(updatePerson.mock.calls).toEqual([[P, { first_name: 'Pat', last_name: 'Lee', department: 'Ops', job_title_name: 'Lead', organizational_unit: '/Ops' }]]);
@@ -319,7 +322,7 @@ const storedResults = () => JSON.parse(sent.find((q) => /results = /.test(q.sql)
 describe('the worker', () => {
   it('updates, creates and suspends people from the new fields, and stores snake_case results', async () => {
     const result = await work('user_update', [PERSON]);
-    expect(google.updateUser.mock.calls[0]).toEqual([ORG, 'g-pat', { firstName: 'Pat', lastName: 'Lee', job_title_name: 'Lead', department: 'Ops', organizationalUnit: '/Ops' }]);
+    expect(google.updateUser.mock.calls[0]).toEqual([ORG, '100001', { firstName: 'Pat', lastName: 'Lee', job_title_name: 'Lead', department: 'Ops', organizationalUnit: '/Ops' }]);
     expect(updatePerson).toHaveBeenCalledWith(P, { first_name: 'Pat', last_name: 'Lee', department: 'Ops', job_title_name: 'Lead', organizational_unit: '/Ops' });
     const results = [{ item: PERSON, success: true, result: { id: P, email: 'pat@example.test', google_workspace: 'updated' } }];
     expect(result).toEqual({ success_count: 1, failure_count: 0, results });
@@ -337,10 +340,12 @@ describe('the worker', () => {
   ])('changes a membership named %s', async (_how, item, looked) => {
     const added = await work('group_membership_add', [{ ...item, member_type: 'manager' }]);
     expect(added.results[0].result).toEqual({ person_id: P, group_id: G, action: 'added', google_workspace: 'added' });
-    expect(google.addUserToGroup.mock.calls[0][3]).toBe('MANAGER');
-    expect(sent.filter((q) => /FROM (person_directory|groups)/.test(q.sql)).map((q) => q.params[0])).toEqual(looked);
+    // Google is told the linked account's primary address when adding, its id when removing.
+    expect(google.addUserToGroup.mock.calls[0].slice(1)).toEqual(['pat@corp.test', 'g-ext', 'MANAGER']);
+    expect(sent.filter((q) => /FROM (person_directory|groups)/.test(q.sql)).map((q) => q.params[0])).toEqual([...looked, P]);
     const removed = await work('group_membership_remove', [item]);
     expect(removed.results[0].result).toEqual({ person_id: P, group_id: G, action: 'removed', google_workspace: 'removed' });
+    expect(google.removeUserFromGroup.mock.calls[0].slice(1)).toEqual(['100001', 'g-ext']);
   });
 
   it('a membership row without a person or a group says which fields name one, and its audit row names the group', async () => {

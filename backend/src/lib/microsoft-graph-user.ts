@@ -34,14 +34,43 @@ export interface GraphUser {
   creationType?: string | null;
   /** PendingAcceptance or Accepted for external users. */
   externalUserState?: string | null;
+  /** Every address of the mailbox, each with its kind ("SMTP:", "smtp:", "SIP:"). */
+  proxyAddresses?: string[];
 }
 
 /** The user fields Helios reads. One list, so the list and single-user reads agree. */
 export const GRAPH_USER_SELECT = [
   'id,userPrincipalName,displayName,givenName,surname,mail,jobTitle,department,officeLocation,companyName', // vocabulary-allow: Microsoft Graph user fields
   'mobilePhone', // vocabulary-allow: Microsoft Graph user field
-  'businessPhones,accountEnabled,assignedLicenses,userType,creationType,externalUserState', // vocabulary-allow: Microsoft Graph user fields
+  'businessPhones,accountEnabled,assignedLicenses,userType,creationType,externalUserState,proxyAddresses', // vocabulary-allow: Microsoft Graph user fields
 ].join(',');
+
+/** The names of one account: what it signs in with and every address it answers to. */
+export const GRAPH_ACCOUNT_NAMES_SELECT = 'id,userPrincipalName,displayName,mail,proxyAddresses'; // vocabulary-allow: Microsoft Graph user fields
+
+export interface MicrosoftAccountNames {
+  id: string | undefined;
+  sign_in_name: string | undefined;
+  display_name: string | undefined;
+  email: string | undefined;
+  proxy_addresses: string[];
+}
+
+/** The proxy addresses of a Graph user without their kind: only the address names someone. */
+export function microsoftProxyAddresses(user: Partial<GraphUser> | null | undefined): string[] {
+  const addresses = Array.isArray(user?.proxyAddresses) ? user.proxyAddresses : [];
+  return addresses.map((address) => String(address).replace(/^[a-z0-9]+:/i, ''));
+}
+
+export function fromGraphAccountNames(user: Partial<GraphUser>): MicrosoftAccountNames {
+  return {
+    id: user.id,
+    sign_in_name: user.userPrincipalName,
+    display_name: user.displayName,
+    email: user.mail || undefined,
+    proxy_addresses: microsoftProxyAddresses(user),
+  };
+}
 
 /** One licence an account holds, as `ms_synced_users.assigned_licenses` stores it. */
 export interface AssignedLicense {

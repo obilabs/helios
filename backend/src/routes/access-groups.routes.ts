@@ -22,6 +22,7 @@ import { logger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
+import { googleGroupMember } from '../lib/google-group-member.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { dynamicGroupService, DynamicGroupField, DynamicGroupOperator, RuleLogic } from '../services/dynamic-group.service.js';
 import { isRuleField, isRuleOperator } from '../lib/group-rule-fields.js';
@@ -771,8 +772,9 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
         badRequest(res, 'Validation failed', [{ field: 'userId', message: 'This person has no email address for the Google group' }]);
         return;
       }
-      const pushed = await googleWorkspaceService.addUserToGroup(
-        organizationId, person.email, group.external_id, role.toUpperCase() as 'OWNER' | 'MANAGER' | 'MEMBER');
+      const member = await googleGroupMember(organizationId, person, req.user!.userId, 'add');
+      const pushed = member.ok === false ? { success: false, error: member.error } : await googleWorkspaceService.addUserToGroup(
+        organizationId, member.name, group.external_id, role.toUpperCase() as 'OWNER' | 'MANAGER' | 'MEMBER');
       if (!pushed.success) {
         const why = pushed.error || 'Google Workspace did not accept the change';
         await audit.done('failure', { errorMessage: why });
@@ -853,7 +855,9 @@ router.delete('/:id/members/:userId', requirePermission('groups:delete'), guardK
 
     // A member Google holds is removed in Google first.
     if (isGoogleGroup(group) && member.membership_source === 'synced' && member.email) {
-      const pushed = await googleWorkspaceService.removeUserFromGroup(organizationId, member.email, group.external_id);
+      const named = await googleGroupMember(organizationId, { id: userId, email: member.email }, req.user!.userId, 'remove');
+      const pushed = named.ok === false ? { success: false, error: named.error }
+        : await googleWorkspaceService.removeUserFromGroup(organizationId, named.name, group.external_id);
       if (!pushed.success) {
         const why = pushed.error || 'Google Workspace did not accept the change';
         await audit.done('failure', { errorMessage: why });

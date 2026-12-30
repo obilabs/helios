@@ -11,7 +11,7 @@ const query = jest.fn<(...args: any[]) => Promise<any>>();
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
 
 const {
-  asGoogleAccountId, asMicrosoftAccountId, googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, renamedGoogleAccount,
+  asGoogleAccountId, asMicrosoftAccountId, googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, readMicrosoftAccount, renamedGoogleAccount,
 } = await import('../lib/vendor-account.js');
 type GoogleAccountId = import('../lib/vendor-account.js').GoogleAccountId;
 type MicrosoftAccountId = import('../lib/vendor-account.js').MicrosoftAccountId;
@@ -65,7 +65,9 @@ describe('reading the account from Google', () => {
   it('gives the primary address Google has for the id', async () => {
     const directory = answers(async () => ({ data: { id: '113344', primaryEmail: 'ann@acme.example' } }));
     const answer = await readGoogleAccount(directory, id);
-    expect(answer).toEqual({ ok: true, account: { id: '113344', primaryEmail: 'ann@acme.example' } });
+    expect(answer).toEqual({
+      ok: true, account: { id: '113344', primaryEmail: 'ann@acme.example' }, addresses: ['ann@acme.example'], displayName: null,
+    });
     expect(directory.users.get).toHaveBeenCalledWith({ userKey: '113344', projection: 'basic' });
   });
   it.each<[string, any, string]>([
@@ -78,8 +80,35 @@ describe('reading the account from Google', () => {
   ])('%s is no account', async (_what, directory, code) => {
     expect(await readGoogleAccount(directory, id)).toMatchObject({ ok: false, code });
   });
+  it('gives every address of the account, the primary one first, each once', async () => {
+    const answer = await readGoogleAccount(answers(async () => ({ data: {
+      id: '113344', primaryEmail: 'Ann@acme.example', aliases: ['a@acme.example', 'ANN@acme.example'],
+      nonEditableAliases: ['ann@test-google-a.example'], name: { fullName: 'Ann Lee' },
+    } })), id);
+    expect(answer).toMatchObject({ addresses: ['ann@acme.example', 'a@acme.example', 'ann@test-google-a.example'], displayName: 'Ann Lee' });
+  });
   it('a rename keeps the id', () => {
     expect(renamedGoogleAccount({ id, primaryEmail: 'ann@acme.example' as any }, 'x.ann@acme.example')).toEqual({ id: '113344', primaryEmail: 'x.ann@acme.example' });
+  });
+});
+
+describe('reading the account from Microsoft', () => {
+  const guid = asMicrosoftAccountId(GUID)!;
+  const names = { id: GUID.toUpperCase(), sign_in_name: 'Ann@acme.example', display_name: 'Ann Lee', email: 'a.lee@acme.example', proxy_addresses: ['ann@acme.example', 'old@acme.example'] };
+
+  it('gives the sign-in name first, then the mail and proxy addresses', async () => {
+    expect(await readMicrosoftAccount(async () => names, guid)).toEqual({
+      ok: true, account: { id: GUID, signInName: 'Ann@acme.example' }, displayName: 'Ann Lee',
+      addresses: ['ann@acme.example', 'a.lee@acme.example', 'old@acme.example'],
+    });
+  });
+  it.each<[string, () => Promise<any>, string]>([
+    ['no such account', async () => null, 'account_gone'],
+    ['another account', async () => ({ ...names, id: PERSON }), 'lookup_failed'],
+    ['no sign-in name', async () => ({ ...names, sign_in_name: undefined }), 'lookup_failed'],
+    ['no answer', async () => { throw new Error('503'); }, 'lookup_failed'],
+  ])('%s is no account', async (_what, read, code) => {
+    expect(await readMicrosoftAccount(read, guid)).toMatchObject({ ok: false, code });
   });
 });
 

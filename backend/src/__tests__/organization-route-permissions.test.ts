@@ -234,11 +234,14 @@ describe('organization router guards', () => {
       "const mayChangeGroups = sessionHolds(req.user, 'groups:write');",
     ];
     for (const line of kept) expect([line, source.includes(line)]).toEqual([line, true]);
-    // checkTarget / checkPlatformRelink refusals: field difference, create,
-    // update (twice), status, role and reassign-reports.
-    expect(source.split('if (!d.ok) return refuseTarget(res, d);').length - 1).toBe(4);
-    expect(source.split('if (!d.ok && d.status !== 404) return refuseTarget(res, d);').length - 1).toBe(2);
+    // checkTarget refusals: field difference, create, update, status and role.
+    // Reports that move are judged in refusedReassignment, which three routes share;
+    // the receiver of a transfer is looked up in transferReceiver, which two share.
+    expect(source.split('if (!d.ok) return refuseTarget(res, d);').length - 1).toBe(2);
+    expect(source.split('if (!d.ok && d.status !== 404) return refuseTarget(res, d);').length - 1).toBe(1);
     expect(source.split('        return refuseTarget(res, d);').length - 1).toBe(1);
+    expect(source.split('await refusedReassignment(req, res, organizationId').length - 1).toBe(3);
+    expect(source.split('await transferReceiver(res, organizationId').length - 1).toBe(2);
     // The own-role refusal is on promote and on PUT /users/:userId/role.
     expect(source.split("return fail(res, 400, 'own_role', 'You cannot change your own role');").length - 1).toBe(2);
   });

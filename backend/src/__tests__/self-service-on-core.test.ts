@@ -209,7 +209,7 @@ const OUTCOMES: Case[] = [
   { name: 'setup password, used link', status: 400, code: 'invalid_token', call: () => { verifyToken.mockResolvedValue({ valid: false, error: 'Token already used' }); return send('post', `${A}/setup-password`, undefined, { token: TOKEN, password: NEW }); } },
   { name: 'setup password, Google account', status: 409, code: 'google_sign_in_account', call: () => { pinnedProviderKey.mockResolvedValue('google'); return send('post', `${A}/setup-password`, undefined, { token: TOKEN, password: NEW }); } },
   { name: 'setup password, Google refuses it', status: 400, code: 'google_refused_password', call: () => {
-    query.mockImplementation(async (sql: string) => sql.includes('google_workspace_id') ? { rows: [{ organization_id: 'org-1', email: 'new@example.com', google_workspace_id: 'g1' }] } : answer(sql));
+    query.mockImplementation(async (sql: string) => sql.includes('google_workspace_id') ? { rows: [{ organization_id: 'org-1', email: 'new@example.com', google_workspace_id: '1001' }] } : answer(sql));
     setUserPassword.mockResolvedValue({ success: false, error: 'Password too weak' });
     return send('post', `${A}/setup-password`, undefined, { token: TOKEN, password: NEW });
   } },

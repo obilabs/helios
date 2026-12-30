@@ -320,15 +320,13 @@ run('An identifier that names more than one person (real database)', () => {
       expect(await nameOf(member)).toBe('member');
     });
 
-    it('a second linked account, held by someone else or by nobody, is refused with the reason', async () => {
+    it('a second account, held by someone else or by nobody, is not linked before the platform has answered for it', async () => {
       const other = await linkedPerson('linked-other');
       const links = async () => (await db.query('SELECT person_id, source, external_id FROM platform_accounts WHERE organization_id = $1 ORDER BY id', [org])).rows;
       const before = await links();
       for (const body of [{ google_workspace_id: other.google }, { google_workspace_id: '399999999999999999999' }, { microsoft_365_id: other.microsoft }]) {
         const res = await put(member.id, { first_name: 'Changed', ...body });
-        expect([body, res.status, res.body]).toEqual([body, 409, {
-          error: { code: 'conflict', message: 'This person already has a linked account on that platform, so another one cannot be linked to them. Nothing was changed.' },
-        }]);
+        expect([body, res.status, res.body.error.code]).toEqual([body, 502, 'upstream_error']);
       }
       expect(await links()).toEqual(before);
       expect(await nameOf(member)).toBe('member');
@@ -359,11 +357,14 @@ run('An identifier that names more than one person (real database)', () => {
     });
 
     it('linking someone else\'s Microsoft account, its id in capitals', async () => {
-      const relink = (id: string, to: Person) => guard.checkPlatformRelink(admin.id, org, 'microsoft_365', id.toUpperCase(), to.id);
-      expect(await relink(owner.microsoft, member)).toMatchObject({ ok: false, code: 'owner_only' });
-      expect(await relink(admin.microsoft, member)).toMatchObject({ ok: false, code: 'own_account' });
-      expect(await relink(member.microsoft, { ...member, id: member.id.toUpperCase() })).toEqual({ ok: true });
-      expect(await relink(randomUUID(), member)).toEqual({ ok: true });
+      const { checkAccountLink } = await import('../../lib/account-link.js');
+      const relink = (person: Person, id: string) => checkAccountLink({
+        organizationId: org, actorAccountId: admin.id, source: 'microsoft_365', value: id.toUpperCase(),
+        personId: person.id, personEmail: null,
+      });
+      expect(await relink(technician, owner.microsoft)).toMatchObject({ ok: false, code: 'owner_only' });
+      expect(await relink(technician, admin.microsoft)).toMatchObject({ ok: false, code: 'own_account' });
+      expect(await relink(member, member.microsoft)).toEqual({ ok: true, link: null });
     });
 
     // Whichever of the two the database finds first.
@@ -378,9 +379,14 @@ run('An identifier that names more than one person (real database)', () => {
       await setBuiltInRole(holders[0][0].id, 'owner', owner.id);
       for (const [p, id] of ownerFirst ? holders : [...holders].reverse()) await link(p, 'microsoft_365', id, p.email);
       const to = await person('takes');
+      const { checkAccountLink } = await import('../../lib/account-link.js');
       for (const id of [shared, shared.toUpperCase()]) {
-        expect(await guard.checkPlatformRelink(admin.id, org, 'microsoft_365', id, to.id)).toMatchObject({ ok: false, code: 'owner_only' });
-        expect(await guard.checkPlatformRelink(owner.id, org, 'microsoft_365', id, to.id)).toEqual({ ok: true });
+        const answer = (actor: Person) => checkAccountLink({
+          organizationId: org, actorAccountId: actor.id, source: 'microsoft_365', value: id, personId: to.id, personEmail: to.email,
+        });
+        expect(await answer(admin)).toMatchObject({ ok: false, code: 'owner_only' });
+        // The rule lets an owner through; the account is then looked up, and Microsoft 365 has no answer here.
+        expect(await answer(owner)).toMatchObject({ ok: false, code: 'upstream_error' });
       }
     });
 

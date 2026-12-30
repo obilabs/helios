@@ -7,6 +7,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { updatePerson, type PersonFields } from '../lib/person-store.js';
+import { asGoogleAccountId, NOT_AN_ACCOUNT_ID } from '../lib/vendor-account.js';
 import {
   HELIOS_COLUMN,
   OWNED_FIELDS,
@@ -159,6 +160,8 @@ class FieldDriftService {
       if (!ok) throw new Error(`Google's manager (${d.platform_value}) is not a person in Helios, so it cannot be kept`);
     } else {
       if (!d.google_workspace_id) throw new Error('This person has no Google account to update');
+      const googleId = asGoogleAccountId(d.google_workspace_id);
+      if (!googleId) throw new Error(`${NOT_AN_ACCOUNT_ID} Nothing was changed.`);
       const value: string = d.helios_value || '';
       const updates: Parameters<typeof googleWorkspaceService.updateUser>[2] = {};
       if (field === 'job_title') updates.job_title_name = value; // vocabulary-allow: the ownership list's own name
@@ -167,7 +170,7 @@ class FieldDriftService {
       if (field === 'mobile_phone') updates.phones = [{ type: 'mobile', value }];
       if (field === 'work_phone') updates.phones = [{ type: 'work', value }];
       if (field === 'manager') updates.managerEmail = value || null;
-      const r = await googleWorkspaceService.updateUser(organizationId, d.google_workspace_id, updates);
+      const r = await googleWorkspaceService.updateUser(organizationId, googleId, updates);
       if (!r.success) throw new Error(`Google refused the change: ${r.error}`);
     }
 

@@ -22,7 +22,7 @@ const T = '2026-12-01T00:00:00.000Z';
 
 const PERSON: Row = {
   id: PAT, person_type: 'staff', email: 'pat@example.test', first_name: 'Pat', last_name: 'Lee', role: 'user', status: 'active', is_active: true,
-  google_workspace_id: 'g-1', microsoft_365_id: null, created_at: T, updated_at: T,
+  google_workspace_id: '100001', microsoft_365_id: null, created_at: T, updated_at: T,
 };
 
 let answers: Array<[RegExp, Row[]]> = [];
@@ -53,7 +53,12 @@ jest.unstable_mockModule('../lib/session-gate.js', () => ({ endSessions: jest.fn
 const LICENCE = { product_id: 'Google-Apps', sku_id: '1010020020', sku_name: 'Business Plus' };
 const DELEGATE = { email: 'dee@example.test', verification_status: 'accepted' };
 const done = async () => ({ success: true });
+const GUID = '11111111-0000-4000-8000-000000000009';
 const gws: Record<string, jest.Mock<any>> = {
+  // The account at an id, as Google holds it.
+  readAccount: jest.fn<any>(async (_org: string, id: string) => ({
+    ok: true, account: { id, primaryEmail: PERSON.email }, addresses: [PERSON.email], displayName: 'Pat',
+  })),
   createUser: jest.fn<any>(async () => ({ success: true, userId: 'g-new' })), updateUser: jest.fn<any>(done), suspendUser: jest.fn<any>(done), restoreUser: jest.fn<any>(done),
   deleteUser: jest.fn<any>(done), assignGoogleLicense: jest.fn<any>(async () => ({ success: true, action: 'assigned' })), removeGoogleLicense: jest.fn<any>(done),
   setAccountPurpose: jest.fn<any>(done),
@@ -68,7 +73,9 @@ const gws: Record<string, jest.Mock<any>> = {
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: gws, GoogleWorkspaceService: class { constructor() { return gws as never; } },
 }));
-const graph = { initialize: jest.fn(), createUser: jest.fn<any>(async () => ({ id: 'ms-new' })), updateUser: jest.fn<any>(), upsertUserOpenExtension: jest.fn<any>(), setUserManager: jest.fn<any>() };
+const graph = {
+  readAccount: jest.fn<any>(async (id: string) => ({ id, sign_in_name: PERSON.email, display_name: 'Pat', email: PERSON.email, proxy_addresses: [] as string[] })),
+  initialize: jest.fn<any>(async () => true), createUser: jest.fn<any>(async () => ({ id: 'ms-new' })), updateUser: jest.fn<any>(), upsertUserOpenExtension: jest.fn<any>(), setUserManager: jest.fn<any>() };
 jest.unstable_mockModule('../services/microsoft-graph.service.js', () => ({ microsoftGraphService: graph, chooseUpnDomain: jest.fn(() => 'example.test') }));
 jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({ activityTracker: { trackUserChange: jest.fn(async () => undefined) } }));
 const securityAudit = { log: jest.fn<any>(async () => 'audit'), logRequired: jest.fn<any>(async () => 'audit') };
@@ -176,18 +183,24 @@ describe('what the screens send is read', () => {
     expect(gws.assignGoogleLicense).toHaveBeenCalledTimes(1);
   });
 
+  /** No link yet, nobody else has these addresses, and the vendors keep the links they are given. */
+  const LINKS: Array<[RegExp, Row[]]> = [
+    [/^SELECT external_id, email FROM platform_accounts/, []], [/^WITH known AS .*INSERT INTO platform_accounts/s, [{ id: 'pa-1' }]],
+  ];
+
   it('a new person already linked to a platform account', async () => {
-    answers = [NOBODY];
-    const res = await send('post', '/users', { email: 'n@example.test', first_name: 'N', last_name: 'H', password_setup_method: 'admin_set', password: 'x'.repeat(12), google_workspace_id: 'g-9', microsoft_365_id: 'ms-9' });
+    answers = [NOBODY, ...LINKS];
+    const res = await send('post', '/users', { email: 'n@example.test', first_name: 'N', last_name: 'H', password_setup_method: 'admin_set', password: 'x'.repeat(12), google_workspace_id: '100009', microsoft_365_id: GUID, confirm_google_workspace_email: PERSON.email, confirm_microsoft_365_email: PERSON.email });
     expect([res.body.error, res.status]).toEqual([undefined, 201]);
-    expect(store.upsertPlatformAccount.mock.calls.map(([a]: any[]) => [a.source, a.external_id])).toEqual([['google_workspace', 'g-9'], ['microsoft_365', 'ms-9']]);
+    expect(sent.filter((q) => /^WITH known AS .*INSERT INTO platform_accounts/s.test(q.sql)).map((q) => q.params.slice(1, 3))).toEqual([['google_workspace', '100009'], ['microsoft_365', GUID]]);
   });
 
   it('a change of a person', async () => {
-    await data('put', ON, { first_name: 'Pat', last_name: 'Li', is_active: true, account_purpose: 'person', google_workspace_id: 'g-2', microsoft_365_id: 'ms-2', ...PROFILE });
+    answers = LINKS;
+    await data('put', ON, { first_name: 'Pat', last_name: 'Li', is_active: true, account_purpose: 'person', google_workspace_id: '100001', microsoft_365_id: GUID, confirm_google_workspace_email: PERSON.email, confirm_microsoft_365_email: PERSON.email, ...PROFILE });
     const stored = Object.assign({}, ...store.updatePerson.mock.calls.map(([, p]: any[]) => p));
     expect(stored).toMatchObject({ first_name: 'Pat', last_name: 'Li', ...PROFILE });
-    expect(store.upsertPlatformAccount.mock.calls.map(([a]: any[]) => a.external_id)).toEqual(expect.arrayContaining(['g-2', 'ms-2']));
+    expect(sent.filter((q) => /^WITH known AS .*INSERT INTO platform_accounts/s.test(q.sql)).map((q) => q.params[2])).toEqual(['100001', GUID]);
     const wrong = await send('put', ON, { account_purpose: 'robot' });
     expect([wrong.status, wrong.body.error.message]).toEqual([400, expect.stringMatching(/^account_purpose must be/)]);
   });
@@ -253,6 +266,7 @@ describe('what the screens send is read', () => {
   });
 
   it('a block that Google refuses names each step and what it was sent', async () => {
+    answers = [[/^SELECT id, email, google_workspace_id FROM person_directory/, [{ id: BOSS, email: 'max@example.test', google_workspace_id: '100003' }]]];
     google.mockResolvedValue({ status: 500, body: {} });
     const res = await send('post', `${ON}/block`, {
       delegate_to: 'dee@example.test', email_forwarding: { enabled: true, forward_to: ['f@example.test'], auto_reply: { enabled: false } },
@@ -280,11 +294,11 @@ describe('what the screens send is read', () => {
   });
 
   it('a data transfer', async () => {
-    answers = [[/LOWER\(email\) = LOWER/, [{ id: BOSS, email: 'max@example.test' }]]];
+    answers = [[/^SELECT id, email, google_workspace_id FROM person_directory/, [{ id: BOSS, email: 'max@example.test', google_workspace_id: '100003' }]]];
     expect(await data('post', `${ON}/transfer`, { to_person_id: BOSS, applications: ['drive'] })).toEqual({
       transfer_id: 'T-1', source_email: PERSON.email, target_email: 'max@example.test', applications: ['drive'], status: 'initiated', message: expect.any(String),
     });
-    expect(google).toHaveBeenCalledWith('POST', 'admin/datatransfer/v1/transfers', expect.objectContaining({ newOwnerUserId: 'max@example.test' }));
+    expect(google).toHaveBeenCalledWith('POST', 'admin/datatransfer/v1/transfers', expect.objectContaining({ oldOwnerUserId: '100001', newOwnerUserId: '100003' }));
     expect((await send('post', `${ON}/transfer`, {})).body.error.message).toBe('to_person_id and applications array are required');
   });
 });
@@ -295,12 +309,12 @@ describe('a profile field that Helios and Google disagree on', () => {
     ['department', { department: 'New' }], ['location', { location: 'New' }], ['manager', { managerEmail: 'New' }],
     ['mobile_phone', { phones: [{ type: 'mobile', value: 'New' }] }], ['work_phone', { phones: [{ type: 'work', value: 'New' }] }],
   ];
-  const open = (field: string) => { answers = [[/FROM user_field_drift d/, [{ id: 'd1', user_id: PAT, field, google_workspace_id: 'g-1', helios_value: 'New', platform_value: 'Other' }]]]; };
+  const open = (field: string) => { answers = [[/FROM user_field_drift d/, [{ id: 'd1', user_id: PAT, field, google_workspace_id: '100001', helios_value: 'New', platform_value: 'Other' }]]]; };
 
   it.each(FIELDS)("%s: Helios's value is sent to Google", async (field, update) => {
     open(field);
     expect(await data('post', '/field-drift/d1/resolve', { keep: 'helios' })).toBeDefined();
-    expect(gws.updateUser).toHaveBeenCalledWith(ORG, 'g-1', update);
+    expect(gws.updateUser).toHaveBeenCalledWith(ORG, '100001', update);
   });
 
   it('the list names its columns', async () => {

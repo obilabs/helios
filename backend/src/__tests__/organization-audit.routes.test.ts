@@ -161,7 +161,7 @@ beforeEach(() => {
       return { rows: [{ id: 'user-2', email: 'user-2@corp.test', status: 'active', role: 'user', google_workspace_id: null, microsoft_365_id: null }] };
     }
     // PUT target lookup
-    if (text.includes('SELECT id, role, google_workspace_id, microsoft_365_id FROM person_directory')) {
+    if (text.includes('SELECT id, role, email, google_workspace_id, microsoft_365_id FROM person_directory')) {
       return { rows: [{ id: 'user-2', role: 'user', google_workspace_id: null, microsoft_365_id: null }] };
     }
     // role grants, account changes, audit rows, log_activity, security_events, etc.

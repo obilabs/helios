@@ -15,6 +15,7 @@ import {
 import { deletionDefaultOf, loadSyncSettings } from '../lib/organizationSettings';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { GoogleDeleteChoice, describeGoogleResult } from './GoogleDeleteChoice';
+import { LinkAccountForm } from './LinkAccountForm';
 import { deletePerson, isPartiallyApplied, loadNotices, loadPeople, loadPerson, restorePerson, updatePerson } from '../lib/people';
 import { useDeletionDefault } from '../hooks/queries/useUsers';
 import type { GoogleDeleteAction } from '../hooks/queries/useUsers';
@@ -635,6 +636,12 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
   const handleCreateInGoogle = () => {
     setShowCreateInGoogleConfirm(true);
+  };
+
+  const accountLinked = (warning?: string) => {
+    if (warning) showError(warning);
+    else showSuccess('Account linked');
+    onUserUpdated?.();
   };
 
   const confirmCreateInGoogle = async () => {
@@ -1748,6 +1755,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             </p>
                           </div>
                         </div>
+                        {can('admin:full') && (
+                          <LinkAccountForm personId={user.id} personName={`${user.firstName} ${user.lastName}`.trim() || user.email} platform="google_workspace" heldId={user.googleWorkspaceId} onLinked={accountLinked} />
+                        )}
                       </div>
                     ) : (
                       <div className="platform-info-box">
@@ -1787,6 +1797,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                           }}>G</span>
                           {isCreatingInGoogle ? 'Creating...' : 'Create in Google Workspace'}
                         </button>
+                        {can('admin:full') && (
+                          <LinkAccountForm personId={user.id} personName={`${user.firstName} ${user.lastName}`.trim() || user.email} platform="google_workspace" onLinked={accountLinked} />
+                        )}
                       </div>
                     )}
                   </div>
@@ -1834,12 +1847,18 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             <span>{new Date(user.updatedAt).toLocaleString()}</span>
                           </div>
                         )}
+                        {can('admin:full') && (
+                          <LinkAccountForm personId={user.id} personName={`${user.firstName} ${user.lastName}`.trim() || user.email} platform="microsoft_365" heldId={user.microsoft365Id} onLinked={accountLinked} />
+                        )}
                       </div>
                     ) : (
                       <div className="platform-info-box">
                         <p className="help-text" style={{ marginBottom: '0' }}>
                           This user is not connected to Microsoft 365.
                         </p>
+                        {can('admin:full') && (
+                          <LinkAccountForm personId={user.id} personName={`${user.firstName} ${user.lastName}`.trim() || user.email} platform="microsoft_365" onLinked={accountLinked} />
+                        )}
                       </div>
                     )}
                   </div>

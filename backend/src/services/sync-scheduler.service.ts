@@ -266,9 +266,10 @@ export class SyncSchedulerService {
   /**
    * Sync data for a specific organization. Refused before anything is read or
    * recorded while the sync settings need saving again: they say who owns each
-   * profile field.
+   * profile field. Answers the accounts it left unlinked because their
+   * addresses belong to more than one person.
    */
-  async syncOrganizationData(organizationId: string): Promise<void> {
+  async syncOrganizationData(organizationId: string): Promise<{ not_linked: string[] }> {
     const settings = await loadSyncSettings(organizationId);
     if (settings.needs_saving) throw new SyncSettingsNeedSavingError();
     const fieldOwnership = settings.field_ownership;
@@ -314,6 +315,7 @@ export class SyncSchedulerService {
 
       const users = usersResult.users;
       const ownershipTotals = { pulled: 0, drifted: 0, converged: 0 };
+      const notLinked: string[] = [];
 
       // Clear existing synced users for this organization
       await db.query('DELETE FROM gw_synced_users WHERE organization_id = $1', [organizationId]);
@@ -366,6 +368,7 @@ export class SyncSchedulerService {
           source: 'google_workspace',
           externalId: user.id,
           email: account.email,
+          otherAddresses: [...(user.aliases ?? []), ...(user.nonEditableAliases ?? [])],
           fields: {
             first_name: account.given_name || '',
             last_name: account.family_name || '',
@@ -380,6 +383,7 @@ export class SyncSchedulerService {
         if (link.created) {
           logger.info('Person added from Google Workspace', { email: account.email, googleId: user.id });
         }
+        if (link.skipped === 'several_people') notLinked.push(account.email);
         const heliosUserId: string | null = link.personId;
 
         // Profile fields: pull what Google owns, record what differs. Before this the
@@ -468,7 +472,8 @@ export class SyncSchedulerService {
         organizationId,
         domain: workspaceDomain,
         userCount: users.length,
-        markedDeleted
+        markedDeleted,
+        notLinked: notLinked.length
       });
 
       // Record the outcome where the admin screens can read it. Google never did
@@ -484,6 +489,7 @@ export class SyncSchedulerService {
       await cacheService.invalidateDirectory(organizationId).catch((e: any) =>
         logger.warn('Could not invalidate directory caches after sync', { organizationId, error: e?.message }),
       );
+      return { not_linked: notLinked };
 
     } catch (error: any) {
       logger.error('Sync failed for organization', { organizationId, error: error.message });
@@ -500,9 +506,9 @@ export class SyncSchedulerService {
    * Manual sync trigger for immediate sync. `code` is set when Helios refused it
    * (the sync settings need saving again) rather than the platform.
    */
-  async manualSync(organizationId: string): Promise<{ success: boolean; message: string; code?: string; stats?: any }> {
+  async manualSync(organizationId: string): Promise<{ success: boolean; message: string; code?: string; stats?: any; not_linked?: string[] }> {
     try {
-      await this.syncOrganizationData(organizationId);
+      const outcome = await this.syncOrganizationData(organizationId);
 
       // Get updated stats from gw_synced_users
       const statsResult = await db.query(
@@ -518,7 +524,8 @@ export class SyncSchedulerService {
       return {
         success: true,
         message: 'Sync completed successfully',
-        stats: statsResult.rows[0] || null
+        stats: statsResult.rows[0] || null,
+        not_linked: outcome.not_linked
       };
     } catch (error: any) {
       return {

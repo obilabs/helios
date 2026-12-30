@@ -720,6 +720,7 @@ async function syncUserResource(params: {
       source: 'google_workspace',
       externalId: responseData.id,
       email: responseData.primaryEmail,
+      otherAddresses: [...(responseData.aliases ?? []), ...(responseData.nonEditableAliases ?? [])],
       fields: googleNameFields(responseData),
       platformState: responseData.suspended ? 'suspended' : 'active',
       isGuestAccount: googleGuestFact(responseData),
@@ -817,6 +818,7 @@ async function syncUserResource(params: {
         source: 'google_workspace',
         externalId: user.id,
         email: user.primaryEmail,
+        otherAddresses: [...(user.aliases ?? []), ...(user.nonEditableAliases ?? [])],
         fields: googleNameFields(user),
         platformState: typeof user.suspended === 'boolean'
           ? (user.suspended ? 'suspended' : 'active')

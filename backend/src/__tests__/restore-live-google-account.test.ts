@@ -18,7 +18,7 @@ type QueryResult = { rows: any[]; rowCount?: number };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
 // The target rule is tested on its own (helpers/target-rule.ts).
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery, inTransaction: async (work: () => Promise<unknown>) => work() } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -34,6 +34,10 @@ jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncS
 const gws = {
   undeleteUser: jest.fn<any>(),
   findLiveAccount: jest.fn<any>(),
+  // The account at an id, as Google holds it: its primary address is the person's.
+  readAccount: jest.fn<any>(async (_org: string, id: string) => ({
+    ok: true, account: { id, primaryEmail: EMAIL }, addresses: [EMAIL], displayName: 'Pat',
+  })),
   getUserByGoogleId: jest.fn<any>(async () => ({ suspended: false, orgUnitPath: '/' })),
 };
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws, GoogleWorkspaceService: class {} }));
@@ -63,9 +67,10 @@ function primeDb(opts: { otherHolder?: boolean; heliosOrgUnit?: string | null } 
   const heliosOrgUnit = 'heliosOrgUnit' in opts ? opts.heliosOrgUnit : '/Staff';
   mockQuery.mockImplementation(async (text: string) => {
     if (text.includes('SELECT pd.id, pd.email, pd.status, pd.organizational_unit, pd.deleted_at')) {
-      return { rows: [{ id: PERSON, email: EMAIL, status: 'deleted', google_workspace_id: 'g-1', organizational_unit: heliosOrgUnit, deleted_at: new Date(Date.now() - 3 * 86400000).toISOString() }] };
+      return { rows: [{ id: PERSON, email: EMAIL, status: 'deleted', google_workspace_id: '100001', organizational_unit: heliosOrgUnit, deleted_at: new Date(Date.now() - 3 * 86400000).toISOString() }] };
     }
     if (text.includes('google_workspace_id = $2 AND id <> $3')) return { rows: opts.otherHolder ? [{ id: 'u-2' }] : [] };
+    if (text.includes('SELECT external_id FROM platform_accounts')) return { rows: [{ external_id: '100001' }] };
     if (text.includes('helios_restore_person')) return { rows: [{ done: true }], rowCount: 1 };
     if (text.includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'pa-1' }], rowCount: 1 };
     // The reply: core's person item, read after the restore.
@@ -94,7 +99,7 @@ function restoredAs(): { status: unknown; isActive: unknown } | null {
 /** The Google id the person was relinked to, if the link was changed. */
 function relinkedTo(): unknown {
   const unlinked = mockQuery.mock.calls.some(([t]) => String(t).includes('UPDATE platform_accounts SET person_id = NULL'));
-  const call = mockQuery.mock.calls.find(([t, p]) => String(t).includes('INSERT INTO platform_accounts') && (p as unknown[])[2] !== 'g-1');
+  const call = mockQuery.mock.calls.find(([t, p]) => String(t).includes('INSERT INTO platform_accounts') && (p as unknown[])[2] !== '100001');
   return unlinked && call ? (call[1] as unknown[])[2] : null;
 }
 
@@ -118,12 +123,12 @@ beforeEach(() => {
 
 describe('restore when Google has nothing to undelete and the account is live', () => {
   it('restores the Helios record only, and says so', async () => {
-    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: 'g-1', suspended: false });
+    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: '100001', suspended: false });
     const res = await restore();
 
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ id: PERSON, deleted_at: null });
-    expect(gws.findLiveAccount).toHaveBeenCalledWith(ORG_ID, 'g-1', EMAIL);
+    expect(gws.findLiveAccount).toHaveBeenCalledWith(ORG_ID, '100001', EMAIL);
     expect(restoredAs()).toEqual({ status: 'active', isActive: true });
     // Nothing is re-created, and the link is left as it is.
     expect(snapshots.recreate).not.toHaveBeenCalled();
@@ -131,7 +136,7 @@ describe('restore when Google has nothing to undelete and the account is live', 
   });
 
   it('restores the person as suspended when Google reports the account suspended', async () => {
-    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: 'g-1', suspended: true });
+    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: '100001', suspended: true });
     const res = await restore();
 
     expect(res.status).toBe(200);
@@ -139,17 +144,17 @@ describe('restore when Google has nothing to undelete and the account is live', 
   });
 
   it('points the person at the newer Google account that uses their address', async () => {
-    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: 'g-2', suspended: false });
+    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: '100002', suspended: false });
     const res = await restore();
 
     expect(res.status).toBe(200);
-    expect(relinkedTo()).toBe('g-2');
+    expect(relinkedTo()).toBe('100002');
     expect(restoredAs()).toEqual({ status: 'active', isActive: true });
   });
 
   it('refuses, changing nothing, when that Google account belongs to another person in Helios', async () => {
     primeDb({ otherHolder: true });
-    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: 'g-2', suspended: false });
+    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: '100002', suspended: false });
     const res = await restore();
 
     expect(res.status).toBe(409);
@@ -163,7 +168,7 @@ describe('restore when Google has nothing to undelete and the account is live', 
 
   it('does the same when Google refused the undelete for another reason but the account is live', async () => {
     gws.undeleteUser.mockResolvedValue({ success: false, error: 'Precondition is not met', pastWindow: false });
-    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: 'g-1', suspended: false });
+    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: '100001', suspended: false });
     const res = await restore();
 
     expect(res.status).toBe(200);
@@ -254,18 +259,18 @@ describe('the org unit a deleted account is restored into', () => {
 
   it('is the one recorded just before the deletion, when Helios holds none', async () => {
     primeDb({ heliosOrgUnit: null });
-    snapshots.latest.mockResolvedValue(snapshotOf('g-1', '/Staff/Sales'));
+    snapshots.latest.mockResolvedValue(snapshotOf('100001', '/Staff/Sales'));
     const res = await restore();
 
     expect(res.status).toBe(200);
     expect(snapshots.latest).toHaveBeenCalledWith(ORG_ID, PERSON, EMAIL);
-    expect(gws.undeleteUser).toHaveBeenCalledWith(ORG_ID, 'g-1', '/Staff/Sales');
+    expect(gws.undeleteUser).toHaveBeenCalledWith(ORG_ID, '100001', '/Staff/Sales');
     expect(snapshots.recreate).not.toHaveBeenCalled();
   });
 
   it('is the recorded one even when Helios holds a different one', async () => {
     primeDb({ heliosOrgUnit: '/Staff' });
-    snapshots.latest.mockResolvedValue(snapshotOf('g-1', '/Contractors'));
+    snapshots.latest.mockResolvedValue(snapshotOf('100001', '/Contractors'));
     await restore();
     expect(askedFor()).toBe('/Contractors');
   });
@@ -279,7 +284,7 @@ describe('the org unit a deleted account is restored into', () => {
 
   it('is the one Helios holds when the snapshot has no usable path', async () => {
     primeDb({ heliosOrgUnit: '/Staff' });
-    snapshots.latest.mockResolvedValue(snapshotOf('g-1', undefined));
+    snapshots.latest.mockResolvedValue(snapshotOf('100001', undefined));
     await restore();
     expect(askedFor()).toBe('/Staff');
   });
