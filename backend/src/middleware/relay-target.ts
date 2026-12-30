@@ -101,8 +101,11 @@ export async function decideRelayed(
       return unread(`Helios could not read whose this is from ${vendorName}, so nothing was done. Try again.`);
     }
     const owners = holds.flatMap((field) => data[field]).filter((v): v is string => typeof v === 'string' && v.trim() !== '');
-    const no = owners.length ? await refused(owners, false) : null;
-    if (no) return no;
+    for (const key of owners) {
+      const no = await refused([key], false);
+      if (no) return no;
+      ask({ key, kind: 'member' });
+    }
   }
 
   const lookups = new Map<string, Lookup>();

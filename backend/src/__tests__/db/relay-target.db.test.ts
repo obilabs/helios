@@ -1,0 +1,263 @@
+/**
+ * Whom a relayed call acts on (middleware/relay-target.ts): the target rule
+ * is asked about the account Google or Microsoft will act on, and that is the
+ * account the request is sent for.
+ *
+ * Against a real database (CI "Seed Schema Contract" job). Skipped unless
+ * HELIOS_DB_TESTS=1 and DB_* name that database.
+ */
+import { jest, describe, it, expect, beforeAll, beforeEach, afterAll } from '@jest/globals';
+import { relayApp, type RelayPerson } from '../helpers/relay-app.js';
+
+const run = process.env['HELIOS_DB_TESTS'] === '1' ? describe : describe.skip;
+jest.setTimeout(120_000);
+
+const DIR = 'admin/directory/v1';
+
+run('Relayed calls and the target rule (real database)', () => {
+  let relay: Awaited<ReturnType<typeof relayApp>>;
+  let owner: RelayPerson, admin: RelayPerson, member: RelayPerson;
+  let boss: string, msBoss: string, colleague: string;
+
+  type Reply = Awaited<ReturnType<typeof relay.send>>;
+  const google = (who: { id: string }, call: string, body?: object, as?: string) => relay.send(who, { to: 'google', call, body, as } as any);
+  const graph = (who: { id: string }, call: string, body?: object) => relay.send(who, { to: 'microsoft/graph', call, body } as any);
+  /** What was sent, without the hosts and queries. */
+  const went = (r: Reply) => r.sent.map((s) => `${s.method} ${decodeURIComponent(new URL(s.url).pathname.slice(1))}`);
+  /** What was sent apart from Helios's own look-ups. */
+  const changes = (r: Reply) => r.sent.filter((s) => s.method !== 'GET').map((s) => `${s.method} ${decodeURIComponent(new URL(s.url).pathname.slice(1))}`);
+  const answer = (r: Reply) => [r.status, r.body.error?.code];
+  const last = (r: Reply) => r.audit.at(-1) as Record<string, unknown>;
+  const connectAs = (address: string) => relay.db.query('UPDATE gw_credentials SET admin_email = $2 WHERE organization_id = $1', [relay.org, address]);
+
+  beforeAll(async () => {
+    relay = await relayApp();
+    ({ owner, admin, member } = relay);
+    // Names the vendors know and Helios has not read.
+    boss = `boss@${relay.domain}`;
+    msBoss = `ms-boss@${relay.domain}`;
+    colleague = `colleague@${relay.domain}`;
+    relay.vendors.google.find((u) => u.id === owner.google)!.aliases.push(boss);
+    relay.vendors.google.find((u) => u.id === member.google)!.aliases.push(colleague);
+    relay.vendors.microsoft.find((u) => u.id === owner.microsoft)!.userPrincipalName = msBoss;
+    relay.vendors.microsoft.find((u) => u.id === member.microsoft)!.userPrincipalName = colleague;
+    relay.vendors.mobile.set('owner-phone', [boss]).set('member-phone', [colleague]);
+  });
+  beforeEach(async () => { relay.vendors.clear(); relay.state.domains = [relay.domain]; await connectAs(relay.connected.email); });
+  afterAll(async () => { await relay.db.close(); });
+
+  const GOOGLE_ON_OWNER: Array<[string, () => Promise<Reply>]> = [
+    ['a change', () => google(admin, `PATCH ${DIR}/users/${boss}`, { orgUnitPath: '/' })],
+    ['a deletion', () => google(admin, `DELETE ${DIR}/users/${encodeURIComponent(boss)}`)],
+    ['an alias', () => google(admin, `POST ${DIR}/users/${boss}/aliases`, { alias: `x@${relay.domain}` })],
+    ['a sign-out', () => google(admin, `POST ${DIR}/users/${boss}/signOut`)],
+    ['backup codes', () => google(admin, `GET ${DIR}/users/${boss}/verificationCodes`)],
+    ['app passwords', () => google(admin, `GET ${DIR}/users/${boss}/asps`)],
+    ['connected apps', () => google(admin, `GET ${DIR}/users/${boss}/tokens`)],
+    ['a group member by address', () => google(admin, `POST ${DIR}/groups/team@${relay.domain}/members`, { email: boss })],
+    ['a group member by address and id', () => google(admin, `POST ${DIR}/groups/team@${relay.domain}/members`, { email: member.email, id: owner.google })],
+    ['a member removal', () => google(admin, `DELETE ${DIR}/groups/team@${relay.domain}/members/${boss}`)],
+    ['a data transfer', () => google(admin, 'POST admin/datatransfer/v1/transfers', { oldOwnerUserId: owner.google, newOwnerUserId: admin.google })],
+    ['a role assignment', () => google(admin, `POST ${DIR}/customer/my_customer/roleassignments`, { roleId: '1', assignedTo: owner.google })],
+    ['a licence', () => google(admin, 'POST apps/licensing/v1/product/p/sku/s/user', { userId: boss })],
+    ['a licence removal', () => google(admin, `DELETE apps/licensing/v1/product/p/sku/s/user/${boss}`)],
+    ['a mail setting', () => google(admin, `PUT gmail/v1/users/${boss}/settings/vacation`, {}, boss)],
+    ['a mail setting as "me"', () => google(admin, 'PUT gmail/v1/users/me/settings/vacation', {}, boss)],
+    ['a calendar', () => google(admin, `POST calendar/v3/calendars/${boss}/acl`, { role: 'reader' })],
+    ['a phone', () => google(admin, `POST ${DIR}/customer/my_customer/devices/mobile/owner-phone/action`, { action: 'admin_account_wipe' })],
+  ];
+  it.each(GOOGLE_ON_OWNER)('Google: %s on an owner under a name Helios has not read is refused for an administrator', async (_what, call) => {
+    const r = await call();
+    expect(answer(r)).toEqual([403, 'owner_only']);
+    expect(r.sent.filter((s) => !/^GET .*\/(users|devices\/mobile)\/[^/]+$/.test(`${s.method} ${new URL(s.url).pathname}`))).toEqual([]);
+    expect(last(r)).toMatchObject({ outcome: 'failure', status_code: 403, error: 'target-denied: owner_only' });
+  });
+
+  const ref = (id: string) => ({ '@odata.id': `https://graph.microsoft.com/v1.0/users/${id}` });
+  const GRAPH_ON_OWNER: Array<[string, () => Promise<Reply>]> = [
+    ['a change', () => graph(admin, `PATCH v1.0/users/${msBoss}`, { department: 'x' })],
+    ['a deletion', () => graph(admin, `DELETE v1.0/users/${msBoss}`)],
+    ['a licence', () => graph(admin, `POST beta/users/${msBoss}/assignLicense`, {})],
+    ['sign-in methods', () => graph(admin, `GET v1.0/users/${msBoss}/authentication/methods`)],
+    ['a group member', () => graph(admin, 'POST v1.0/groups/g1/members/$ref', ref(msBoss))],
+    ['a member removal', () => graph(admin, `DELETE v1.0/groups/g1/members/${owner.microsoft}/$ref`)],
+    ['a directory role', () => graph(admin, 'POST v1.0/directoryRoles/r1/members/$ref', ref(owner.microsoft))],
+    ['a role assignment', () => graph(admin, 'POST v1.0/roleManagement/directory/roleAssignments', { principalId: owner.microsoft })],
+    ['the directory object', () => graph(admin, `DELETE v1.0/directoryObjects/${owner.microsoft.toUpperCase()}`)],
+    ['the id in braces', () => graph(admin, `PATCH v1.0/users/%7B${owner.microsoft}%7D`, { department: 'x' })],
+    ['mail notifications', () => graph(admin, 'POST v1.0/subscriptions', { resource: `users/${msBoss}/messages` })],
+  ];
+  it.each(GRAPH_ON_OWNER)('Microsoft: %s on an owner is refused for an administrator', async (_what, call) => {
+    const r = await call();
+    expect(answer(r)).toEqual([403, 'owner_only']);
+    expect(r.sent.filter((s) => !/^GET .*\/users\/[^/]+$/.test(`${s.method} ${new URL(s.url).pathname}`))).toEqual([]);
+  });
+
+  it('the owner does the same', async () => {
+    const r = await google(owner, `PATCH ${DIR}/users/${boss}`, { orgUnitPath: '/' });
+    expect(r.status).toBe(200);
+    expect(went(r)).toEqual([`GET ${DIR}/users/${boss}`, `PATCH ${DIR}/users/${owner.google}`]);
+    const m = await graph(owner, `PATCH v1.0/users/${msBoss}`, { department: 'x' });
+    expect(went(m)).toEqual([`GET v1.0/users/${msBoss}`, `PATCH v1.0/users/${owner.microsoft}`]);
+  });
+
+  describe('an account Helios does not know', () => {
+    it('is read once, and the change is sent to its id; the audit entry says so', async () => {
+      const r = await google(admin, `PATCH ${DIR}/users/${colleague}`, { orgUnitPath: '/' });
+      expect(went(r)).toEqual([`GET ${DIR}/users/${colleague}`, `PATCH ${DIR}/users/${member.google}`]);
+      expect(r.sent[0]!.subject).toBe(relay.connected.email);
+      expect(last(r)).toMatchObject({ target_id: `${DIR}/users/${colleague}`, sent_path: `${DIR}/users/${member.google}`, account_ids: [member.google] });
+      const m = await graph(admin, 'POST v1.0/groups/g1/members/$ref', ref(colleague));
+      expect(went(m)).toEqual([`GET v1.0/users/${colleague}`, 'POST v1.0/groups/g1/members/$ref']);
+      expect(m.sent[1]!.body).toEqual({ '@odata.id': `https://graph.microsoft.com/v1.0/directoryObjects/${member.microsoft}` });
+    });
+    it('one it knows is not read, and a read never is', async () => {
+      expect(went(await google(admin, `PATCH ${DIR}/users/${member.email}`, { orgUnitPath: '/' }))).toEqual([`PATCH ${DIR}/users/${member.email}`]);
+      expect(went(await google(admin, `GET ${DIR}/users/${colleague}`))).toEqual([`GET ${DIR}/users/${colleague}`]);
+    });
+    it('an address the vendor accepts as an address only stays as typed', async () => {
+      const r = await google(admin, `PUT gmail/v1/users/${colleague}/settings/vacation`, {}, colleague);
+      expect(went(r)).toEqual([`GET ${DIR}/users/${colleague}`, `PUT gmail/v1/users/${colleague}/settings/vacation`]);
+    });
+    it('the vendor has none: its own answer, and nothing is changed', async () => {
+      for (const r of [await google(admin, `DELETE ${DIR}/users/nobody@${relay.domain}`), await graph(admin, `DELETE v1.0/users/nobody@${relay.domain}`)]) {
+        expect(r.status).toBe(404);
+        expect(changes(r)).toEqual([]);
+        expect(last(r)).toMatchObject({ outcome: 'failure', status_code: 404 });
+      }
+      expect((await google(admin, `DELETE ${DIR}/users/nobody@${relay.domain}`)).body.error.message).toBe('Resource Not Found: userKey');
+    });
+    it.each([
+      ['an error', { status: 500, data: { error: {} } }], ['a refusal', { status: 403, data: { error: {} } }], ['too many requests', { status: 429, data: {} }],
+      ['no answer', 'no answer'], ['something else', { status: 200, data: '<html></html>' }],
+      ['another account', { status: 200, data: { id: '999', primaryEmail: 'else@corp.test', userPrincipalName: 'else@corp.test' } }],
+    ] as const)('the vendor gives %s: 502, and nothing is changed', async (_what, given) => {
+      relay.vendors.instead.push({ when: /^GET .*\/users\//, answer: given as any });
+      for (const r of [
+        await google(admin, `PATCH ${DIR}/users/${colleague}`, { orgUnitPath: '/' }), await graph(admin, `PATCH v1.0/users/${colleague}`, {}),
+        await google(admin, `POST ${DIR}/groups/team@${relay.domain}/members`, { email: colleague }),
+        await google(admin, `GET ${DIR}/users/${colleague}/verificationCodes`),
+      ]) {
+        expect(answer(r)).toEqual([502, 'lookup_failed']);
+        expect(r.sent).toHaveLength(1);
+        expect(last(r)).toMatchObject({ outcome: 'failure', status_code: 502, error: 'target-unread' });
+      }
+    });
+    it('a member of another workspace is added when Google gave this one\'s domains', async () => {
+      relay.vendors.instead.push({ when: /^GET .*else\.example/, answer: { status: 403, data: { error: { code: 403 } } } });
+      const add = () => google(admin, `POST ${DIR}/groups/team@${relay.domain}/members`, { email: 'guest@else.example' });
+      expect((await add()).status).toBe(200);
+    });
+  });
+
+  describe('the account Google acts as', () => {
+    beforeEach(() => connectAs(owner.email));
+    it.each([
+      ['PUT gmail/v1/users/me/settings/vacation'], ['GET gmail/v1/users/me/messages'], ['POST calendar/v3/calendars/primary/events'], ['POST calendar/v3/calendars'],
+      ['POST drive/v3/files/f1/permissions'], ['DELETE drive/v3/files/f1'],
+    ])('is an owner: %s is refused for an administrator, and goes on for the owner', async (call) => {
+      const r = await google(admin, call, call.startsWith('GET') ? undefined : {});
+      expect([answer(r), r.sent]).toEqual([[403, 'owner_only'], []]);
+      expect((await google(owner, call, call.startsWith('GET') ? undefined : {})).status).toBeLessThan(300);
+    });
+    it('reads of files and calendars, and calls as someone else, go on', async () => {
+      expect((await google(admin, 'GET drive/v3/files')).status).toBe(200);
+      expect((await google(admin, 'GET calendar/v3/calendars/primary/events')).status).toBe(200);
+      expect((await google(admin, 'POST drive/v3/files', {}, member.email)).status).toBe(200);
+    });
+  });
+
+  describe('taking access away', () => {
+    it.each([
+      ['by its address', () => relay.connected.email], ['by its id', () => relay.connected.google], ['by an alias', () => `robot-admin@${relay.domain}`],
+    ])('the account Helios connects to Google with is kept, %s', async (_how, key) => {
+      const account = relay.vendors.google.find((u) => u.id === relay.connected.google)!;
+      if (!account.aliases.length) account.aliases.push(`robot-admin@${relay.domain}`);
+      for (const r of [
+        await google(owner, `DELETE ${DIR}/users/${key()}`), await google(owner, `PATCH ${DIR}/users/${key()}`, { suspended: true }), await google(owner, `PUT ${DIR}/users/${key()}`, { archived: true }),
+      ]) {
+        expect(answer(r)).toEqual([409, 'protected_admin']);
+        expect(changes(r)).toEqual([]);
+      }
+      expect((await google(owner, `PATCH ${DIR}/users/${key()}`, { suspended: false })).status).toBe(200);
+    });
+    it('it is found under a new address too, and nothing is done when it cannot be read', async () => {
+      await connectAs(`robot-admin@${relay.domain}`);
+      expect(answer(await google(owner, `DELETE ${DIR}/users/${relay.connected.email}`))).toEqual([409, 'protected_admin']);
+      relay.vendors.instead.push({ when: /^GET /, answer: { status: 500, data: {} } });
+      expect(answer(await google(owner, `DELETE ${DIR}/users/${member.email}`))).toEqual([502, 'lookup_failed']);
+    });
+    it('the last owner is kept', async () => {
+      for (const r of [
+        await google(owner, `DELETE ${DIR}/users/${owner.email}`), await google(owner, `PATCH ${DIR}/users/${boss}`, { suspended: true }),
+        await graph(owner, `DELETE v1.0/users/${msBoss}`), await graph(owner, `PATCH v1.0/users/${owner.microsoft}`, { accountEnabled: false }),
+        await graph(owner, `DELETE v1.0/directoryObjects/${owner.microsoft}`),
+      ]) {
+        expect(answer(r)).toEqual([409, 'last_owner']);
+        expect(changes(r)).toEqual([]);
+      }
+      expect((await graph(owner, `PATCH v1.0/users/${owner.microsoft}`, { accountEnabled: true })).status).toBe(204);
+    });
+  });
+
+  it('an address without one plain reading: 400, on record, and nothing is sent', async () => {
+    // As typed on the wire: a client library would tidy some of these.
+    for (const [to, call] of [
+      ['google', `PATCH ${DIR}/users/x%5C${owner.email}`], ['google', `DELETE ${DIR}/Users/${owner.email}`], ['google', `POST ${DIR}/users/${owner.email}%2FsignOut`],
+      ['microsoft/graph', `PATCH v1.0/users('${owner.upn}')`], ['microsoft/graph', `DELETE v1.0/users/${owner.upn}/microsoft.graph.user`], ['microsoft/graph', 'POST v1.0/$batch'],
+    ] as const) {
+      const r = await relay.send(owner, { to, call, body: {} } as any);
+      expect([call, ...answer(r), r.sent.length]).toEqual([call, 400, 'refused_shape', 0]);
+      expect(last(r)).toMatchObject({ outcome: 'failure', status_code: 400 });
+    }
+    const override = await relay.send(owner, { to: 'google', call: `POST ${DIR}/users/${member.email}`, body: {}, headers: { 'X-HTTP-Method-Override': 'DELETE' } } as any);
+    expect([...answer(override), override.sent.length]).toEqual([400, 'refused_shape', 0]);
+  });
+
+  describe('what Helios keeps', () => {
+    const kept = async (id: string) => (await relay.db.query(
+      'SELECT upn, email, display_name, department, is_account_enabled FROM ms_synced_users WHERE organization_id = $1 AND ms_id = $2', [relay.org, id])).rows[0];
+
+    it('a read of a few fields leaves the others as they are', async () => {
+      const before = await kept(admin.microsoft);
+      expect(before.upn).toBe(admin.upn);
+      await graph(admin, 'GET v1.0/users?$select=id');
+      await graph(admin, `GET v1.0/users/${admin.microsoft}?$select=id`);
+      expect(await kept(admin.microsoft)).toEqual(before);
+      await relay.db.query('UPDATE ms_synced_users SET is_account_enabled = false WHERE ms_id = $1', [admin.microsoft]);
+      relay.vendors.instead.push({ when: /^GET .*\/users\?/, answer: { status: 200, data: { value: [
+        { id: admin.microsoft, displayName: 'New name', mail: null }, { id: 'not-read-yet' }, { id: owner.microsoft, '@removed': { reason: 'changed' }, displayName: 'x' },
+      ] } } });
+      await graph(admin, 'GET v1.0/users?$select=id,displayName,mail');
+      expect(await kept(admin.microsoft)).toEqual({ ...before, display_name: 'New name', email: null, is_account_enabled: false });
+      expect(await kept('not-read-yet')).toBeUndefined();
+      expect((await kept(owner.microsoft)).display_name).not.toBe('x');
+    });
+    it('the same for groups', async () => {
+      const group = '77777777-0000-4000-8000-000000000001';
+      const groups = async () => (await relay.db.query('SELECT display_name, mail, group_types FROM ms_synced_groups WHERE organization_id = $1 AND ms_id = $2', [relay.org, group])).rows[0];
+      relay.vendors.instead.push({ when: /\/groups$/, answer: { status: 200, data: { value: [{ id: group, displayName: 'Team', mail: 'team@corp.test', groupTypes: ['Unified'] }] } } });
+      await graph(admin, 'GET v1.0/groups');
+      expect(await groups()).toEqual({ display_name: 'Team', mail: 'team@corp.test', group_types: ['Unified'] });
+      relay.vendors.instead.unshift({ when: /\/groups\?/, answer: { status: 200, data: { value: [{ id: group }] } } });
+      await graph(admin, 'GET v1.0/groups?$select=id');
+      expect(await groups()).toEqual({ display_name: 'Team', mail: 'team@corp.test', group_types: ['Unified'] });
+    });
+    it('removing someone\'s manager keeps the person; deleting them by another name removes them', async () => {
+      await graph(admin, `DELETE v1.0/users/${member.microsoft}/manager/$ref`);
+      expect(await kept(member.microsoft)).toBeDefined();
+      expect((await graph(admin, `DELETE v1.0/users/${colleague}`)).status).toBe(204);
+      expect(await kept(member.microsoft)).toBeUndefined();
+      expect((await google(admin, `DELETE ${DIR}/users/${colleague}`)).status).toBe(204);
+      const { rows } = await relay.db.query(`SELECT platform_state FROM platform_accounts WHERE organization_id = $1 AND source = 'google_workspace' AND external_id = $2`, [relay.org, member.google]);
+      expect(rows).toEqual([{ platform_state: 'deleted' }]);
+    });
+  });
+
+  it('restoring a deleted account asks about the account', async () => {
+    const id = '88888888-0000-4000-8000-000000000001';
+    relay.vendors.deleted.push({ id, userPrincipalName: `${id.replace(/-/g, '')}${owner.email}`, mail: null, displayName: 'x', proxyAddresses: [], accountEnabled: false });
+    expect(answer(await graph(admin, `POST v1.0/directory/deletedItems/${id}/restore`))).toEqual([403, 'owner_only']);
+    expect((await graph(owner, `POST v1.0/directory/deletedItems/${id}/restore`)).status).toBe(200);
+  });
+});

@@ -243,14 +243,3 @@ export async function isSystemProviderGroup(
   );
   return r.rows.length > 0;
 }
-
-/** The group a proxied change acts on, read from its path, or null. */
-export function proxiedGroupKey(provider: 'google' | 'microsoft', method: string, path: string): string | null {
-  if (['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) return null;
-  const clean = path.split('?')[0].replace(/^\/+/, '');
-  const m = provider === 'google'
-    ? clean.match(/^admin\/directory\/v1\/groups\/([^/]+)/)
-    : clean.match(/^(?:v1\.0|beta)\/groups\/([^/]+)/);
-  if (!m) return null;
-  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
-}

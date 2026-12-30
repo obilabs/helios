@@ -1,0 +1,216 @@
+/**
+ * How the relays read an address (middleware/relay-reading.ts): one reading,
+ * which is what is sent. Whom each family names is in relay-families.test.ts.
+ */
+import { describe, it, expect } from '@jest/globals';
+import { readRelayed, withIds, type RelayedCall, type RelayReading } from '../middleware/relay-reading.js';
+
+type Extra = Partial<Omit<RelayedCall, 'provider' | 'method' | 'path'>>;
+const google = (method: string, path: string, extra: Extra = {}) => readRelayed({ provider: 'google', method, path, ...extra });
+const graph = (method: string, path: string, extra: Extra = {}) => readRelayed({ provider: 'microsoft', method, path, ...extra });
+const read = (r: ReturnType<typeof readRelayed>): RelayReading => { if (r.ok === false) throw new Error(r.message); return r; };
+const keys = (r: ReturnType<typeof readRelayed>) => read(r).accounts.map((a) => a.key);
+
+const USER = 'admin/directory/v1/users';
+const GUID = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
+const REF = (value: unknown) => ({ body: { '@odata.id': value } });
+
+describe('an address without one plain reading is not passed on', () => {
+  it.each([
+    ['a backslash', 'users\\ana@corp.test'],
+    ['an encoded backslash', 'users/x%5C..%5Cana@corp.test'],
+    ['an encoded slash', 'users/x%2Fana@corp.test'],
+    ['a dot segment', 'groups/../users/ana@corp.test'],
+    ['an encoded dot segment', 'groups/%2e%2E/users/ana@corp.test'],
+    ['a doubled slash', 'users//ana@corp.test'],
+    ['a leading slash', '/users/ana@corp.test'],
+    ['two slashes at the end', 'users/ana@corp.test//'],
+    ['a control character', 'users/ana@corp.test%00'],
+    ['a tab', 'users/ana@corp.test%09'],
+    ['a line break as typed', 'users/ana@corp.test\n'],
+    ['a space as typed', 'users/ana @corp.test'],
+    ['an invalid escape', 'users/ana%4@corp.test'],
+    ['an invalid UTF-8 escape', 'users/ana%ff@corp.test'],
+    ['a letter of a fixed word encoded', '%75sers/ana@corp.test'],
+  ])('%s', (_what, rest) => {
+    for (const method of ['GET', 'PATCH', 'DELETE']) {
+      expect([method, google(method, `admin/directory/v1/${rest}`).ok]).toEqual([method, false]);
+      expect([method, graph(method, `v1.0/${rest}`).ok]).toEqual([method, false]);
+    }
+  });
+
+  it('what is read as an ordinary address is what the address library sends', () => {
+    for (const path of [`${USER}/ana%40corp.test`, `${USER}/ana+x@corp.test`, `${USER}/o'neil@corp.test`, `${USER}/ana@corp.test/`, `${USER}/zo%C3%AB@corp.test`]) {
+      const r = read(google('PATCH', path, { body: {} }));
+      expect(r.path).toBe(path);
+      expect(new URL(`https://vendor.example/${r.path}`).pathname).toBe(`/${path}`);
+    }
+  });
+});
+
+describe('letter case', () => {
+  it('Google: a fixed word in another spelling is not passed on; the account keeps its own', () => {
+    expect(google('PATCH', 'admin/directory/v1/Users/ana@corp.test').ok).toBe(false);
+    expect(google('GET', 'Admin/directory/v1/users').ok).toBe(false);
+    expect(keys(google('PATCH', `${USER}/Ana@Corp.test`))).toEqual(['Ana@Corp.test']);
+  });
+
+  it('Microsoft: fixed words are read and sent as Microsoft writes them', () => {
+    const r = read(graph('PATCH', 'V1.0/USERS/Ana@corp.test/MANAGER/%24REF', { body: {} }));
+    expect(r.path).toBe('v1.0/users/Ana@corp.test/manager/$ref');
+    expect(r.accounts.map((a) => a.key)).toEqual(['Ana@corp.test']);
+    expect(read(graph('POST', `v1.0/users/${GUID}/Microsoft.Graph.AssignLicense`, { body: {} })).path)
+      .toBe(`v1.0/users/${GUID}/microsoft.graph.assignLicense`);
+  });
+
+  it('Microsoft: an id in braces or without hyphens is read and sent as Microsoft writes it', () => {
+    for (const typed of [`%7B${GUID}%7D`, GUID.replace(/-/g, '')]) {
+      const r = read(graph('PATCH', `v1.0/users/${typed}`, { body: {} }));
+      expect([r.path, r.accounts[0]!.key]).toEqual([`v1.0/users/${GUID}`, GUID]);
+    }
+  });
+});
+
+describe('one account, one way to name it', () => {
+  it.each([
+    ["users('ana@corp.test')", 'parentheses'], ["users(userPrincipalName='ana@corp.test')", 'parentheses'], ["Users(id='x')/assignLicense", 'parentheses'], ["groups('g1')", 'parentheses'],
+    ['users/ana@corp.test/microsoft.graph.user', 'cannot tell'], ['directoryObjects/a1/microsoft.graph.user', 'cannot tell'],
+    ['users/microsoft.graph.user/ana@corp.test', 'cannot tell'], ['users/$count', 'id or its address'],
+    ['users/ana%2540corp.test', 'id or its address'], ['users/ana@corp.test%20', 'id or its address'], ['users/ana%3Fx', 'id or its address'],
+    ['groups/g1/members/a1/manager/$ref', 'cannot tell'], ['users/a1/messages/m1/lastModifiedByUser', 'cannot tell'],
+  ])('Microsoft: a change to %s is not passed on', (path, why) => {
+    expect(read(graph('PATCH', `v1.0/${path}`, { body: {} })).refused).toContain(why);
+  });
+  it('an app, device or role can be named by another of its keys', () => {
+    const r = read(graph('DELETE', "v1.0/Applications(appId='x1')/owners/a1/$ref"));
+    expect([r.path, r.refused, r.accounts]).toEqual(["v1.0/applications(appId='x1')/owners/a1/$ref", null, [{ key: 'a1', kind: 'member', segment: 3 }]]);
+    expect(withIds(r, undefined, new Map([[r.accounts[0]!, GUID]])).path).toBe(`v1.0/applications(appId='x1')/owners/${GUID}/$ref`);
+  });
+  it('reads by key in parentheses go on as typed', () => {
+    const r = read(graph('GET', "v1.0/users('ana@corp.test')"));
+    expect([r.path, r.refused]).toEqual(["v1.0/users('ana@corp.test')", null]);
+  });
+
+  it.each([
+    'https://graph.microsoft.com/v1.0/directoryObjects/', 'https://graph.microsoft.com/v1.0/users/a1/manager', 'https://graph.microsoft.com/v1.0/users/a1?x=1',
+    'https://graph.microsoft.com/v1.0/users/../users/a1', 'http://graph.microsoft.com/v1.0/users/a1', 'https://else.example/v1.0/users/a1', 'users/a1', 7, ['x'], { id: 'a1' }, null, '',
+  ])('a member reference that is not one plain address is not passed on: %j', (value) => {
+    expect(read(graph('POST', 'v1.0/groups/g1/members/$ref', REF(value))).refused).toBeTruthy();
+  });
+  it('a member reference is read whatever its collection and letter case', () => {
+    expect(keys(graph('POST', 'v1.0/groups/g1/members/$ref', { body: { '@ODATA.ID': 'https://graph.microsoft.com/beta/groups/a1' } }))).toEqual(['a1']);
+    expect(keys(graph('POST', 'v1.0/groups/g1/members/$ref', { body: { '@id': 'https://graph.microsoft.com/v1.0/$metadata#users/a1' } }))).toEqual(['a1']);
+  });
+  it('every value of a field given twice is read', () => {
+    expect(keys(google('POST', 'admin/datatransfer/v1/transfers', { body: { oldOwnerUserId: '101', old_owner_user_id: '102' } }))).toEqual(['101', '102']);
+  });
+  it('a list of people in a body goes one by one', () => {
+    for (const body of [{ 'members@odata.bind': ['x'] }, { 'Owners@odata.bind': ['x'] }, { 'members@delta': [] }, { members: [] }]) {
+      expect(read(graph('PATCH', 'v1.0/groups/g1', { body })).refused).toContain('is not passed on');
+    }
+    expect(read(graph('POST', 'v1.0/chats', { body: { members: [{ 'user@odata.bind': `https://graph.microsoft.com/v1.0/users/${GUID}` }], 'members@odata.bind': ['x'] } })).refused).toContain('is not passed on');
+    expect(read(graph('POST', 'v1.0/chats', { body: { members: [{ 'user@odata.bind': `https://graph.microsoft.com/v1.0/users/${GUID}` }, { userId: 'a1' }] } })).refused).toContain('user@odata.bind');
+  });
+  it('a field that has to name an account has to be there, as text', () => {
+    expect(read(google('POST', 'admin/datatransfer/v1/transfers', { body: {} })).refused).toContain('oldOwnerUserId');
+    expect(read(google('POST', 'apps/licensing/v1/product/p/sku/s/user', { body: { userId: { a: 1 } } })).refused).toContain('userId');
+    expect(keys(google('POST', 'admin/directory/v1/customer/c/roleassignments', { body: { assignedTo: 102 } }))).toEqual(['102']);
+  });
+  it('a body that is a list is not passed on', () => {
+    expect(read(google('PATCH', `${USER}/ana@corp.test`, { body: [{ suspended: true }] })).refused).toContain('one object');
+    expect(read(graph('POST', 'v1.0/users', { body: [] })).refused).toContain('one object');
+  });
+  it('the account is not named again in the query', () => {
+    for (const name of ['userKey', 'UserKey', 'user_key', 'userKey[]', 'userId']) {
+      expect(read(google('PATCH', `${USER}/ana@corp.test`, { query: { [name]: 'bo@corp.test' } })).refused).toContain('query');
+    }
+    expect(read(google('GET', USER, { query: { userKey: 'bo@corp.test' } })).refused).toBeNull();
+    for (const name of ['$id', 'id', '@odata.id', '@id']) {
+      expect(read(graph('DELETE', 'v1.0/groups/g1/members/$ref', { query: { [name]: 'x' } })).refused).toContain('groups/{id}/members/{memberId}/$ref');
+    }
+  });
+  it('where an event moves to is named too', () => {
+    expect(keys(google('POST', 'calendar/v3/calendars/ana@corp.test/events/e1/move', { query: { destination: 'bo@corp.test' } }))).toEqual(['ana@corp.test', 'bo@corp.test']);
+    expect(keys(google('POST', 'calendar/v3/calendars/ana@corp.test/events/e1/move', { query: { destination: 'primary' } }))).toEqual(['ana@corp.test', null]);
+  });
+});
+
+describe('the method is the method of the call', () => {
+  it.each(['X-HTTP-Method-Override', 'x-http-method', 'X-Method-Override'])('%s is not passed on', (name) => {
+    expect(read(google('POST', USER, { headers: { [name]: 'DELETE' } })).refused).toContain('header');
+    expect(read(graph('GET', 'v1.0/users', { headers: { [name]: 'DELETE' } })).refused).toContain('header');
+  });
+  it('nor is one in the query', () => {
+    expect(read(google('GET', `${USER}/ana@corp.test`, { query: { '$httpMethod': 'DELETE' } })).refused).toContain('query');
+    expect(read(google('POST', `${USER}/ana@corp.test`, { query: { 'x-http-method-override': 'DELETE' } })).refused).toContain('query');
+  });
+  it('only the documented methods change anything', () => {
+    expect(read(graph('MERGE', 'v1.0/users/ana@corp.test')).refused).toContain('MERGE');
+  });
+});
+
+describe('what counts as an action', () => {
+  it('a change, and a read of codes, passwords or grants', () => {
+    expect(read(google('GET', `${USER}/ana@corp.test`)).acts).toBe(false);
+    expect(read(google('GET', `${USER}/ana@corp.test/tokens`)).acts).toBe(true);
+    expect(read(graph('GET', 'v1.0/users/ana@corp.test/Authentication/methods')).acts).toBe(true);
+    expect(read(graph('GET', 'v1.0/users/ana@corp.test', { query: { $expand: 'authentication' } }))).toMatchObject({ acts: true, accounts: [{ key: 'ana@corp.test' }] });
+    expect(read(graph('GET', 'v1.0/users/ana@corp.test/messages')).acts).toBe(false);
+  });
+  it.each([
+    "users('ana@corp.test')/authentication/methods", 'groups/g1/members/a1/authentication/methods', 'directoryObjects/a1/microsoft.graph.user/authentication',
+    'users/a1/manager/authentication/methods', "users('a1')/oauth2PermissionGrants", 'groups/g1/members/a1/oauth2PermissionGrants', 'users/a1/drive/createdByUser/authentication/methods',
+  ])('such a read of %s has to use the plain path', (path) => {
+    expect(read(graph('GET', `v1.0/${path}`)).refused).toContain('/users/{id}/authentication');
+  });
+  it('and one for everybody at once is not passed on', () => {
+    expect(read(graph('GET', 'v1.0/users', { query: { $expand: 'authentication($expand=methods)' } })).refused).toContain('one person at a time');
+    expect(read(graph('GET', 'v1.0/users', { query: { expand: ['oauth2PermissionGrants'] } })).refused).toContain('one person at a time');
+  });
+
+  it.each([
+    ['google', 'DELETE', `${USER}/a`, undefined, true], ['google', 'PATCH', `${USER}/a`, { suspended: true }, true], ['google', 'PUT', `${USER}/a`, { archived: 'true' }, true],
+    ['google', 'PATCH', `${USER}/a`, { Suspended: true }, true], ['google', 'PATCH', `${USER}/a`, { suspended: false }, false], ['google', 'PATCH', `${USER}/a`, { orgUnitPath: '/' }, false],
+    ['google', 'DELETE', `${USER}/a/aliases/b`, undefined, false],
+    ['microsoft', 'DELETE', 'v1.0/users/a', undefined, true], ['microsoft', 'DELETE', 'v1.0/directoryObjects/a', undefined, true],
+    ['microsoft', 'PATCH', 'v1.0/users/a', { AccountEnabled: false }, true], ['microsoft', 'PATCH', 'v1.0/users/a', { accountEnabled: true }, false],
+    ['microsoft', 'DELETE', 'v1.0/users/a/manager/$ref', undefined, false],
+  ] as const)('%s %s %s %j takes access away: %s', (provider, method, path, body, expected) => {
+    expect(read(readRelayed({ provider, method, path, body })).removesAccess).toBe(expected);
+  });
+});
+
+describe('what Helios keeps a copy of', () => {
+  it.each([
+    ['google', USER, 'users'], ['google', `${USER}/a`, 'user'], ['google', `${USER}/a/aliases/b`, null],
+    ['google', 'admin/directory/v1/groups', 'groups'], ['google', 'admin/directory/v1/groups/g', 'group'], ['google', 'admin/directory/v1/groups/g/members', 'members'],
+    ['google', 'admin/directory/v1/groups/g/members/a', 'member'], ['google', 'gmail/v1/users/a/messages', null],
+    ['microsoft', 'v1.0/users', 'users'], ['microsoft', 'beta/users/delta', 'users'], ['microsoft', 'v1.0/users/a', 'user'], ['microsoft', 'v1.0/users/a/messages', null],
+    ['microsoft', 'v1.0/users/a/memberOf', null], ['microsoft', 'v1.0/groups', 'groups'], ['microsoft', 'v1.0/groups/g', 'group'], ['microsoft', 'v1.0/groups/g/members', null],
+    ['microsoft', 'v1.0/groups/g/members/a/$ref', 'member'], ['microsoft', 'v1.0/groups/g/members/$ref', 'members'], ['microsoft', 'v1.0/groups/g/owners/a/$ref', null],
+  ] as const)('%s %s is about %s', (provider, path, about) => {
+    expect(read(readRelayed({ provider, method: 'GET', path })).about).toBe(about);
+  });
+});
+
+describe('withIds', () => {
+  it('puts the id in the path where the vendor takes one, and in a reference', () => {
+    const r = read(graph('DELETE', 'v1.0/groups/g1/members/ana@corp.test/$ref'));
+    expect(withIds(r, undefined, new Map([[r.accounts[0]!, GUID]])).path).toBe(`v1.0/groups/g1/members/${GUID}/$ref`);
+    const body = { '@odata.id': 'https://graph.microsoft.com/v1.0/users/ana@corp.test' };
+    const add = read(graph('POST', 'v1.0/groups/g1/members/$ref', { body }));
+    expect(withIds(add, body, new Map([[add.accounts[0]!, GUID]]))).toEqual({
+      path: 'v1.0/groups/g1/members/$ref', body: { '@odata.id': `https://graph.microsoft.com/v1.0/directoryObjects/${GUID}` },
+    });
+    const change = read(google('PATCH', `${USER}/ana%40corp.test/`, { body: {} }));
+    expect(withIds(change, {}, new Map([[change.accounts[0]!, '101']])).path).toBe(`${USER}/101/`);
+  });
+  it('leaves an address where only an address is taken, and an id as it was typed', () => {
+    for (const path of ['gmail/v1/users/ana@corp.test/settings/vacation', 'apps/licensing/v1/product/p/sku/s/user/ana@corp.test', 'calendar/v3/calendars/ana@corp.test']) {
+      const r = read(google('PUT', path, { body: {} }));
+      expect(withIds(r, {}, new Map([[r.accounts[0]!, '101']])).path).toBe(path);
+    }
+    const typed = read(graph('PATCH', `v1.0/users/${GUID.toUpperCase()}`, { body: {} }));
+    expect(withIds(typed, {}, new Map([[typed.accounts[0]!, GUID]])).path).toBe(`v1.0/users/${GUID.toUpperCase()}`);
+  });
+});

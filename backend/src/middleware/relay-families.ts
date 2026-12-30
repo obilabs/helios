@@ -69,6 +69,7 @@ export const GOOGLE_FAMILIES: RelayFamily[] = [
   { path: `${DIRECTORY}/groups/{group}/members/{member}`, body: ['email', 'id'] },
   // Directory: the customer
   { path: `${DIRECTORY}/customers/{any}` },
+  { path: `${DIRECTORY}/customers/{any}/chrome/**` },
   { path: `${CUSTOMER}/orgunits|schemas|domains|domainaliases|resources|chrome/**` },
   { path: `${CUSTOMER}/devices/chromeos/**` },
   { path: `${CUSTOMER}/devices/chromeos:batchChangeStatus` },
@@ -112,7 +113,7 @@ const OF_A_USER = [
   'calendar', 'calendars', 'calendarGroups', 'calendarView', 'events', 'contacts', 'contactFolders',
   // Files, tasks, meetings and settings
   'drive', 'drives', 'onenote', 'todo', 'planner', 'onlineMeetings', 'presence', 'teamwork', 'settings', 'employeeExperience', 'activities',
-  'photo', 'photos', 'extensions', 'onPremisesSyncBehavior', 'managedAppRegistrations', 'managedDevices', 'licenseDetails',
+  'profile', 'followedSites', 'photo', 'photos', 'extensions', 'onPremisesSyncBehavior', 'managedAppRegistrations', 'managedDevices', 'licenseDetails',
 ].join('|');
 
 /** What a group has of its own in Graph. */

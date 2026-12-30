@@ -35,6 +35,9 @@ run('Ordinary calls through the relays (real database)', () => {
     const role = randomUUID();
     const device = randomUUID();
     const gone = randomUUID();
+    vendors.deleted.push({
+      id: gone, userPrincipalName: `${gone.replace(/-/g, '')}former@${domain}`, mail: null, displayName: 'former', proxyAddresses: [], accountEnabled: false,
+    });
     const values: Record<string, string> = {
       domain, member: member.email, Member: member.email.replace('member', 'Member'), 'member%': encodeURIComponent(member.email), 'member.id': member.google,
       unsynced: unsynced.email, 'unsynced%': encodeURIComponent(unsynced.email), 'unsynced.id': unsynced.google,

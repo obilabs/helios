@@ -70,6 +70,9 @@ const WITH_BODY = new Set(['POST', 'PUT', 'PATCH']);
 const NAMES_IN_QUERY = new Set(['userkey', 'memberkey', 'groupkey', 'userid', 'assignedto', 'oldowneruserid', 'calendarid']);
 const REFERENCES = 'https://graph.microsoft.com/v1.0/directoryObjects/{id}';
 
+/** Where Graph also takes a key in parentheses: applications(appId='...') is applications/{id}. */
+const TAKES_OTHER_KEYS = /^(applications|servicePrincipals|devices|directoryRoles)(\([^()\/]+\))$/i;
+
 interface Segment { raw: string; text: string }
 
 /** The parts of a path, decoded once, or null when it has no single plain reading. */
@@ -173,6 +176,7 @@ type Found = { value: string; holder: Record<string, unknown>; field: string };
 function valuesAt(body: unknown, where: string): Found[] {
   // "user@bind" is one name; a dot separates levels.
   const steps = where.split('.');
+  const eachOfAList = steps.some((step) => step.endsWith('[]'));
   let at: unknown[] = [body];
   for (const [i, step] of steps.entries()) {
     const list = step.endsWith('[]');
@@ -181,12 +185,14 @@ function valuesAt(body: unknown, where: string): Found[] {
     const found: Found[] = [];
     for (const holder of at) {
       if (!holder || typeof holder !== 'object' || Array.isArray(holder)) continue;
+      const before = found.length;
       for (const [field, value] of Object.entries(holder)) {
         if (fieldName(field) !== name || value === null || value === undefined || value === '') continue;
         if (i < steps.length - 1) next.push(...(Array.isArray(value) ? value : [value]));
         else if (typeof value === 'string' || typeof value === 'number') found.push({ value: String(value), holder: holder as Record<string, unknown>, field });
         else throw new Refused(`"${field}" must be the id or address of one account.`);
       }
+      if (eachOfAList && i === steps.length - 1 && found.length === before) throw new Refused(`Name each member with ${step.replace('@bind', '@odata.bind')}.`);
     }
     if (i === steps.length - 1) return found;
     at = next;
@@ -247,6 +253,8 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
   const version = versioned ? all[0]?.raw.toLowerCase() : undefined;
   const known = !versioned || version === 'v1.0' || version === 'beta';
   const segments = versioned ? all.slice(1) : all;
+  const otherKey = versioned ? TAKES_OTHER_KEYS.exec(segments[0]?.raw ?? '') : null;
+  if (otherKey) segments.splice(0, 1, ...otherKey.slice(1).map((raw) => ({ raw, text: raw })));
   const found = known && segments.length > 0 ? match(provider, segments) : null;
   const changes = !READS.has(method);
 
@@ -272,7 +280,8 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
   } else if (all.some(({ raw }) => encodesPlainText(raw))) {
     return { ok: false, message: PLAIN_PATH };
   }
-  const addressOf = (parts: string[], end = '') => [...(versioned && all.length ? [known ? version! : all[0]!.raw] : []), ...parts].join('/') + end;
+  const addressOf = (parts: string[], end = '') =>
+    [...(versioned && all.length ? [known ? version! : all[0]!.raw] : []), ...(otherKey ? [parts.slice(0, 2).join(''), ...parts.slice(2)] : parts)].join('/') + end;
   reading.path = addressOf(sent, call.path.endsWith('/') ? '/' : '');
   if (!sentAsWritten(reading.path)) return { ok: false, message: PLAIN_PATH };
 
@@ -297,7 +306,8 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
         if (family?.path === 'users/{user}') reading.acts = true;
         else refuse('Read this for one person at a time: /users/{id}/authentication or /users/{id}/oauth2PermissionGrants.');
       }
-      if (!family && (words.includes('authentication') || (words[0] === 'users' && words.includes('oauth2permissiongrants')))) {
+      const beneathSomeone = words.includes('authentication') || (/^(users|groups)$/.test(words[0] ?? '') && words.includes('oauth2permissiongrants'));
+      if (beneathSomeone && !family?.secret && words[0] !== 'me') {
         refuse('Read this with a plain path: /users/{id}/authentication or /users/{id}/oauth2PermissionGrants.');
       }
     }
@@ -311,7 +321,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
       const beyond = graphWords(segments.slice(found!.restAt));
       if (beyond.some((word) => LEADS_TO_PEOPLE.has(word))) refuse(NOT_LISTED);
       const lists = WITH_BODY.has(method) && body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body) : [];
-      const list = lists.find((name) => PEOPLE_IN_BODY.has(baseName(name)) && !family.body?.some((b) => b.startsWith(`${baseName(name)}[]`)));
+      const list = lists.find((name) => PEOPLE_IN_BODY.has(baseName(name)) && !family.body?.some((b) => b.startsWith(`${fieldName(name)}[]`)));
       if (list) refuse(`${list} is not passed on. Create or change the group, then add each member with groups/{id}/members/$ref.`);
       if (family.path.endsWith('$ref') && query.some(([name]) => /^[$@]?(odata\.)?id$/i.test(name))) {
         refuse('Remove a member with groups/{id}/members/{memberId}/$ref.');
@@ -344,11 +354,11 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
       if (!kind) continue;
       const self = provider === 'google' && (/^me$/i.test(text) || (kind === 'calendar' && /^primary$/i.test(text)));
       if (!self && kind !== 'calendar' && !isAccountKey(provider, text)) { refuse('Name the account by its id or its address.'); continue; }
-      reading.accounts.push({ key: self ? null : text, kind, ...(takesId ? { segment: at + (versioned ? 1 : 0) } : {}) });
+      reading.accounts.push({ key: self ? null : text, kind, ...(takesId ? { segment: at + (versioned ? 1 : 0) - (otherKey ? 1 : 0) } : {}) });
     }
     if (family.asSubject && changes) {
       const destination = query.find(([name]) => /^destination$/i.test(name))?.[1];
-      if (destination !== undefined) reading.accounts.push({ key: String(destination), kind: 'calendar' });
+      if (destination !== undefined) reading.accounts.push({ key: /^primary$/i.test(String(destination)) ? null : String(destination), kind: 'calendar' });
     }
     if (WITH_BODY.has(method) && !Array.isArray(body)) {
       try {

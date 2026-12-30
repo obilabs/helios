@@ -270,12 +270,16 @@ run('Groups on core (real database)', () => {
     });
 
     it('a group member path through a proxy names the member, and the owner is refused for an admin', async () => {
-      const { proxyPathTarget } = await import('../../middleware/proxy-paths.js');
+      const { readRelayed } = await import('../../middleware/relay-reading.js');
+      const named = (method: string, path: string, body?: unknown) => {
+        const reading = readRelayed({ provider: 'google', method, path, body });
+        return reading.ok ? reading.accounts[0]!.key : null;
+      };
       const { checkProxyTargets } = await import('../../lib/account-guard.js');
       const paths = [
-        proxyPathTarget('google', 'DELETE', `admin/directory/v1/groups/team%40${domain}/members/owner%40${domain}`),
-        proxyPathTarget('google', 'POST', `admin/directory/v1/groups/team%40${domain}/members`, { email: email('owner') }),
-        proxyPathTarget('google', 'PATCH', `admin/directory/v1/groups/team%40${domain}/members/${email('owner')}`),
+        named('DELETE', `admin/directory/v1/groups/team%40${domain}/members/owner%40${domain}`),
+        named('POST', `admin/directory/v1/groups/team%40${domain}/members`, { email: email('owner') }),
+        named('PATCH', `admin/directory/v1/groups/team%40${domain}/members/${email('owner')}`),
       ];
       for (const path of paths) {
         expect(path).toBe(email('owner'));

@@ -29,6 +29,8 @@ export function relayVendors() {
   const sent: SentCall[] = [];
   const google: RelayGoogleUser[] = [];
   const microsoft: RelayMicrosoftUser[] = [];
+  /** Accounts deleted at Microsoft that can be restored. */
+  const deleted: RelayMicrosoftUser[] = [];
   /** Mobile devices at Google: the resource id, and the addresses of the people on it. */
   const mobile = new Map<string, string[]>();
   /** Answers given instead of the usual one: the first whose test matches `METHOD url`. */
@@ -97,6 +99,11 @@ export function relayVendors() {
       }
       if (/^\/(messages|memberOf)$/i.test(user[2]) && method === 'GET') return { status: 200, data: { value: [{ id: `one-of-${user[2].slice(1)}` }] } };
     }
+    const item = path.match(/^directory\/deletedItems\/([0-9a-f-]{36})$/i);
+    if (item && method === 'GET') {
+      const found = deleted.find((u) => same(u.id, item[1]!));
+      return found ? { status: 200, data: { '@odata.type': '#microsoft.graph.user', ...found } } : gone;
+    }
     if (/^groups$/i.test(path) && method === 'POST') return { status: 201, data: { id: '99999999-0000-4000-8000-000000000002', ...body } };
     if (method === 'GET' || method === 'POST') return { status: 200, data: { asked: `${method} ${path}` } };
     return { status: 204, data: '' };
@@ -129,7 +136,7 @@ export function relayVendors() {
   });
 
   return {
-    sent, google, microsoft, mobile, instead, http,
+    sent, google, microsoft, deleted, mobile, instead, http,
     clear: () => { sent.length = 0; instead.length = 0; },
     privateKey: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
   };
