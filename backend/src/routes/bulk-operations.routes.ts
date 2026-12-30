@@ -113,6 +113,7 @@ function unknownOperationType(operationType: unknown): string | null {
  * @openapi
  * /api/v1/bulk/upload:
  *   post:
+ *     operationId: upload_bulk_operation_file
  *     summary: Upload and validate CSV file
  *     description: Upload a CSV file for bulk operations. Returns validated and transformed data.
  *     tags: [Bulk Operations]
@@ -224,6 +225,7 @@ router.post('/upload', requirePermission('admin:full'), upload.single('file'), r
  * @openapi
  * /api/v1/bulk/preview:
  *   post:
+ *     operationId: preview_bulk_operation
  *     summary: Preview bulk operation changes
  *     description: Preview changes before executing a bulk operation.
  *     tags: [Bulk Operations]
@@ -302,8 +304,11 @@ router.post('/preview', requirePermission('admin:full'), refuseOldNames, async (
  * @openapi
  * /api/v1/bulk/execute:
  *   post:
+ *     operationId: execute_bulk_operation
  *     summary: Execute bulk operation
- *     description: Queue a bulk operation for background processing.
+ *     description: >-
+ *       Creates, updates or suspends many people, or adds them to or removes them from groups,
+ *       one per row of `items`. The rows are queued and carried out in the background.
  *     tags: [Bulk Operations]
  *     security:
  *       - SessionCookie: []
@@ -515,6 +520,7 @@ router.get('/history', requirePermission('admin:full'), async (req: Request, res
  * @openapi
  * /api/v1/bulk/template/{operation_type}:
  *   get:
+ *     operationId: download_bulk_csv_template
  *     summary: Download CSV template
  *     description: Download a CSV template for a specific operation type.
  *     tags: [Bulk Operations]
@@ -562,6 +568,7 @@ router.get('/template/:operation_type', requirePermission('admin:full'), (req: R
  * @openapi
  * /api/v1/bulk/export:
  *   post:
+ *     operationId: export_bulk_data
  *     summary: Export data to CSV
  *     description: Export data array to a CSV file.
  *     tags: [Bulk Operations]
@@ -742,7 +749,7 @@ router.get('/templates', requirePermission('admin:full'), async (req: Request, r
  * @openapi
  * /api/v1/bulk/templates/{id}:
  *   get:
- *     summary: Get template by ID
+ *     summary: Get a bulk operation template
  *     description: Get a single bulk operation template by ID.
  *     tags: [Bulk Operations]
  *     security:
@@ -791,7 +798,7 @@ router.get('/templates/:id', requirePermission('admin:full'), async (req: Reques
  * @openapi
  * /api/v1/bulk/templates/{id}:
  *   put:
- *     summary: Update template
+ *     summary: Update a bulk operation template
  *     description: Update a bulk operation template.
  *     tags: [Bulk Operations]
  *     security:
@@ -854,8 +861,9 @@ router.put('/templates/:id', requirePermission('admin:full'), refuseOldNames, as
  * @openapi
  * /api/v1/bulk/templates/{id}:
  *   delete:
- *     summary: Delete template
- *     description: Delete a bulk operation template.
+ *     summary: Delete a bulk operation template
+ *     description: >-
+ *       Deletes the template permanently. Bulk operations already run are not affected.
  *     tags: [Bulk Operations]
  *     security:
  *       - SessionCookie: []
@@ -899,6 +907,7 @@ router.delete('/templates/:id', requirePermission('admin:full'), async (req: Req
  * @openapi
  * /api/v1/bulk/sync/users:
  *   post:
+ *     operationId: update_users_with_google_sync
  *     summary: Bulk update users with Google Workspace sync
  *     description: >-
  *       Update people in Helios and in their linked Google Workspace accounts,

@@ -207,6 +207,18 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   org unit they had then. If they came back in between and were offboarded
   again, it is the snapshot from before the second offboarding. The address is
   the last one the account had.
+- **The API reference and the assistant tools are complete in the
+  published image.** `/api/v1/docs` and `/api/v1/openapi.json` showed no
+  endpoints there, and `GET /api/v1/mcp/tools` listed no tools. Who may use them
+  has not changed.
+- **Every assistant (MCP) tool has a new name, and no two share one.** Several
+  tools had the same name before, and only the first of them could be called.
+  A name now says what the tool does and to what, for example
+  `helios_list_microsoft_groups`, `helios_delete_signature_template` and
+  `helios_delete_bulk_template`. The old names are gone. Read the list again
+  (`GET /api/v1/mcp/tools`), and change any saved prompt or script that names a
+  tool. A tool also refuses a call without an input it needs, and one whose id
+  is the address of something else.
 - **A linked Google Workspace or Microsoft 365 account is looked up before it
   is saved.** Run a directory sync after the upgrade: Helios then also knows
   each account by its aliases and proxy addresses.
@@ -511,8 +523,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `first_name`, `last_name`, `role`, `department` and `job_title_name`. A
     file with an old column name is refused with the new name.
   - The assistant (MCP) tools made from these routes take the same new argument
-    names, also for what was in the path (`person_id`). The tool names do not
-    change.
+    names, also for what was in the path (`person_id`).
 - **An offboarding names one person.** `POST /api/v1/lifecycle/offboard` reads
   `person_id`, and `person_id`, `person_email` and `email` inside `config` and
   `config_overrides`: all that are sent must be the same person, or the answer
@@ -593,13 +604,11 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `platform_accounts_created`, `platform_accounts_updated`,
     `platform_accounts_removed`, `groups_created`, `groups_updated`,
     `org_units_created`, `platform_account_count` and `group_count`.
-  - Assistant (MCP) tools: the arguments of `helios_create_setup`,
-    `helios_create_test_connection`, `helios_create_users`,
-    `helios_get_building`, `helios_get_calendar`, `helios_create_enable`,
-    `helios_create_disable`, `helios_create_connect`, `helios_create_test`,
-    `helios_create_license`, `helios_delete_license` and `helios_get_user` (the
-    people who hold a licence) are renamed the same way. The tool names do not
-    change.
+  - Assistant (MCP) tools: the arguments of the tools for setting up and
+    testing Google Workspace and Microsoft 365, creating a Google Workspace
+    user, listing buildings and calendar resources, turning a module on or off,
+    a Microsoft user's licences and the people who hold a licence are renamed
+    the same way.
   - Not changed: the Google proxy (`/google/*`) and the Microsoft Graph relay
     pass on Google's and Microsoft's own field names.
 - **The people directory, My Profile, the organization chart and the signed-in
@@ -641,8 +650,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     under the old names is not read: an administrator starts in the admin view
     until they switch again.
   - The assistant (MCP) tools made from these routes take the same new argument
-    names, also for what was in the path (`person_id`). The tool names do not
-    change.
+    names, also for what was in the path (`person_id`).
 - **The lifecycle routes use snake_case field names**: onboarding and
   offboarding templates, runs, scheduled actions, logs and the dashboards.
   Permissions do not change. A request that still uses an old name is refused
@@ -695,11 +703,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     figures are snake_case (`active_onboardings`, `overdue_tasks`,
     `pending_requests`, `team_onboardings`, `my_tasks`, `upcoming_starts` and
     the others).
-  - Assistant (MCP) tools: the arguments of
-    `helios_list_onboarding_templates`, `helios_list_offboarding_templates`,
-    `helios_create_onboard`, `helios_create_offboard`,
-    `helios_list_scheduled_actions` and `helios_list_logs` are renamed the same
-    way. The tool names do not change.
+  - Assistant (MCP) tools: the arguments of the onboarding, offboarding,
+    scheduled action and lifecycle log tools are renamed the same way.
 - **The security routes use snake_case field names**: two-factor status,
   connected apps, the app register, sign-in activity, Mail Search, external
   sharing, initial passwords and the Google sign-in settings. Permissions and
@@ -738,8 +743,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `/settings/google-sign-in` answers `client_id`, `redirect_uri`, `project_id`
     and `updated_at`.
   - The assistant (MCP) tools made from these routes take the same new argument
-    names, also for what was in the path (`client_id`, `file_id`). The tool
-    names do not change.
+    names, also for what was in the path (`client_id`, `file_id`).
   - Not changed: the details stored with an audit or security event keep the
     names they were written with.
 - **Bulk operations use snake_case names**: the CSV columns, the requests and
@@ -771,8 +775,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `bulk_operation_id`, `organization_id`, `total_items`, `processed_items`,
     `success_count` and `failure_count`; the organization-wide ones have
     `operation_id`. Event names do not change.
-  - Assistant tools: the names do not change, but the arguments of the bulk
-    ones do, as above (for example `operation_type`).
+  - Assistant tools: the arguments of the bulk ones change as above (for
+    example `operation_type`).
   - Let running bulk operations finish before updating. One still waiting in
     the queue from an earlier build does not run. A template saved by an
     earlier build with old column names loads, but running it is refused with

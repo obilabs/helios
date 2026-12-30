@@ -274,6 +274,13 @@ test.describe('First-run: setup wizard and login form', () => {
       headers: { 'X-CSRF-Token': csrf!.value },
     });
     expect(accepted.status()).toBe(200);
+
+    // The API reference and the assistant tools, as this image serves them. That
+    // they are complete is backend/scripts/check-api-document.mjs.
+    const document = await (await page.request.get('/api/v1/openapi.json')).json();
+    expect(Object.keys(document.paths).length).toBeGreaterThan(0);
+    const tools = await page.request.get('/api/v1/mcp/tools');
+    expect((await tools.json()).data.length).toBeGreaterThan(0);
   });
 
   test('an account an admin creates with a password can sign in through the form', async ({

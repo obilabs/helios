@@ -676,6 +676,7 @@ router.patch('/:id', requirePermission('admin:full'), refuseOldNames, async (req
  * @openapi
  * /organization/api-keys/{id}:
  *   delete:
+ *     operationId: revoke_api_key
  *     summary: Revoke an API key
  *     description: |
  *       Revokes the key; it stays listed, revoked. Revoking a key already

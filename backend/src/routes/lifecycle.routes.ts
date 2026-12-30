@@ -354,6 +354,8 @@ router.put('/onboarding-templates/:id', requirePermission('admin:full'), refuseO
  * /api/v1/lifecycle/onboarding-templates/{id}:
  *   delete:
  *     summary: Delete onboarding template
+ *     description: >-
+ *       Deletes the template permanently. People already onboarded with it are not affected.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -533,6 +535,10 @@ router.put('/offboarding-templates/:id', requirePermission('admin:full'), refuse
  * /api/v1/lifecycle/offboarding-templates/{id}:
  *   delete:
  *     summary: Delete offboarding template
+ *     description: >-
+ *       Deletes the template permanently. People already offboarded with it are not affected.
+ *       A scheduled offboarding that still has to run with it fails, and does nothing more:
+ *       cancel it, or schedule it again with another template.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -567,8 +573,11 @@ router.delete('/offboarding-templates/:id', requirePermission('admin:full'), asy
  * @openapi
  * /api/v1/lifecycle/onboard:
  *   post:
+ *     operationId: onboard_person
  *     summary: Onboard a new user
- *     description: Onboard a new user immediately or schedule for later.
+ *     description: >-
+ *       Creates a person's accounts now or at a scheduled time: in Helios and, as the template
+ *       says, in Google Workspace and Microsoft 365.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -731,9 +740,13 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
  * @openapi
  * /api/v1/lifecycle/offboard:
  *   post:
+ *     operationId: offboard_person
  *     summary: Offboard a user
  *     description: |
- *       Offboard a person now or schedule it for later. `steps_skipped` holds the
+ *       Takes a person's access away, now or at a scheduled time. As the settings or the
+ *       template say, it hands over their files and mail, removes them from groups,
+ *       resets the password, signs their devices out, and suspends or deletes the
+ *       account. `steps_skipped` holds the
  *       steps nobody asked for and those that could not be done; for the second
  *       kind `errors` says why.
  *       Some settings are stored but not carried out, and cannot be turned on
@@ -953,6 +966,7 @@ router.get('/scheduled-actions', requirePermission('lifecycle:read'), refuseOldA
  * @openapi
  * /api/v1/lifecycle/scheduled-actions/pending-approval:
  *   get:
+ *     operationId: list_lifecycle_actions_pending_approval
  *     summary: Get actions pending approval
  *     tags: [Lifecycle]
  *     security:
@@ -1073,6 +1087,9 @@ router.put('/scheduled-actions/:id', requirePermission('admin:full'), refuseReti
  * /api/v1/lifecycle/scheduled-actions/{id}/approve:
  *   post:
  *     summary: Approve scheduled action
+ *     description: >-
+ *       Lets an action that needs approval run at its scheduled time. An offboarding then
+ *       suspends or deletes the person's accounts as its settings say.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -1119,6 +1136,8 @@ router.post('/scheduled-actions/:id/approve', requirePermission('admin:full'), a
  * /api/v1/lifecycle/scheduled-actions/{id}/reject:
  *   post:
  *     summary: Reject scheduled action
+ *     description: >-
+ *       Cancels an action that is waiting to run, with a reason, so it is not carried out.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -1171,7 +1190,11 @@ router.post('/scheduled-actions/:id/reject', requirePermission('admin:full'), as
  * @openapi
  * /api/v1/lifecycle/scheduled-actions/{id}:
  *   delete:
+ *     operationId: cancel_lifecycle_scheduled_action
  *     summary: Cancel scheduled action
+ *     description: >-
+ *       Cancels an onboarding or offboarding that is still waiting to run, so it is not carried
+ *       out. It stays listed as cancelled.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -1628,6 +1651,8 @@ router.patch('/requests/:id', requirePermission('admin:full'), async (req: Reque
  * /api/v1/lifecycle/requests/{id}/approve:
  *   post:
  *     summary: Approve a lifecycle request
+ *     description: >-
+ *       Approves a pending request and creates the tasks of its template.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -1674,6 +1699,8 @@ router.post('/requests/:id/approve', requirePermission('admin:full'), async (req
  * /api/v1/lifecycle/requests/{id}/reject:
  *   post:
  *     summary: Reject a lifecycle request
+ *     description: >-
+ *       Rejects a pending request. No tasks are created.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -1724,7 +1751,11 @@ router.post('/requests/:id/reject', requirePermission('admin:full'), async (req:
  * @openapi
  * /api/v1/lifecycle/requests/{id}:
  *   delete:
+ *     operationId: cancel_lifecycle_request
  *     summary: Cancel a lifecycle request
+ *     description: >-
+ *       Marks the request cancelled; it stays listed. Accounts and tasks already made for it are
+ *       not undone.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -1837,6 +1868,7 @@ router.get('/tasks', requirePermission('lifecycle:read'), async (req: Request, r
  * @openapi
  * /api/v1/lifecycle/tasks/my:
  *   get:
+ *     operationId: list_my_lifecycle_tasks
  *     summary: Get my assigned tasks
  *     tags: [Lifecycle]
  *     security:
@@ -1904,6 +1936,7 @@ router.get('/tasks/counts', requirePermission('lifecycle:read'), async (req: Req
  * @openapi
  * /api/v1/lifecycle/tasks/overdue:
  *   get:
+ *     operationId: list_overdue_lifecycle_tasks
  *     summary: Get overdue tasks
  *     tags: [Lifecycle]
  *     security:
@@ -2036,6 +2069,8 @@ router.post('/tasks/:id/complete', async (req: Request, res: Response) => {
  * /api/v1/lifecycle/tasks/{id}/skip:
  *   post:
  *     summary: Skip a lifecycle task
+ *     description: >-
+ *       Closes the task without doing it.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -2525,6 +2560,7 @@ router.get('/dashboard', requirePermission('lifecycle:read'), async (req: Reques
  * @openapi
  * /api/v1/lifecycle/templates/{id}/preview-tasks:
  *   get:
+ *     operationId: preview_lifecycle_template_tasks
  *     summary: Preview tasks that would be generated from a template
  *     tags: [Lifecycle]
  *     security:

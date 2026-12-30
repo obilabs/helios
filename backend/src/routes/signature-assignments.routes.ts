@@ -105,7 +105,7 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
  * @openapi
  * /api/v1/signatures/v2/assignments/{id}:
  *   get:
- *     summary: Get assignment by ID
+ *     summary: Get a signature assignment
  *     tags: [Signature Assignments]
  *     security:
  *       - SessionCookie: []
@@ -236,7 +236,7 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
  * @openapi
  * /api/v1/signatures/v2/assignments/{id}:
  *   put:
- *     summary: Update assignment
+ *     summary: Update a signature assignment
  *     tags: [Signature Assignments]
  *     security:
  *       - SessionCookie: []
@@ -294,7 +294,10 @@ router.put('/:id', requirePermission('signatures:write'), async (req: Request, r
  * @openapi
  * /api/v1/signatures/v2/assignments/{id}:
  *   delete:
- *     summary: Delete assignment
+ *     summary: Delete a signature assignment
+ *     description: >-
+ *       Deletes the rule permanently. The next signature sync gives the people it covered the
+ *       signature of their next matching rule, or none.
  *     tags: [Signature Assignments]
  *     security:
  *       - SessionCookie: []
@@ -347,6 +350,7 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
  * @openapi
  * /api/v1/signatures/v2/assignments/user/{user_id}/effective:
  *   get:
+ *     operationId: get_user_effective_signature
  *     summary: Get effective signature for user
  *     description: Get the resolved signature assignment for a specific user.
  *     tags: [Signature Assignments]
@@ -395,6 +399,7 @@ router.get('/user/:user_id/effective', requirePermission('signatures:read'), asy
  * @openapi
  * /api/v1/signatures/v2/assignments/effective/all:
  *   get:
+ *     operationId: list_effective_signatures
  *     summary: Get all effective signatures
  *     description: Get effective signatures for all users in the organization.
  *     tags: [Signature Assignments]
@@ -494,6 +499,7 @@ router.post('/preview', requirePermission('signatures:read'), async (req: Reques
  * @openapi
  * /api/v1/signatures/v2/assignments/targets/{type}:
  *   get:
+ *     operationId: list_signature_assignment_targets
  *     summary: Get targets by type
  *     description: Get available assignment targets for a specific type.
  *     tags: [Signature Assignments]

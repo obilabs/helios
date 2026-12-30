@@ -106,7 +106,7 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
  * @openapi
  * /api/v1/signatures/campaigns/{campaign_id}:
  *   get:
- *     summary: Get campaign by ID
+ *     summary: Get a signature campaign
  *     tags: [Signature Campaigns]
  *     security:
  *       - SessionCookie: []
@@ -260,7 +260,7 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
  * @openapi
  * /api/v1/signatures/campaigns/{campaign_id}:
  *   put:
- *     summary: Update campaign
+ *     summary: Update a signature campaign
  *     tags: [Signature Campaigns]
  *     security:
  *       - SessionCookie: []
@@ -356,7 +356,10 @@ router.put('/:campaign_id', requirePermission('signatures:write'), async (req: R
  * @openapi
  * /api/v1/signatures/campaigns/{campaign_id}:
  *   delete:
- *     summary: Delete campaign
+ *     summary: Delete a signature campaign
+ *     description: >-
+ *       Deletes the campaign and its assignments permanently. An active campaign has to be
+ *       cancelled first.
  *     tags: [Signature Campaigns]
  *     security:
  *       - SessionCookie: []
@@ -412,7 +415,10 @@ router.delete('/:campaign_id', requirePermission('signatures:delete'), async (re
  * @openapi
  * /api/v1/signatures/campaigns/{campaign_id}/launch:
  *   post:
- *     summary: Launch campaign
+ *     summary: Launch a signature campaign
+ *     description: >-
+ *       Makes a draft or scheduled campaign active, or schedules it when its start date has not
+ *       come.
  *     tags: [Signature Campaigns]
  *     security:
  *       - SessionCookie: []
@@ -466,7 +472,7 @@ router.post('/:campaign_id/launch', requirePermission('signatures:write'), async
  * @openapi
  * /api/v1/signatures/campaigns/{campaign_id}/pause:
  *   post:
- *     summary: Pause campaign
+ *     summary: Pause a signature campaign
  *     tags: [Signature Campaigns]
  *     security:
  *       - SessionCookie: []
@@ -508,7 +514,7 @@ router.post('/:campaign_id/pause', requirePermission('signatures:write'), async 
  * @openapi
  * /api/v1/signatures/campaigns/{campaign_id}/resume:
  *   post:
- *     summary: Resume campaign
+ *     summary: Resume a signature campaign
  *     tags: [Signature Campaigns]
  *     security:
  *       - SessionCookie: []
@@ -550,7 +556,9 @@ router.post('/:campaign_id/resume', requirePermission('signatures:write'), async
  * @openapi
  * /api/v1/signatures/campaigns/{campaign_id}/cancel:
  *   post:
- *     summary: Cancel campaign
+ *     summary: Cancel a signature campaign
+ *     description: >-
+ *       Ends the campaign for good: a cancelled campaign cannot be launched or resumed.
  *     tags: [Signature Campaigns]
  *     security:
  *       - SessionCookie: []
@@ -719,7 +727,10 @@ router.post('/:campaign_id/assignments', requirePermission('signatures:write'), 
  * @openapi
  * /api/v1/signatures/campaigns/{campaign_id}/assignments/{assignment_id}:
  *   delete:
- *     summary: Remove campaign assignment
+ *     summary: Remove one of a signature campaign's assignments
+ *     description: >-
+ *       The people it covered are no longer in the campaign, unless another assignment covers
+ *       them.
  *     tags: [Signature Campaigns]
  *     security:
  *       - SessionCookie: []

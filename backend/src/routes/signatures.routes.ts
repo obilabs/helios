@@ -774,7 +774,8 @@ router.delete('/templates/:template_id', requirePermission('signatures:delete'),
  * @openapi
  * /api/v1/signatures/assignments:
  *   post:
- *     summary: Create signature assignment
+ *     operationId: create_legacy_signature_assignment
+ *     summary: Create a legacy signature assignment
  *     description: |
  *       Creates a rule to assign a signature template to users (the first assignment rules; the
  *       screens use /signatures/v2/assignments). Lower priority wins.
@@ -932,8 +933,11 @@ router.post('/assignments', requirePermission('signatures:write'), async (req: R
  * @openapi
  * /api/v1/signatures/assignments:
  *   get:
- *     summary: List signature assignments
- *     description: The first assignment rules, by priority then newest.
+ *     operationId: list_legacy_signature_assignments
+ *     summary: List the legacy signature assignments
+ *     description: >-
+ *       The first assignment rules, by priority then newest. They are kept only here: signatures
+ *       are deployed from the rules in /signatures/v2/assignments.
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -1022,7 +1026,10 @@ router.get('/assignments', requirePermission('signatures:read'), async (req: Req
  * @openapi
  * /api/v1/signatures/assignments/{assignment_id}:
  *   delete:
- *     summary: Delete signature assignment
+ *     operationId: delete_legacy_signature_assignment
+ *     summary: Delete a legacy signature assignment
+ *     description: >-
+ *       Deletes one of the first assignment rules permanently. No deployed signature changes.
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -1073,6 +1080,7 @@ router.delete('/assignments/:assignment_id', requirePermission('signatures:write
  * @openapi
  * /api/v1/signatures/users/{user_id}:
  *   get:
+ *     operationId: get_user_signature
  *     summary: Get a person's deployed signature
  *     description: What the last signature sync deployed for this person, with the template.
  *     tags: [Signatures]

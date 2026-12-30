@@ -135,6 +135,7 @@ const validateRequest = (req: Request, res: Response, next: NextFunction) => {
  * @openapi
  * /api/v1/google-workspace/setup:
  *   post:
+ *     operationId: set_up_google_workspace
  *     summary: Setup Google Workspace integration
  *     description: |
  *       Upload service account credentials and configure Domain-Wide Delegation.
@@ -1317,6 +1318,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), re
  * @openapi
  * /google-workspace/resources/buildings/{organization_id}:
  *   get:
+ *     operationId: list_google_workspace_buildings
  *     summary: List all buildings
  *     description: List all buildings configured in Google Workspace Admin Console.
  *     tags: [Google Workspace]
@@ -1356,6 +1358,7 @@ router.get('/resources/buildings/:organization_id', requirePermission('organizat
  * @openapi
  * /google-workspace/resources/calendars/{organization_id}:
  *   get:
+ *     operationId: list_google_workspace_calendar_resources
  *     summary: List calendar resources (rooms, equipment)
  *     description: List all calendar resources like meeting rooms and equipment.
  *     tags: [Google Workspace]

@@ -399,6 +399,7 @@ router.put('/queue', requirePermission('settings:write'), refuseOldNames, async 
  * @openapi
  * /settings/email/queue/{id}/retry:
  *   post:
+ *     operationId: retry_queued_email
  *     summary: Try a failed or cancelled email again
  *     description: The email is built again from the current data and tried now, unless sending is paused or at its limit. Admin only.
  *     tags: [Settings]
@@ -442,7 +443,10 @@ router.post('/queue/:id/retry', requirePermission('settings:write'), async (req:
  * @openapi
  * /settings/email/queue/{id}/cancel:
  *   post:
+ *     operationId: cancel_waiting_email
  *     summary: Do not send a waiting email
+ *     description: >-
+ *       The email stays listed as cancelled and can be tried again later.
  *     tags: [Settings]
  *     security: [{ SessionCookie: [] }]
  *     parameters:
@@ -478,6 +482,7 @@ router.post('/queue/:id/cancel', requirePermission('settings:write'), async (req
  * @openapi
  * /settings/email/queue/cancel-waiting:
  *   post:
+ *     operationId: cancel_all_waiting_emails
  *     summary: Cancel every waiting email
  *     description: For stopping a run of unwanted emails, after pausing. Emails already sent are not affected. Admin only.
  *     tags: [Settings]
