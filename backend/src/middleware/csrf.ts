@@ -61,8 +61,10 @@ function hasApiKey(req: Request): boolean {
 /** Constant-time comparison of the cookie token and the header token. */
 export function verifyCsrfToken(cookieToken: unknown, headerToken: unknown): boolean {
   if (typeof cookieToken !== 'string' || typeof headerToken !== 'string') return false;
-  if (cookieToken.length < 32 || cookieToken.length !== headerToken.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(cookieToken), Buffer.from(headerToken));
+  const cookie = Buffer.from(cookieToken);
+  const header = Buffer.from(headerToken);
+  if (cookieToken.length < 32 || cookie.length !== header.length) return false;
+  return crypto.timingSafeEqual(cookie, header);
 }
 
 export function csrfProtection(req: Request, res: Response, next: NextFunction) {

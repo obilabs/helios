@@ -174,6 +174,19 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   org unit they had then. If they came back in between and were offboarded
   again, it is the snapshot from before the second offboarding. The address is
   the last one the account had.
+- **A request that cannot be read or carried out says why in the usual error
+  shape.**
+  - A name in an address is read once. Encode it once
+    (`person%40example.com`); a value encoded twice names nobody and answers
+    404. A malformed value answers 400 or 404.
+  - `PUT /organization/users/{person_id}` takes the person's Helios id. An
+    address or another id answers 400 (`invalid_id`), not 500.
+  - The same route answers 409 (`conflict`), not 500, when
+    `google_workspace_id` or `microsoft_365_id` names a second account for
+    someone who has one linked on that platform. Nothing is changed.
+  - The sign-in paths (`/api/auth/*` and `/api/v1/auth/*`) answer 400
+    (`invalid_request`) to a method, `Host` or `X-Forwarded-Proto` header they
+    cannot read.
 - **Offboarding settings that are not carried out can no longer be turned on**,
   and a run that has one says it was not done. They are: archiving or timed
   deletion of Drive files, archiving the mailbox, stopping forwarding after a

@@ -2,6 +2,7 @@ import { Job } from 'bull';
 import { queueService, BulkOperationJobData } from '../services/queue.service.js';
 import { bulkOperationsService } from '../services/bulk-operations.service.js';
 import { logger } from '../utils/logger.js';
+import { inBackground } from '../lib/background.js';
 
 /**
  * Bulk operation worker
@@ -21,6 +22,8 @@ export class BulkOperationWorker {
 
     const queue = queueService.getBulkOperationQueue();
 
+    // Start-up work, left uncaught on purpose: a worker that cannot run has to be noticed.
+    // eslint-disable-next-line promises/no-floating-promises
     queue.process(async (job: Job<BulkOperationJobData>) => {
       logger.info('Processing bulk operation job', {
         jobId: job.id,
@@ -35,7 +38,7 @@ export class BulkOperationWorker {
           job.data.bulk_operation_id,
           (progress) => {
             // Update job progress
-            job.progress(progress);
+            inBackground('Recording the progress of a bulk operation', job.progress(progress));
           }
         );
 

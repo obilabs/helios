@@ -8,12 +8,13 @@
  * asset proxy (/a). __tests__/api-mount.test.ts builds an app with this
  * function and checks that by request.
  */
+import './middleware/async-errors.js';
 import express, { type Express } from 'express';
 import { logger } from './utils/logger.js';
 import { db } from './database/connection.js';
 import { dbInitializer } from './database/init.js';
 import { CLIENT_IP_HEADER } from './config/public-address.js';
-import { fail, notFound, serverError } from './lib/api-reply.js';
+import { badRequest, fail, notFound, serverError } from './lib/api-reply.js';
 import { onMtpPath } from './lib/mtp-surface.js';
 import { twoFactorStatus } from './routes/two-factor-status.js';
 import userRoutes from './routes/user.routes.js';
@@ -187,9 +188,16 @@ export function mountApi(app: Express): void {
   // has no address and counts every visitor's sign-ins in one shared bucket.
   function runAuthHandler(req: express.Request, res: express.Response) {
     req.headers[CLIENT_IP_HEADER] = req.ip || req.socket.remoteAddress || '';
+    // The library reads a request as method and full address, built from these
+    // headers. One that cannot be read that way is refused here.
+    try {
+      new Request(`${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}${req.url}`, { method: req.method });
+    } catch {
+      return badRequest(res, 'This request cannot be read. Check its method and its Host header.');
+    }
     return authHandler(req, res);
   }
-  app.all('/api/v1/auth/*', (req, res, next) => {
+  app.all('/api/v1/auth/*', async (req, res, next) => {
     // Check if this is a better-auth path
     const path = req.path.replace('/api/v1/auth', '');
     const isBetterAuthPath = betterAuthPaths.some(p => path.startsWith(p));
@@ -197,7 +205,7 @@ export function mountApi(app: Express): void {
     if (isBetterAuthPath) {
       // Rewrite URL from /api/v1/auth/* to /api/auth/* for better-auth
       req.url = req.url.replace('/api/v1/auth/', '/api/auth/');
-      runAuthHandler(req, res);
+      await runAuthHandler(req, res);
     } else {
       // Helios's own auth routes (routes/auth.routes.ts)
       next();
