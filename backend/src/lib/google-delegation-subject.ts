@@ -35,7 +35,7 @@ import { logger } from '../utils/logger.js';
  * (`forgetAllowedImpersonationDomains`). On a live-lookup failure only the
  * primary is allowed: fail-CLOSED, never fail-open.
  */
-const impersonationDomainCache = new Map<string, { domains: Set<string>; expires: number }>();
+const impersonationDomainCache = new Map<string, { domains: Set<string>; live: boolean; expires: number }>();
 const IMPERSONATION_DOMAIN_TTL_MS = 10 * 60 * 1000;
 /** A failed live lookup is kept only briefly, so one Google error does not refuse secondary domains for long. */
 const IMPERSONATION_DOMAIN_FAILURE_TTL_MS = 30 * 1000;
@@ -49,11 +49,16 @@ export async function getAllowedImpersonationDomains(
   organizationId: string,
   primaryDomain: string
 ): Promise<Set<string>> {
+  return (await workspaceDomains(organizationId, primaryDomain)).domains;
+}
+
+/** The allow-list, and whether Google gave it (`live`) or only the stored primary is on it. */
+async function workspaceDomains(organizationId: string, primaryDomain: string): Promise<{ domains: Set<string>; live: boolean }> {
   const primary = (primaryDomain || '').toLowerCase();
   const cacheKey = `${organizationId}::${primary}`;
   const now = Date.now();
   const cached = impersonationDomainCache.get(cacheKey);
-  if (cached && cached.expires > now) return cached.domains;
+  if (cached && cached.expires > now) return cached;
   const generation = bindingGeneration.get(organizationId) ?? 0;
 
   // The stored primary is always allowed: only admin:full writes it, and that
@@ -86,9 +91,9 @@ export async function getAllowedImpersonationDomains(
 
   if ((bindingGeneration.get(organizationId) ?? 0) === generation) {
     const ttl = liveOk ? IMPERSONATION_DOMAIN_TTL_MS : IMPERSONATION_DOMAIN_FAILURE_TTL_MS;
-    impersonationDomainCache.set(cacheKey, { domains, expires: now + ttl });
+    impersonationDomainCache.set(cacheKey, { domains, live: liveOk, expires: now + ttl });
   }
-  return domains;
+  return { domains, live: liveOk };
 }
 
 /** Drop an organization's cached allow-list (its Google binding was saved or removed). */
@@ -128,6 +133,18 @@ export async function inWorkspaceDomains(
     ? await getAllowedImpersonationDomains(organizationId, primaryDomain || '')
     : new Set<string>([(primaryDomain || '').toLowerCase()].filter(Boolean));
   return allowed.size > 0 && allowed.has(domain);
+}
+
+/**
+ * Whether `address` is certainly someone else's: Google gave this workspace's
+ * domains and the address is in none of them. False when that is not known,
+ * and for the test domain every workspace has.
+ */
+export async function isOutsideWorkspace(organizationId: string | undefined, primaryDomain: string, address: string): Promise<boolean> {
+  const domain = addressDomain(address);
+  if (!domain || !organizationId || domain.endsWith('.test-google-a.com')) return false;
+  const { domains, live } = await workspaceDomains(organizationId, primaryDomain || '');
+  return live && !domains.has(domain);
 }
 
 /** The admin email and domain saved with the organization's service account. */

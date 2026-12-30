@@ -25,9 +25,10 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import type { Queryable } from './person-store.js';
+import type { PlatformSource, Queryable } from './person-store.js';
 import { serverError } from './api-reply.js';
 import { refuseSignedOut, refuseTarget } from './refusals.js';
+import { storedId } from './stored-id.js';
 
 /** What the rule needs to know of one person the target names. */
 export interface TargetFacts {
@@ -59,16 +60,6 @@ export interface TargetDecision {
   status?: number;
   error?: string;
   code?: string;
-}
-
-/**
- * An id as the database and Microsoft store it, from any way of writing it
- * they both read as the same one (capitals, braces, no hyphens). Null when
- * the text is not such an id.
- */
-function storedId(text: string): string | null {
-  const hex = text.replace(/[{}-]/g, '').toLowerCase();
-  return /^[0-9a-f]{32}$/.test(hex) ? hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-') : null;
 }
 
 /** The accounts that count as the organization's owners and administrators: always one row. */
@@ -454,7 +445,8 @@ export async function proxyActor(
  * act on no person Helios knows.
  */
 export async function checkProxyTargets(
-  actor: string | null, organizationId: string | undefined, targets: Array<string | null | undefined>, q: Queryable = db,
+  actor: string | null, organizationId: string | undefined, targets: Array<string | null | undefined>,
+  options: TargetOptions = {}, q: Queryable = db,
 ): Promise<TargetDecision> {
   for (const raw of targets) {
     const target = String(raw ?? '').trim();
@@ -465,10 +457,37 @@ export async function checkProxyTargets(
       }
       continue;
     }
-    const d = await checkTarget(actor, target, {}, q);
+    const d = await checkTarget(actor, target, options, q);
     if (!d.ok && d.status !== 404) return d;
   }
   return { ok: true };
+}
+
+/**
+ * Whether `key`, as the vendor would read it, is an account Helios has linked
+ * to a person: for Google its id or any address, for Microsoft its id or
+ * sign-in name (Graph finds an account by no other). An account on record as
+ * deleted does not count: its address may be someone else's now.
+ */
+export async function isLinkedAccount(
+  organizationId: string | undefined, source: PlatformSource, key: string, q: Queryable = db,
+): Promise<boolean> {
+  if (!organizationId || !key) return false;
+  const r = await q.query(
+    `SELECT 1 FROM platform_accounts pa
+       LEFT JOIN gw_synced_users g ON pa.source = 'google_workspace' AND g.organization_id = pa.organization_id AND g.google_id = pa.external_id
+       LEFT JOIN ms_synced_users m ON pa.source = 'microsoft_365' AND m.organization_id = pa.organization_id AND lower(m.ms_id) = lower(pa.external_id)
+      WHERE pa.organization_id = $1 AND pa.source = $2 AND pa.person_id IS NOT NULL AND pa.platform_state <> 'deleted'
+        AND (lower(pa.external_id) = lower($3) OR lower(m.upn) = lower($3)
+             OR (pa.source = 'google_workspace' AND (lower(pa.email) = lower($3) OR lower(g.email) = lower($3)
+               OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+                    CASE WHEN jsonb_typeof(g.raw_data->'aliases') = 'array' THEN g.raw_data->'aliases' ELSE '[]'::jsonb END
+                    || CASE WHEN jsonb_typeof(g.raw_data->'nonEditableAliases') = 'array' THEN g.raw_data->'nonEditableAliases' ELSE '[]'::jsonb END
+                  ) AS alias WHERE lower(alias) = lower($3)))))
+      LIMIT 1`,
+    [organizationId, source, key],
+  );
+  return r.rows.length > 0;
 }
 
 /** True when `target` names a person of the organization (same lookup as the rule). */

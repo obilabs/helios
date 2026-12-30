@@ -12,8 +12,7 @@
  *   Result: Google's response + audit log + DB sync
  */
 
-import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
-import { refuseTarget } from '../lib/refusals.js';
+import { proxyActor } from '../lib/account-guard.js';
 import { fail, refuse } from '../lib/api-reply.js';
 import { openProxyAudit, type ProxyAudit } from '../lib/proxy-audit.js';
 import { Router, Request, Response, NextFunction } from 'express';
@@ -24,7 +23,7 @@ import { authenticateToken } from './auth.js';
 import { decodeServiceAccountKey } from '../services/gw-credentials.js';
 import { telemetryService } from '../services/telemetry.service.js';
 import { googleScopesForPath } from '../config/google-scopes.js';
-import { inWorkspaceDomains } from '../lib/google-delegation-subject.js';
+import { inWorkspaceDomains, isOutsideWorkspace } from '../lib/google-delegation-subject.js';
 // Record/replay seam for the two outbound Google calls below. In production
 // (and any test that does not opt in) this is a straight passthrough to axios —
 // no behavior change. Tests activate replay via useGoogleReplay(); setting
@@ -37,11 +36,13 @@ import {
 } from '../services/relay/enforce.js';
 import { errorKind } from '../utils/log-safe.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
-import { directResourceKey, isDeletedListing, proxyPathTarget, proxyRefusedShape } from './proxy-paths.js';
+import { isDeletedListing } from './proxy-paths.js';
+import { readRelayed, type RelayReading } from './relay-reading.js';
+import { decideRelayed } from './relay-target.js';
 import { hasPermission } from '../utils/apiKey.js';
 import { deletePerson, setPlatformState, updatePerson, type PersonFields } from '../lib/person-store.js';
 import { forgetRequestAccess } from '../lib/session-gate.js';
-import { addGroupMember, deleteGroup, isSystemProviderGroup, proxiedGroupKey, googleMemberRole, peopleByEmail, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
+import { addGroupMember, deleteGroup, isSystemProviderGroup, googleMemberRole, peopleByEmail, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
 import { linkDirectoryAccount } from '../lib/directory-link.js';
 import { googleGuestFact } from '../lib/google-classification.js';
 
@@ -77,9 +78,8 @@ export const transparentProxyRouter = Router();
 interface ProxyRequest {
   method: string;
   path: string;
-  body: any;
-  query: any;
-  headers: any;
+  body?: any;
+  query?: any;
 }
 
 
@@ -137,7 +137,7 @@ const combinedAuth = async (req: Request, res: Response, next: NextFunction): Pr
  * /api/v1/google/admin/directory/v1/users → admin/directory/v1/users. Express
  * matches the route without regard to case, so the prefix is taken off the
  * same way; the rest is kept exactly as sent (still percent-encoded, which
- * proxy-paths.ts reads).
+ * relay-reading.ts reads).
  */
 export function googleApiPathOf(req: Request): string {
   return req.path.replace(/^\/api\/v1\/google\//i, '');
@@ -157,10 +157,10 @@ function impersonationTargetOf(req: Request): string | null {
  * the handler and for one the administrator gate refuses, so both are recorded
  * with the same fields.
  */
-function openAuditEntry(req: Request): Promise<ProxyAudit> {
+function openAuditEntry(req: Request, path = googleApiPathOf(req)): Promise<ProxyAudit> {
   return openProxyAudit(req, {
     api: 'google_api',
-    path: googleApiPathOf(req),
+    path,
     impersonatedSubject: impersonationTargetOf(req),
   });
 }
@@ -200,8 +200,12 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
   let audit: ProxyAudit | null = null;
 
   try {
-    // 1. EXTRACT GOOGLE API PATH
-    const googleApiPath = googleApiPathOf(req);
+    // 1. READ THE CALL, once: everything below is about this address and the
+    // accounts it names (relay-reading.ts).
+    const reading = readRelayed({
+      provider: 'google', method: req.method, path: googleApiPathOf(req), query: req.query, body: req.body, headers: req.headers,
+    });
+    const googleApiPath = reading.ok ? reading.path : googleApiPathOf(req);
 
     logger.info('Proxy request received', {
       method: req.method,
@@ -229,7 +233,12 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
     // The impersonated subject is recorded on the audit row from the outset, so
     // it is captured even when the request is later rejected (cross-domain) or
     // fails — an attempted impersonation is itself audit-worthy.
-    audit = await openAuditEntry(req);
+    audit = await openAuditEntry(req, googleApiPath);
+
+    if (reading.ok === false) {
+      await audit.done({ status: 'failure', statusCode: 400, error: `refused-shape: ${reading.message}`, duration: Date.now() - startTime });
+      return fail(res, 400, 'refused_shape', reading.message);
+    }
 
     // 3.5 RELAY AUTHORIZATION (OpenSpec: secure-api-relay-authorization)
     //
@@ -319,46 +328,54 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
     }
 
     // 4.6 TARGET RULE: the caller acts as an owner, or on an owner's account
-    // named in the path, only when they are an owner themselves, and as or on
+    // the call names, only when they are an owner themselves, and as or on
     // an administrator only when they are an owner or admin
-    // (lib/account-guard.ts). An API key is held to the rule of the account
-    // that made it.
-    {
-      // A system group (mail forwarding): its members are Helios's to change.
-      const groupKey = proxiedGroupKey('google', req.method, googleApiPath);
-      if (groupKey && await isSystemProviderGroup(req.user?.organizationId, 'google_workspace', groupKey)) {
-        await audit.done({
-          status: 'failure',
-          statusCode: 409,
-          error: 'system-group',
-          duration: Date.now() - startTime
-        });
-        return fail(res, 409, 'system_group', 'This is a system group (mail forwarding). Its members are managed by Helios.');
-      }
-      const refusedShape = proxyRefusedShape('google', req.method, googleApiPath, req.body);
-      if (refusedShape) {
-        await audit.done({
-          status: 'failure',
-          statusCode: 400,
-          error: `refused-shape: ${refusedShape}`,
-          duration: Date.now() - startTime
-        });
-        return fail(res, 400, 'refused_shape', refusedShape);
-      }
-      const pathTarget = proxyPathTarget('google', req.method, googleApiPath, req.body);
-      if (impersonateSubject || pathTarget) {
-        const actor = await proxyActor(req.user, req.apiKey?.id);
-        const decision = await checkProxyTargets(actor, req.user?.organizationId, [impersonateSubject, pathTarget]);
-        if (!decision.ok) {
-          await audit.done({
-            status: 'failure',
-            statusCode: 403,
-            error: `target-denied: ${decision.code}`,
-            duration: Date.now() - startTime
-          });
-          return refuseTarget(res, { ...decision, status: 403 });
-        }
-      }
+    // (lib/account-guard.ts, relay-target.ts). An API key is held to the rule
+    // of the account that made it.
+    // A system group (mail forwarding): its members are Helios's to change.
+    if (reading.changes && reading.group && await isSystemProviderGroup(req.user?.organizationId, 'google_workspace', reading.group)) {
+      await audit.done({
+        status: 'failure',
+        statusCode: 409,
+        error: 'system-group',
+        duration: Date.now() - startTime
+      });
+      return fail(res, 409, 'system_group', 'This is a system group (mail forwarding). Its members are managed by Helios.');
+    }
+    if (reading.refused) {
+      await audit.done({
+        status: 'failure',
+        statusCode: 400,
+        error: `refused-shape: ${reading.refused}`,
+        duration: Date.now() - startTime
+      });
+      return fail(res, 400, 'refused_shape', reading.refused);
+    }
+    const tokenFor = googleTokens(googleCreds);
+    const decision = await decideRelayed(reading, {
+      actor: await proxyActor(req.user, req.apiKey?.id),
+      organizationId: req.user?.organizationId,
+      body: req.body,
+      vendor: {
+        source: 'google_workspace',
+        read: async (path, query) => readFromGoogle(path, query,
+          await tokenFor(googleScopesForPath('GET', path).scopes, googleCreds.admin_email)),
+        google: {
+          adminEmail: googleCreds.admin_email || '',
+          actingAs: impersonateSubject,
+          isOutside: (address) => isOutsideWorkspace(req.user?.organizationId, googleCreds.domain || '', address),
+        },
+      },
+    });
+    if (decision.ok === false) {
+      await audit.done({
+        status: 'failure',
+        statusCode: decision.status,
+        error: decision.reason,
+        duration: Date.now() - startTime
+      });
+      if ('answer' in decision) return res.status(decision.status).json(decision.answer);
+      return fail(res, decision.status, decision.code, decision.message);
     }
 
     // 5. PROXY TO GOOGLE
@@ -371,16 +388,16 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
     // the admin, exactly as before.
     const googleResponse = await proxyToGoogle({
       method: req.method,
-      path: googleApiPath,
-      body: req.body,
-      query: req.query,
-      headers: req.headers
-    }, googleCreds, relayVerdict.mode === 'forward' ? relayVerdict.scopes : null, impersonateSubject);
+      path: decision.path,
+      body: decision.body,
+      query: req.query
+    }, tokenFor, relayVerdict.mode === 'forward' ? relayVerdict.scopes : null, impersonateSubject || googleCreds.admin_email);
 
     // 6. INTELLIGENT SYNC
     await intelligentSync({
       method: req.method,
-      path: googleApiPath,
+      reading,
+      userKeys: decision.userKeys,
       response: googleResponse,
       organizationId: req.user?.organizationId,
       body: req.body,
@@ -396,6 +413,8 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
       statusCode: googleResponse.status,
       responseBody: googleResponse.data,
       relayDecision: relayVerdict.mode === 'forward' ? relayVerdict.audit : undefined,
+      sentPath: decision.path === googleApiPath ? undefined : decision.path,
+      accountIds: decision.accountIds,
       duration: Date.now() - startTime
     });
 
@@ -485,30 +504,77 @@ function googleHostForPath(path: string): string {
   return 'https://admin.googleapis.com';
 }
 
+/** Tokens for one relayed call: one for each account and set of scopes it needs, asked for once. */
+type GoogleTokens = (scopes: string[], subject: string) => Promise<string>;
+
 /**
- * Proxy request to Google Admin SDK
- * Uses Google SDK clients directly to avoid JWT scope/audience bugs
+ * `subject`: the user to act as via domain-wide delegation (the JWT `sub`):
+ * the org admin (`admin_email`), or for per-user Gmail/Calendar settings the
+ * user the caller named (validated same-domain first).
+ */
+function googleTokens(credentials: GoogleCredentials): GoogleTokens {
+  const held = new Map<string, string>();
+  return async (scopes, subject) => {
+    const scope = scopes.join(' ');
+    const holding = held.get(`${subject} ${scope}`);
+    if (holding) return holding;
+
+    // Build the JWT manually and exchange it for an access token, to avoid
+    // Google Auth Library scope/audience bugs.
+    const now = Math.floor(Date.now() / 1000);
+    const jwtPayload = {
+      iss: credentials.client_email,
+      scope,
+      aud: 'https://oauth2.googleapis.com/token',
+      exp: now + 3600,
+      iat: now,
+      sub: subject
+    };
+
+    const signedJWT = jwt.sign(jwtPayload, credentials.private_key, {
+      algorithm: 'RS256'
+    });
+
+    logger.info('JWT signed', {
+      subject,
+      scopes: jwtPayload.scope
+    });
+
+    // Exchange JWT for access token (via the record/replay seam)
+    const tokenResponse = await googleHttp.post('https://oauth2.googleapis.com/token', {
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: signedJWT
+    });
+
+    const accessToken = tokenResponse.data.access_token;
+
+    if (!accessToken) {
+      throw new Error('Failed to obtain access token from Google');
+    }
+
+    logger.info('Access token obtained', {
+      hasToken: !!accessToken,
+      expiresIn: tokenResponse.data.expires_in
+    });
+    held.set(`${subject} ${scope}`, accessToken);
+    return accessToken;
+  };
+}
+
+/**
+ * Proxy request to Google
  *
  * `scopes`: the OAuth scopes to mint. `null` = per-call minting from the path
  * (config/google-scopes.ts googleScopesForPath, relay flag off). Under
  * enforcement the caller passes the minimal scopes selected for the matched
  * capability. Nothing mints the full contract list unless the path is unknown.
- *
- * `subject`: the user to impersonate via domain-wide delegation (the JWT `sub`).
- * When omitted, the service account acts as the org admin (`admin_email`) — the
- * legacy behavior. Per-user Gmail/Calendar settings for a DIFFERENT user require
- * `sub` to be that user, which the caller supplies (validated same-domain first).
  */
 async function proxyToGoogle(
   proxyRequest: ProxyRequest,
-  credentials: GoogleCredentials,
-  scopes: string[] | null = null,
-  subject?: string | null
+  tokenFor: GoogleTokens,
+  scopes: string[] | null,
+  subject: string
 ): Promise<{ status: number; data: any; headers: any }> {
-
-  // Use manual JWT token generation to avoid Google Auth Library bugs
-  // Build JWT manually and exchange for access token
-  const impersonatedSubject = subject || credentials.admin_email;
   let mintScopes = scopes;
   if (!mintScopes) {
     const selected = googleScopesForPath(proxyRequest.method, proxyRequest.path);
@@ -520,83 +586,11 @@ async function proxyToGoogle(
       });
     }
   }
-  const now = Math.floor(Date.now() / 1000);
-  const jwtPayload = {
-    iss: credentials.client_email,
-    scope: mintScopes.join(' '),
-    aud: 'https://oauth2.googleapis.com/token',
-    exp: now + 3600,
-    iat: now,
-    sub: impersonatedSubject
-  };
-
-  const signedJWT = jwt.sign(jwtPayload, credentials.private_key, {
-    algorithm: 'RS256'
-  });
-
-  logger.info('JWT signed', {
-    subject: impersonatedSubject,
-    scopes: jwtPayload.scope
-  });
-
-  // Exchange JWT for access token (via the record/replay seam)
-  const tokenResponse = await googleHttp.post('https://oauth2.googleapis.com/token', {
-    grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-    assertion: signedJWT
-  });
-
-  const accessToken = tokenResponse.data.access_token;
-
-  if (!accessToken) {
-    throw new Error('Failed to obtain access token from Google');
-  }
-
-  logger.info('Access token obtained', {
-    hasToken: !!accessToken,
-    expiresIn: tokenResponse.data.expires_in
-  });
-
-  // Build URL — route to the correct Google API host by path (see googleHostForPath)
-  const baseUrl = googleHostForPath(proxyRequest.path);
-  const url = `${baseUrl}/${proxyRequest.path}`;
-
-  logger.info('Proxying to Google API', {
-    host: baseUrl,
-    method: proxyRequest.method,
-    url,
-    hasBody: !!proxyRequest.body,
-    hasQuery: !!proxyRequest.query && Object.keys(proxyRequest.query).length > 0
-  });
+  const accessToken = await tokenFor(mintScopes, subject);
 
   // Use axios with Bearer token to avoid SDK bugs
   try {
-    const requestConfig: any = {
-      method: proxyRequest.method,
-      url: url,
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      }
-    };
-
-    // Add query parameters
-    if (proxyRequest.query && Object.keys(proxyRequest.query).length > 0) {
-      requestConfig.params = proxyRequest.query;
-    }
-
-    // Add body for POST/PUT/PATCH
-    if (['POST', 'PUT', 'PATCH'].includes(proxyRequest.method.toUpperCase()) && proxyRequest.body) {
-      requestConfig.data = proxyRequest.body;
-    }
-
-    logger.info('Axios request config', {
-      method: requestConfig.method,
-      url: requestConfig.url,
-      hasParams: !!requestConfig.params,
-      hasData: !!requestConfig.data
-    });
-
-    const response = await googleHttp(requestConfig);
+    const response = await requestGoogle(proxyRequest, accessToken);
 
     logger.info('Google API request successful', {
       status: response.status,
@@ -627,12 +621,58 @@ async function proxyToGoogle(
   }
 }
 
+/** One HTTP call to Google, at the host for its path (see googleHostForPath). */
+function requestGoogle(proxyRequest: ProxyRequest, accessToken: string): Promise<any> {
+  const baseUrl = googleHostForPath(proxyRequest.path);
+  const url = `${baseUrl}/${proxyRequest.path}`;
+
+  logger.info('Proxying to Google API', {
+    host: baseUrl,
+    method: proxyRequest.method,
+    url,
+    hasBody: !!proxyRequest.body,
+    hasQuery: !!proxyRequest.query && Object.keys(proxyRequest.query).length > 0
+  });
+
+  const requestConfig: any = {
+    method: proxyRequest.method,
+    url: url,
+    headers: {
+      'Authorization': `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    }
+  };
+
+  // Add query parameters
+  if (proxyRequest.query && Object.keys(proxyRequest.query).length > 0) {
+    requestConfig.params = proxyRequest.query;
+  }
+
+  // Add body for POST/PUT/PATCH
+  if (['POST', 'PUT', 'PATCH'].includes(proxyRequest.method.toUpperCase()) && proxyRequest.body) {
+    requestConfig.data = proxyRequest.body;
+  }
+  return googleHttp(requestConfig);
+}
+
+/** A read Helios makes for itself: any status is an answer, and it throws when there is none. */
+async function readFromGoogle(path: string, query: Record<string, string> | undefined, accessToken: string): Promise<{ status: number; data: unknown }> {
+  try {
+    const { status, data } = await requestGoogle({ method: 'GET', path, query }, accessToken);
+    return { status, data };
+  } catch (error: any) {
+    if (!error?.response) throw error;
+    return { status: error.response.status, data: error.response.data };
+  }
+}
+
 /**
  * Intelligent sync - update Helios DB based on proxied request
  */
 async function intelligentSync(params: {
   method: string;
-  path: string;
+  reading: RelayReading;
+  userKeys: string[];
   response: any;
   organizationId?: string;
   body?: any;
@@ -650,50 +690,26 @@ async function intelligentSync(params: {
     return;
   }
 
-  // Identify resource type from path
-  const resourceType = identifyResourceType(params.path);
+  // Only a call about a user, a group or its members itself: something
+  // beneath one (an alias, a photo, a token) changes nothing Helios copies.
+  const about = params.reading.about;
 
-  if (!resourceType) {
-    // Not a resource we sync (e.g., calendar, drive)
-    logger.debug('Skipping sync for non-tracked resource', { path: params.path });
+  if (!about) {
+    logger.debug('Skipping sync for non-tracked resource', { path: params.reading.path });
     return;
   }
 
   try {
-    switch (resourceType) {
-      case 'users':
-        await syncUserResource(params);
-        break;
-      case 'groups':
-        await syncGroupResource(params);
-        break;
-      case 'orgunits':
-        await syncOrgUnitResource(params);
-        break;
-      default:
-        logger.debug('No sync handler for resource type', { resourceType });
-    }
+    if (about === 'users' || about === 'user') await syncUserResource(params);
+    else await syncGroupResource(params);
   } catch (error: any) {
     logger.error('Intelligent sync failed', {
-      resourceType,
+      about,
       error: error.message,
-      path: params.path
+      path: params.reading.path
     });
     // Don't throw - sync failures shouldn't break the proxy
   }
-}
-
-/**
- * Identify resource type from API path
- */
-function identifyResourceType(path: string): string | null {
-  const pathLower = path.toLowerCase();
-
-  if (pathLower.includes('admin/directory/v1/users')) return 'users';
-  if (pathLower.includes('admin/directory/v1/groups')) return 'groups';
-  if (pathLower.includes('admin/directory/v1/orgunits')) return 'orgunits';
-
-  return null;
 }
 
 /**
@@ -701,7 +717,7 @@ function identifyResourceType(path: string): string | null {
  */
 async function syncUserResource(params: {
   method: string;
-  path: string;
+  userKeys: string[];
   response: any;
   organizationId?: string;
 }): Promise<void> {
@@ -734,10 +750,8 @@ async function syncUserResource(params: {
 
   // DELETE USER (DELETE)
   else if (method === 'DELETE') {
-    // Only a DELETE of the user itself. Removing an alias or a photo is also a
-    // DELETE under users/{key} and must not mark the person deleted.
-    const userKey = directResourceKey(params.path, 'users');
-    if (!userKey) {
+    const userKeys = params.userKeys.map((key) => key.toLowerCase());
+    if (userKeys.length === 0) {
       return;
     }
 
@@ -752,8 +766,8 @@ async function syncUserResource(params: {
           ON pa.person_id = pd.id AND pa.source = 'google_workspace'
        WHERE pd.organization_id = $1
          AND pd.deleted_at IS NULL
-         AND (LOWER(pd.email) = LOWER($2) OR pa.external_id = $2)
-    `, [organizationId, userKey]);
+         AND (LOWER(pd.email) = ANY($2) OR pa.external_id = ANY($2))
+    `, [organizationId, userKeys]);
     let marked = 0;
     for (const row of people.rows) {
       await setPlatformState(row.id, 'google_workspace', 'deleted');
@@ -766,12 +780,12 @@ async function syncUserResource(params: {
     await db.query(`
       DELETE FROM gw_synced_users
       WHERE organization_id = $1
-        AND (LOWER(email) = LOWER($2) OR google_id = $2)
-    `, [organizationId, userKey]);
+        AND (LOWER(email) = ANY($2) OR google_id = ANY($2))
+    `, [organizationId, userKeys]);
 
     // Say how many rows changed: "synced" with zero rows is the failure this
     // used to hide.
-    logger.info('Synced user deletion', { userKey, rowsMarked: marked });
+    logger.info('Synced user deletion', { userKeys, rowsMarked: marked });
   }
 
   // UPDATE USER (PATCH/PUT)
@@ -848,7 +862,7 @@ function googleNameFields(user: any): PersonFields {
  */
 async function syncGroupResource(params: {
   method: string;
-  path: string;
+  reading: RelayReading;
   response: any;
   organizationId?: string;
   body?: any;
@@ -859,7 +873,7 @@ async function syncGroupResource(params: {
   const responseData = params.response?.data ?? {};
   const organizationId = params.organizationId!;
   const actorId = params.actorId ?? null;
-  const clean = params.path.split('?')[0].replace(/^\/+/, '').replace(/\/+$/, '');
+  const { about, group: groupKey, member: memberKey } = params.reading;
 
   const findGroup = async (key: string): Promise<string | null> => {
     const r = await db.query(
@@ -873,10 +887,7 @@ async function syncGroupResource(params: {
   };
 
   // A member of a group: groups/{group}/members or groups/{group}/members/{member}
-  const memberPath = clean.match(/groups\/([^/]+)\/members(?:\/([^/]+))?$/);
-  if (memberPath) {
-    const groupKey = decodeURIComponent(memberPath[1]);
-    const memberKey = memberPath[2] ? decodeURIComponent(memberPath[2]) : null;
+  if (about === 'members' || about === 'member') {
     const groupId = await findGroup(groupKey);
     if (!groupId) return; // Not a group Helios has yet; the next sync brings it.
     const memberEmail = String(responseData.email || memberKey || params.body?.email || '');
@@ -892,8 +903,6 @@ async function syncGroupResource(params: {
     }
     return;
   }
-
-  const groupKey = directResourceKey(params.path, 'groups');
 
   // CREATE GROUP (POST groups) or a change to the group itself
   if ((method === 'POST' && !groupKey) || ((method === 'PUT' || method === 'PATCH') && groupKey)) {
@@ -919,36 +928,6 @@ async function syncGroupResource(params: {
     }
     logger.info('Synced group deletion', { groupKey });
   }
-}
-
-/**
- * Sync org unit resource changes
- */
-async function syncOrgUnitResource(params: {
-  method: string;
-  path: string;
-  response: any;
-  organizationId?: string;
-}): Promise<void> {
-  // TODO: Implement OU sync if needed
-  logger.debug('OU sync not yet implemented');
-}
-
-/**
- * Extract user key from API path
- * Example: admin/directory/v1/users/john@company.com → john@company.com
- */
-function extractUserKeyFromPath(path: string): string {
-  const match = path.match(/users\/([^\/\?]+)/);
-  return match ? match[1] : '';
-}
-
-/**
- * Extract group key from API path
- */
-function extractGroupKeyFromPath(path: string): string {
-  const match = path.match(/groups\/([^\/\?]+)/);
-  return match ? match[1] : '';
 }
 
 export default transparentProxyRouter;

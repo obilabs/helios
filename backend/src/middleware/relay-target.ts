@@ -1,0 +1,200 @@
+/**
+ * The target rule (lib/account-guard.ts) for a relayed call, asked about the
+ * accounts relay-reading.ts found in it and the one Google acts as.
+ *
+ * Helios knows an account it has linked to a person. One it does not know is
+ * read at the vendor before a change: the rule is asked about the id and
+ * every address the vendor answers with, and the change is sent to that id
+ * where the vendor takes one. When the vendor has no such account its own
+ * answer goes back to the caller; when it cannot be read, nothing is sent.
+ */
+import { checkProxyTargets, isLinkedAccount } from '../lib/account-guard.js';
+import { asMicrosoftAccountId, readGoogleAccount, readGoogleAccountAt, asGoogleAccountId, readMicrosoftAccount } from '../lib/vendor-account.js';
+import { fromGraphAccountNames, GRAPH_ACCOUNT_NAMES_SELECT } from '../lib/microsoft-graph-user.js';
+import { assertAccountIsNotTheAdmin } from '../services/admin-protection.js';
+import type { PlatformSource } from '../lib/person-store.js';
+import { withIds, type NamedAccount, type RelayReading } from './relay-reading.js';
+
+export interface VendorAnswer { status: number; data: unknown }
+
+/** The vendor, as a relay reaches it. */
+export interface RelayVendor {
+  source: PlatformSource;
+  /** A read made for Helios itself. Any status is an answer; it throws when there is none. */
+  read(path: string, query?: Record<string, string>): Promise<VendorAnswer>;
+  /** Google only. */
+  google?: {
+    /** The account Helios connects with. */
+    adminEmail: string;
+    /** The account the caller asked to act as. */
+    actingAs: string | null;
+    /** Whether an address is in none of the workspace's domains. False when they could not be read. */
+    isOutside(address: string): Promise<boolean>;
+  };
+}
+
+export type RelayDecision =
+  | {
+    ok: true;
+    path: string;
+    body: unknown;
+    /** How Helios's own copy may know the account in the path. */
+    userKeys: string[];
+    /** The group member the call adds, changes or removes, by its id where it was read; null when it names none. */
+    memberKey: string | null;
+    /** Ids read at the vendor for this call. */
+    accountIds: string[];
+  }
+  | { ok: false; status: number; code: string; message: string; reason: string }
+  /** The vendor's own answer: it has no such account. */
+  | { ok: false; status: number; answer: unknown; reason: string };
+
+type Lookup =
+  | { found: 'yes'; id: string; primary: string; addresses: string[] }
+  | { found: 'no' | 'outside'; answer: VendorAnswer | null }
+  | { found: 'unread'; message: string };
+
+const GONE = 404;
+const CALENDARS = /@(?:[a-z0-9.-]+\.)?calendar\.google\.com$/i;
+
+export async function decideRelayed(
+  reading: RelayReading, call: { actor: string | null; organizationId: string | undefined; body: unknown; vendor: RelayVendor },
+): Promise<RelayDecision> {
+  const { actor, organizationId, body, vendor } = call;
+  const google = vendor.google;
+  const vendorName = google ? 'Google Workspace' : 'Microsoft 365';
+
+  // Everyone the call is about: the account Google acts as, then those it names.
+  interface Asked { account: NamedAccount; key: string; removesAccess: boolean }
+  const asked: Asked[] = [];
+  const ask = (account: NamedAccount, removesAccess = false) => {
+    const key = account.key ?? google?.actingAs ?? google?.adminEmail ?? '';
+    if (key && !asked.some((a) => a.key === key && a.account.segment === account.segment && !account.reference)) asked.push({ account, key, removesAccess });
+  };
+  if (google?.actingAs || (reading.family?.asSubject && reading.changes)) ask({ key: null, kind: 'user' });
+  reading.accounts.forEach((account, i) => ask(account, i === 0 && reading.removesAccess));
+
+  const rule = (names: string[], removesAccess: boolean) => checkProxyTargets(actor, organizationId, names, { removesAccess });
+  const refused = async (names: string[], removesAccess: boolean): Promise<RelayDecision | null> => {
+    const d = await rule(names, removesAccess);
+    if (d.ok) return null;
+    return { ok: false, status: d.status ?? 403, code: d.code ?? 'target_refused', message: d.error ?? 'You cannot change this person.', reason: `target-denied: ${d.code}` };
+  };
+  const unread = (message: string): RelayDecision => ({ ok: false, status: 502, code: 'lookup_failed', message, reason: 'target-unread' });
+
+  for (const { key, removesAccess } of asked) {
+    const no = await refused([key], removesAccess);
+    if (no) return no;
+  }
+  const member = reading.about === 'members' || reading.about === 'member' ? reading.accounts.find((a) => a.kind === 'member') : undefined;
+  const typed = { ok: true as const, memberKey: member?.key ?? null, path: reading.path, body, userKeys: reading.user === null ? [] : [reading.user], accountIds: [] as string[] };
+  if (!reading.acts) return typed;
+
+  // A thing that belongs to people: whose it is.
+  if (reading.entity) {
+    const { path, holds } = reading.entity;
+    let answer: VendorAnswer;
+    try { answer = await vendor.read(path); } catch { return unread(`Helios could not read whose this is from ${vendorName}, so nothing was done. Try again.`); }
+    if (answer.status === GONE) return { ok: false, status: GONE, answer: answer.data, reason: 'not-found' };
+    const data = answer.data as Record<string, unknown> | null;
+    if (answer.status >= 400 || !data || typeof data !== 'object' || !holds.some((field) => field in data)) {
+      return unread(`Helios could not read whose this is from ${vendorName}, so nothing was done. Try again.`);
+    }
+    const owners = holds.flatMap((field) => data[field]).filter((v): v is string => typeof v === 'string' && v.trim() !== '');
+    const no = owners.length ? await refused(owners, false) : null;
+    if (no) return no;
+  }
+
+  const lookups = new Map<string, Lookup>();
+  const lookup = async (account: NamedAccount, key: string): Promise<Lookup> => {
+    const known = lookups.get(key.toLowerCase());
+    if (known) return known;
+    const read = google ? await googleAccount(vendor, key) : await microsoftAccount(vendor, account, key);
+    for (const name of read.found === 'yes' ? [key, read.id, ...read.addresses] : [key]) lookups.set(name.toLowerCase(), read);
+    return read;
+  };
+
+  const ids = new Map<NamedAccount, string>();
+  let userKeys = typed.userKeys;
+  for (const { account, key, removesAccess } of asked) {
+    if (account.kind === 'calendar' && (!key.includes('@') || CALENDARS.test(key))) continue;
+    // Whether an account is the one Helios connects with is asked of Google each time.
+    const mustRead = removesAccess && !!google;
+    if (mustRead && key.toLowerCase() === google!.adminEmail.toLowerCase()) return theAdmin(key, [key], google!.adminEmail)!;
+    if (!mustRead && await isLinkedAccount(organizationId, vendor.source, key)) continue;
+
+    const read = await lookup(account, key);
+    if (read.found === 'unread') return unread(read.message);
+    if (read.found !== 'yes') {
+      // Someone elsewhere, a group or a device can be a member; an account the call is about has to be there.
+      if (account.kind === 'member' || account.kind === 'calendar' || reading.family?.mayBeGone) continue;
+      if (!read.answer) continue;
+      return { ok: false, status: read.answer.status, answer: read.answer.data, reason: 'not-found' };
+    }
+    const no = await refused([read.id, ...read.addresses], removesAccess)
+      ?? (mustRead ? theAdmin(read.id, read.addresses, google!.adminEmail) : null);
+    if (no) return no;
+    ids.set(account, read.id);
+    if (account.key !== null && account.key === reading.user) {
+      userKeys = key.toLowerCase() === read.primary.toLowerCase() ? [key, read.id] : [read.id];
+    }
+  }
+  return { ok: true, ...withIds(reading, body, ids), userKeys, memberKey: (member && ids.get(member)) ?? typed.memberKey, accountIds: [...new Set(ids.values())] };
+}
+
+/** A refusal when this is the account Helios connects to Google with. */
+function theAdmin(id: string, addresses: string[], adminEmail: string): RelayDecision | null {
+  try {
+    assertAccountIsNotTheAdmin({ id, addresses }, adminEmail, 'suspend or delete');
+    return null;
+  } catch (error) {
+    return { ok: false, status: 409, code: 'protected_admin', message: (error as Error).message, reason: 'protected-admin' };
+  }
+}
+
+/** Google's account with this id or address. */
+async function googleAccount(vendor: RelayVendor, key: string): Promise<Lookup> {
+  let answer: VendorAnswer | null = null;
+  const reader = {
+    users: {
+      get: async ({ userKey }: { userKey: string }) => {
+        try {
+          answer = await vendor.read(`admin/directory/v1/users/${encodeURIComponent(userKey)}`, { projection: 'basic' });
+        } catch { throw new Error('Google Workspace did not answer'); }
+        if (answer.status >= 400) throw Object.assign(new Error(`Google Workspace answered ${answer.status}`), { code: answer.status });
+        return { data: answer.data as Record<string, any> };
+      },
+    },
+  };
+  const id = asGoogleAccountId(key);
+  const read = id ? await readGoogleAccount(reader, id) : await readGoogleAccountAt(reader, key);
+  if (read.ok === true) return { found: 'yes', id: read.account.id, primary: read.account.primaryEmail, addresses: read.addresses };
+  if (read.code === 'account_gone') return { found: 'no', answer };
+  // Google does not say anything about an address of another workspace.
+  if ((answer as VendorAnswer | null)?.status === 403 && await vendor.google!.isOutside(key)) return { found: 'outside', answer };
+  return { found: 'unread', message: read.message };
+}
+
+/** Microsoft's account with this id or sign-in name. A deleted one is read where Microsoft keeps it. */
+async function microsoftAccount(vendor: RelayVendor, account: NamedAccount, key: string): Promise<Lookup> {
+  const unread = (why: string): Lookup => ({ found: 'unread', message: `Helios could not read this account from Microsoft 365, so nothing was done (${why}). Try again.` });
+  const deleted = account.kind === 'deleted';
+  let answer: VendorAnswer;
+  try {
+    answer = await vendor.read(`v1.0/${deleted ? 'directory/deletedItems' : 'users'}/${encodeURIComponent(key)}`, deleted ? {} : { $select: GRAPH_ACCOUNT_NAMES_SELECT });
+  } catch { return unread('Microsoft 365 did not answer'); }
+  if (answer.status === GONE) return { found: 'no', answer };
+  if (answer.status >= 400) return unread(`Microsoft 365 answered ${answer.status}`);
+  const names = fromGraphAccountNames((answer.data ?? {}) as Record<string, any>);
+  // A deleted group or app is nobody's account.
+  if (deleted && names.id && !names.sign_in_name) return { found: 'no', answer: null };
+  const id = asMicrosoftAccountId(names.id);
+  if (!id) return unread('Microsoft gave no account id');
+  const read = await readMicrosoftAccount(async () => names, id);
+  if (read.ok === false) return { found: 'unread', message: read.message };
+  // Microsoft puts the id in front of a deleted account's sign-in name.
+  const addresses = deleted ? [...read.addresses, ...read.addresses.map((a) => a.replace(/^[0-9a-f]{32}(?=[^@])/, ''))] : read.addresses;
+  const asked = key.toLowerCase();
+  if (asked !== id && !addresses.includes(asked)) return unread('Microsoft answered with a different account');
+  return { found: 'yes', id, primary: read.account.signInName, addresses: [...new Set(addresses)] };
+}

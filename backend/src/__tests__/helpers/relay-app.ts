@@ -121,5 +121,6 @@ export async function relayApp() {
     return { status: res.status as number, body: res.body, sent: structuredClone(vendors.sent), audit: await newAudit() };
   }
 
-  return { org, tag, domain, db, app, vendors, state, owner, admin, member, connected, person, atVendors, send, setBuiltInRole };
+  const database = db as { query: (sql: string, params?: unknown[]) => Promise<any>; close: () => Promise<void> };
+  return { org, tag, domain, db: database, app, vendors, state, owner, admin, member, connected, person, atVendors, send, setBuiltInRole };
 }

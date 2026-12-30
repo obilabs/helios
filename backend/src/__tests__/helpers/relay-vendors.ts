@@ -21,7 +21,7 @@ export interface SentCall {
 }
 export interface RelayGoogleUser { id: string; primaryEmail: string; aliases: string[]; suspended: boolean; isAdmin: boolean }
 export interface RelayMicrosoftUser { id: string; userPrincipalName: string; mail: string | null; displayName: string; proxyAddresses: string[]; accountEnabled: boolean }
-interface Answer { status: number; data: unknown }
+export interface Answer { status: number; data: unknown }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
