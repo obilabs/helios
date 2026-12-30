@@ -979,8 +979,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 </div>
                 <div className="info-item full-width">
                   <label htmlFor="person-email">Email</label>
-                  {isEditing && (!hasAccount || can('accounts:write')) ? (
-                    <>
+                  <div className="email-change-field">
+                    {isEditing && (!hasAccount || can('accounts:write')) ? (
                       <input
                         id="person-email"
                         type="email"
@@ -988,29 +988,27 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                         onChange={(e) => setEditedUser({ ...editedUser, email: e.target.value })}
                         aria-describedby={hasAccount ? 'person-email-hint' : undefined}
                       />
-                      {hasAccount && (
-                        <p id="person-email-hint" className="help-text">
-                          The {[user.googleWorkspaceId && 'Google Workspace', user.microsoft365Id && 'Microsoft 365'].filter(Boolean).join(' and ')} account
-                          has this address too. You see what changes there before anything is saved.
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <div id="person-email">{user.email}</div>
-                  )}
-                  {unfinishedEmail === 'unknown' && (
-                    <p className="email-change-unfinished">Helios could not check whether an earlier change of this address is finished.</p>
-                  )}
-                  {Array.isArray(unfinishedEmail) && unfinishedEmail.map(({ source, old_emails }) => (
-                    <p key={source} className="email-change-unfinished">
-                      The {PLATFORM_NAMES[source]} account still has {old_emails.join(' and ')}.{' '}
-                      {can('people:write') && can('accounts:write') && (
-                        <button type="button" className="btn-secondary" disabled={finishingEmail} onClick={() => void finishEmail(user.email)}>
-                          Finish the change
-                        </button>
-                      )}
-                    </p>
-                  ))}
+                    ) : (
+                      <div id="person-email">{user.email}</div>
+                    )}
+                    {isEditing && hasAccount && can('accounts:write') && (
+                      <p id="person-email-hint">
+                        This is the address of their {[user.googleWorkspaceId && 'Google Workspace', user.microsoft365Id && 'Microsoft 365'].filter(Boolean).join(' and ')}{' '}
+                        {user.googleWorkspaceId && user.microsoft365Id ? 'accounts' : 'account'} too. You see what changes there before anything is saved.
+                      </p>
+                    )}
+                    {unfinishedEmail === 'unknown' && <p>Helios could not check whether an earlier change of this address is finished.</p>}
+                    {Array.isArray(unfinishedEmail) && unfinishedEmail.map(({ source, old_emails }) => (
+                      <p key={source}>
+                        The {PLATFORM_NAMES[source]} account still has {old_emails.join(' and ')}.{' '}
+                        {can('people:write') && can('accounts:write') && (
+                          <button type="button" className="btn-secondary" disabled={finishingEmail} onClick={() => void finishEmail(user.email)}>
+                            Finish the change
+                          </button>
+                        )}
+                      </p>
+                    ))}
+                  </div>
                 </div>
                 <div className="info-item">
                   <label>Role</label>

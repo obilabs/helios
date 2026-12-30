@@ -54,7 +54,7 @@ export const vendorAnswer = { timeoutMs: 30_000 };
  * already_there  it had the new address already
  * stays          not part of the change; the message says why
  * not_changed    the vendor refused, or did not do it
- * unknown        the vendor did not answer, so nobody can tell yet
+ * unknown        the vendor did not answer, or with an error of its own, so nobody can tell yet
  * not_tried      an earlier account was not changed, so this one was not asked for
  */
 export type AccountOutcome = 'changed' | 'already_there' | 'stays' | 'not_changed' | 'unknown' | 'not_tried';
@@ -200,9 +200,25 @@ interface AccountPlan {
 }
 interface LiveNames { signInName: string; email: string | null; addresses: string[]; guest: boolean; directorySynced: boolean; hasFederationId: boolean }
 
+class NoAnswer extends Error {}
+
+async function answered<T>(call: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([call, new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new NoAnswer(`no answer in ${vendorAnswer.timeoutMs / 1000} seconds`)), vendorAnswer.timeoutMs);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 type Read = { ok: true; live: LiveNames } | { ok: false; code: string; message: string };
 
-async function readAccount(organizationId: string, source: PlatformSource, externalId: string, action?: string): Promise<Read> {
+const readAccount = (...account: Parameters<typeof askForAccount>): Promise<Read> =>
+  answered(askForAccount(...account)).catch((error: Error) => ({ ok: false, code: 'lookup_failed', message: error.message }));
+
+async function askForAccount(organizationId: string, source: PlatformSource, externalId: string, action?: string): Promise<Read> {
   if (source === 'google_workspace') {
     const answer = await googleWorkspaceService.readAccount(organizationId, externalId as GoogleAccountId, action);
     if (answer.ok === false) return answer;
@@ -277,7 +293,7 @@ function consequences(plan: AccountPlan, newEmail: string): string {
   const old = listed(plan.oldEmails);
   if (plan.source === 'google_workspace') {
     return `The Google Workspace account changes from ${old} to ${newEmail}. They sign in to Google with the new address; the old one no longer works for that. `
-      + `Google keeps ${old} as an alias, so mail to it still arrives. Their mail, files and sharing stay. It can take 10 minutes to reach every Google service.`;
+      + `Google keeps ${old} as an alias, so mail to it still arrives. Their mail, files and sharing stay. Apps outside Google that know them by ${old}, and a Chromebook or Android work profile, can treat them as someone new. It can take 10 minutes to reach every Google service.`;
   }
   const signIn = plan.names.includes('sign_in_name');
   const what = plan.names.length === 2 ? 'sign-in name and email address change' : signIn ? 'sign-in name changes' : 'email address changes';
@@ -330,19 +346,6 @@ async function refusedAtVendor(organizationId: string, plan: AccountPlan, newEma
   }
 }
 
-class NoAnswer extends Error {}
-
-async function answered<T>(call: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([call, new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new NoAnswer(`no answer in ${vendorAnswer.timeoutMs / 1000} seconds`)), vendorAnswer.timeoutMs);
-    })]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** Asks the vendor for the change. Null when it accepted; else what it said, and its status when it gave one. */
 async function askForChange(organizationId: string, plan: AccountPlan, newEmail: string): Promise<{ status?: number; message: string } | null> {
   try {
@@ -370,8 +373,7 @@ interface Changed { result: AccountResult; now: AccountNamesNow | null }
 async function changeAccount(organizationId: string, plan: AccountPlan, newEmail: string): Promise<Changed> {
   const vendor = plan.source === 'google_workspace' ? 'Google' : 'Microsoft';
   const problem = await askForChange(organizationId, plan, newEmail);
-  const read = await answered(readAccount(organizationId, plan.source, plan.externalId))
-    .catch((error: Error): Read => ({ ok: false, code: 'lookup_failed', message: error.message }));
+  const read = await readAccount(organizationId, plan.source, plan.externalId);
   const live = read.ok ? read.live : null;
   const value = (names: LiveNames) => ({ sign_in_name: names.signInName, email: names.email });
   const wanted = (names: LiveNames) => plan.names.filter((name) => value(names)[name] === newEmail);
@@ -402,14 +404,13 @@ async function changeAccount(organizationId: string, plan: AccountPlan, newEmail
   if (live && part.length > 0) {
     return said('not_changed', `${vendor} changed only the ${part[0] === 'email' ? 'email address' : 'sign-in name'} to ${newEmail}. The rest was not changed: ${why}`, { ...as(part), addresses: live.addresses });
   }
-  const refused = !!problem.status && problem.status >= 400 && problem.status < 500 && problem.status !== 408 && problem.status !== 429;
-  if (refused) {
+  // A 4xx is a refusal. After anything else the change can still have been made, although the account does not show it.
+  if (problem.status && problem.status >= 400 && problem.status < 500 && problem.status !== 408) {
     const role = plan.source === 'microsoft_365' && problem.status === 403
       ? ' Microsoft lets an app change the address of someone with an administrator role only when the app itself holds a high enough role.' : '';
     return said('not_changed', `${vendor} refused the change: ${why}${role} The account still has ${listed(plan.oldEmails)}.`);
   }
-  if (live && problem.status) return said('not_changed', `${vendor} did not make the change: ${why} The account still has ${listed(plan.oldEmails)}. Try again.`);
-  return said('unknown', `${vendor} did not answer (${why.slice(0, -1)}), so it is not known whether the address changed${live ? `; it still showed ${listed(plan.oldEmails)} just now` : ''}. Save the same address again: Helios looks first, and changes only what is left.`);
+  return said('unknown', `${vendor} did not confirm the change (${why.slice(0, -1)}), so it is not known whether the address changed${live ? `; it still showed ${listed(plan.oldEmails)} just now` : ''}. Save the same address again: Helios looks first, and changes only what is left.`);
 }
 
 /** Held while a person, or a new address, is part of a change. Null when another change holds one of them. */
@@ -570,7 +571,10 @@ async function change(request: EmailChangeRequest, newEmail: string): Promise<Em
   }
   const toChange = plans.filter((plan) => plan.names.length > 0);
   for (const plan of toChange) {
-    const refused = await refusedAtVendor(organizationId, plan, newEmail);
+    const refused = await answered(refusedAtVendor(organizationId, plan, newEmail)).catch((error: Error) => {
+      if (!(error instanceof NoAnswer)) throw error;
+      return refusal(502, 'upstream_error', `${NAME[plan.source]} did not answer whether ${newEmail} can be used. ${NOTHING_CHANGED} Try again.`);
+    });
     if (refused) return refused;
   }
 

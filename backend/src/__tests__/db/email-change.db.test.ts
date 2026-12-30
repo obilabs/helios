@@ -245,10 +245,8 @@ type Fields = Record<string, any>;
     it('a person without a linked account: a plain edit, no vendor asked', async () => {
       const p = await world.person('plain');
       const email = at('new');
-      cacheCleared.length = 0;
       const res = await change(world.admin, p, { email });
       expect([res.status, res.body.data.accounts]).toEqual([200, []]);
-      expect(cacheCleared).toEqual([org]);
       expect(await stored(p)).toEqual({ person: email, helios_account: email, google: null, microsoft: null });
       expect(vendors.calls).toEqual([]);
     });
@@ -321,8 +319,11 @@ type Fields = Record<string, any>;
       const p = await both();
       const email = at('new');
       vendors.state.addressChange.microsoft = { status: 403, message: 'Insufficient privileges to complete the operation.' };
+      cacheCleared.length = 0;
       const res = await confirmed(world.admin, p, email);
       expect(code(res)).toEqual([502, 'partially_applied']);
+      // The router clears it after a success only.
+      expect(cacheCleared).toEqual([org]);
       expect(outcomes(res)).toEqual({ google_workspace: 'changed', microsoft_365: 'not_changed' });
       expect(res.body.error.details).toMatchObject({ person_id: p.id, email });
       expect(res.body.error.message).toContain('Microsoft refused the change: Insufficient privileges to complete the operation.');
@@ -352,11 +353,15 @@ type Fields = Record<string, any>;
       expect((await audits(p)).at(-1)).toMatchObject({ outcome: 'failure', changes_after: { email: p.email } });
     });
 
-    it.each([412, 429, 500, 503])('Google answers %s and did not change it: said so, nothing claimed', async (status) => {
+    it.each<[number, [number, string]]>([
+      [409, [409, 'vendor_refused']], [412, [409, 'vendor_refused']], [429, [409, 'vendor_refused']],
+      [500, [502, 'outcome_unknown']], [503, [502, 'outcome_unknown']],
+    ])('Google answers %s and still shows the old address: nothing is claimed', async (status, expected) => {
       const p = await both();
       vendors.state.addressChange.google = { status, message: 'Conditions not met' };
       const res = await confirmed(world.admin, p, at('new'));
-      expect(code(res)).toEqual([409, 'vendor_refused']);
+      expect(code(res)).toEqual(expected);
+      expect(outcomes(res)).toEqual({ google_workspace: expected[1] === 'vendor_refused' ? 'not_changed' : 'unknown', microsoft_365: 'not_tried' });
       expect(await stored(p)).toEqual(all(p.email));
     });
 
@@ -644,6 +649,11 @@ type Fields = Record<string, any>;
   });
 
   describe('the next sync', () => {
+    // A sync takes its time over every account: only the ones these tests are about.
+    beforeEach(() => {
+      for (const id of [...vendors.google.keys()]) if (id !== world.connectedAdmin.id) vendors.google.delete(id);
+      vendors.microsoft.clear();
+    });
     const runs = async () => { await sync.google(); await sync.secondGoogle(); await sync.microsoft(); };
 
     it('keeps the new address and makes no second person', async () => {
@@ -753,6 +763,19 @@ type Fields = Record<string, any>;
       expect(vendors.changes()).toEqual([]);
       expect((await relay(p.googleId, { primaryEmail: p.email, orgUnitPath: '/' })).status).toBe(200);
       expect((await relay(world.accountAt(at('nobody')).id, { primaryEmail: at('new') })).status).toBe(200);
+    });
+
+    it('a relayed Microsoft call: the same, for either name in any case', async () => {
+      const { refusedRename } = await import('../../middleware/relayed-rename.js');
+      const p = await both();
+      const relay = (key: string, body: unknown, method = 'PATCH') => refusedRename('microsoft', org, method, `v1.0/users/${encodeURIComponent(key)}`, body);
+      for (const body of [{ userPrincipalName: at('new') }, { MAIL: at('new') }, { mail: null as string | null }]) { // vocabulary-allow: Microsoft Graph user field
+        expect(await relay(p.microsoftId.toUpperCase(), body)).toContain('Change their email address on the person');
+      }
+      expect(await relay(p.email, { mail: at('new') })).not.toBeNull();
+      expect(await relay(p.email, { mail: p.email, jobTitle: 'x' })).toBeNull(); // vocabulary-allow: Microsoft Graph user field
+      expect(await relay(p.email, { mail: at('new') }, 'POST')).toBeNull();
+      expect(await relay(randomUUID(), { mail: at('new') })).toBeNull();
     });
   });
 });

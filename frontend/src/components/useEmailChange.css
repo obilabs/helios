@@ -1,11 +1,13 @@
+/* Only the list scrolls: the buttons stay in view. */
 .email-change {
+  grid-template-rows: auto minmax(0, 1fr) auto;
   max-height: 85vh;
-  overflow-y: auto;
 }
 
 .email-change ul {
   display: grid;
   gap: 0.75rem;
+  overflow-y: auto;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -38,7 +40,17 @@
   color: var(--color-error);
 }
 
-.email-change-unfinished {
-  margin-top: 0.375rem;
-  font-size: 0.875rem;
+.info-item > .email-change-field {
+  display: block;
+}
+
+.email-change-field input {
+  width: 100%;
+}
+
+.email-change-field p {
+  margin: 0.375rem 0 0;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--color-text-secondary);
 }

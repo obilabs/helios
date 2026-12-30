@@ -155,7 +155,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - The reply has each account's outcome. When one account changed and another did
     not, the answer is 502 `partially_applied`; when the first account did not
     change, Helios keeps the old address (409 `vendor_refused`, or 502
-    `outcome_unknown` when it did not answer). Send the same address again to
+    `outcome_unknown` when it did not confirm the change). Send the same address again to
     finish: an account that has it already is left alone.
   - Refused, with nothing changed: an address that belongs to anyone else in
     Helios or to another account, alias or group at Google or Microsoft (409
