@@ -171,6 +171,7 @@ const TECHNICIAN_CHANGES: Record<string, string> = {
   'microsoft.routes.ts POST /groups/:id/members': 'Adds a member; the target rule applies to the member.',
   'org-chart.routes.ts PUT /users/:person_id/manager': 'A person\'s manager; the target rule applies (guardTarget).',
   'organization.routes.ts PUT /users/:person_id': 'Profile fields; the target rule applies, and active status, unblocking, linked accounts and purpose need more (handler).',
+  'organization.routes.ts PUT /users/:person_id/email': 'The address of a person without a linked account; the target rule applies, and a linked account needs accounts:write (lib/email-change.ts).',
   'organization.routes.ts POST /users/:person_id/reassign-reports': 'Moves reports to a new manager; the target rule applies to each report.',
   'organization.routes.ts POST /field-drift/:id/resolve': 'Keeps Helios\'s or Google\'s value of a profile field; the target rule applies to the person.',
   'signature-assignments.routes.ts POST /preview': 'Renders a preview (signatures:read); changes nothing.',
