@@ -80,6 +80,7 @@ router.get('/definitions', async (req: Request, res: Response): Promise<void> =>
  * @openapi
  * /api/v1/organization/custom-fields/definitions/category/{category}:
  *   get:
+ *     operationId: list_custom_field_definitions_by_category
  *     summary: Get fields by category
  *     description: Get custom field definitions filtered by category, as `{ data, next_cursor }`.
  *     tags: [Custom Fields]
@@ -310,6 +311,7 @@ router.delete('/definitions/:field_key', requirePermission('settings:write'), as
  * @openapi
  * /api/v1/organization/custom-fields/user/{user_id}:
  *   get:
+ *     operationId: get_user_custom_fields
  *     summary: Get user's field values
  *     description: Get a user's custom field values.
  *     tags: [Custom Fields]
@@ -358,6 +360,7 @@ router.get('/user/:user_id', async (req: Request, res: Response): Promise<void> 
  * @openapi
  * /api/v1/organization/custom-fields/user/{user_id}:
  *   put:
+ *     operationId: update_user_custom_fields
  *     summary: Update user's field values
  *     description: Update a user's custom field values.
  *     tags: [Custom Fields]
@@ -423,6 +426,7 @@ router.put('/user/:user_id', async (req: Request, res: Response): Promise<void> 
  * @openapi
  * /api/v1/organization/custom-fields/initialize-defaults:
  *   post:
+ *     operationId: add_default_custom_fields
  *     summary: Initialize default fields
  *     description: Initialize default custom fields for the organization (admin only).
  *     tags: [Custom Fields]

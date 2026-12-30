@@ -28,8 +28,12 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - name: Typecheck
-        run: node node_modules/typescript/bin/tsc --noEmit
+      # The build is the typecheck (tsc), then the API document, which stops on
+      # an API comment that does not parse.
+      - name: Typecheck and build
+        run: npm run build
+      - name: The build serves the API document and assistant tools of its source
+        run: node scripts/check-api-document.mjs
       - name: Test (includes route-auth-coverage + route-mount-coverage + relay engine)
         run: npm test
 

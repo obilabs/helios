@@ -279,6 +279,7 @@ router.get('/file/:file_id', requirePermission('security:read'), async (req, res
  * @openapi
  * /api/v1/external-sharing/revoke:
  *   post:
+ *     operationId: revoke_external_sharing
  *     summary: Revoke external access
  *     description: Revoke external sharing access for a specific file
  *     tags: [External Sharing]
@@ -361,6 +362,7 @@ router.post('/revoke', requirePermission('security:write'), refuseOldShareNames,
  * @openapi
  * /api/v1/external-sharing/bulk-revoke:
  *   post:
+ *     operationId: bulk_revoke_external_sharing
  *     summary: Bulk revoke external access
  *     description: Revoke external sharing access for multiple files at once
  *     tags: [External Sharing]

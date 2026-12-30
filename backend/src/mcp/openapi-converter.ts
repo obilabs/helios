@@ -4,10 +4,7 @@
  * Converts OpenAPI specification endpoints to MCP tool definitions.
  * This enables AI assistants to discover and use Helios API endpoints.
  *
- * Naming convention:
- * - Tools are prefixed with 'helios_'
- * - Uses snake_case: helios_list_users, helios_create_group
- * - Matches OpenAPI operationId where available
+ * pathToToolName() is the naming rule: one operation, one name.
  *
  * @see https://github.com/modelcontextprotocol/typescript-sdk
  */
@@ -110,57 +107,76 @@ export interface OpenApiSpec {
 }
 
 /**
- * Convert HTTP method and path to tool name
- * e.g., GET /api/v1/users -> helios_list_users
- *       POST /api/v1/users -> helios_create_user
- *       GET /api/v1/users/{id} -> helios_get_user
- *       PUT /api/v1/users/{id} -> helios_update_user
- *       DELETE /api/v1/users/{id} -> helios_delete_user
+ * The longest tool name. MCP clients commonly allow 64 characters for a name
+ * with the server's name in front (`mcp__helios__`), which leaves 51.
+ */
+export const TOOL_NAME_LIMIT = 50;
+
+/** Words that end in "s" and are not a list of things. */
+const notPlural = new Set(['stats', 'settings', 'preferences', 'details', 'counts', 'metrics']);
+
+/** `signature_templates` -> `signature_template`, `categories` -> `category`, `status` -> `status`. */
+export function singular(words: string): string {
+  const cut = words.lastIndexOf('_') + 1;
+  const last = words.slice(cut);
+  if (last === 'people') return `${words.slice(0, cut)}person`;
+  if (notPlural.has(last) || /(ss|us|is)$/.test(last)) return words;
+  return words.slice(0, cut) + last.replace(/ies$/, 'y').replace(/(ss|x|ch|sh)es$/, '$1').replace(/s$/, '');
+}
+
+const isPlural = (words: string): boolean => singular(words) !== words;
+
+/**
+ * The name of the tool for an operation: `helios_`, what it does, then every
+ * word of its address, so the name says which thing it acts on.
+ *
+ *   GET    /signatures/templates                helios_list_signature_templates
+ *   GET    /signatures/templates/{id}           helios_get_signature_template
+ *   DELETE /bulk/templates/{id}                 helios_delete_bulk_template
+ *   GET    /organization/groups/details         helios_get_groups_details
+ *   GET    /security/2fa-status/{email}         helios_get_security_2fa_status_by_email
+ *   POST   /lifecycle/requests/{id}/approve     helios_approve_lifecycle_request
+ *   POST   /ai/test-connection                  helios_test_ai_connection
+ *   PUT    /me/profile                          helios_update_my_profile
+ *
+ * `/api/v1`, a version inside the address and a leading `/organization` are
+ * left out: they are the same for everything.
+ *
+ * Where that reads badly, or two operations would share a name, the
+ * operation's own comment gives an `operationId` (what it does, then to what)
+ * and the name is `helios_` and that. toolNameProblems() says when one is needed.
  */
 export function pathToToolName(method: string, path: string, operationId?: string): string {
-  // Use operationId if available and valid
-  if (operationId && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(operationId)) {
-    return `helios_${operationId}`.toLowerCase();
+  if (operationId) return `helios_${operationId}`;
+
+  const parts = path.split('/')
+    .filter((part) => part && part !== 'api' && !/^v\d+$/.test(part))
+    .map((part) => part.replace(/-/g, '_'));
+  if (parts[0] === 'organization' && parts[1] && !parts[1].startsWith('{')) parts.shift();
+
+  const isParameter = (part: string): boolean => part.startsWith('{');
+  const lastWord = parts.map(isParameter).lastIndexOf(false);
+  const last = parts[lastWord] ?? '';
+  const parameter = parts[lastWord + 1]?.slice(1, -1);
+  const before = parts.slice(0, lastWord).filter((part) => !isParameter(part)).map((part) => (part === 'me' ? 'my' : part));
+  const verb = method.toLowerCase();
+
+  // POST /things/{id}/approve and POST /thing/test-connection: the address says what is done.
+  if (verb === 'post' && !parameter && !isPlural(last)) {
+    const [action, ...rest] = last.split('_');
+    return ['helios', action, ...before.map(singular), ...rest].join('_');
   }
 
-  // Extract resource from path
-  // /api/v1/organization/users -> users
-  // /api/v1/organization/users/{id} -> users
-  const segments = path.split('/').filter(s => s && !s.startsWith('{') && s !== 'api' && s !== 'v1' && s !== 'organization');
+  // /groups/details is about all the groups, /groups/{id}/members about one.
+  const aboutAll = verb !== 'post' && !parameter && !isPlural(last) && !isParameter(parts[lastWord - 1] ?? '');
+  const things = before.map((part, i) => (aboutAll && i === before.length - 1 ? part : singular(part)));
+  things.push(parameter || verb === 'post' ? singular(last) : last);
+  if (parameter && !isPlural(last) && parameter !== last && parameter !== `${last}_id`) things.push('by', parameter);
 
-  // Get the last meaningful segment (the resource)
-  const resource = segments[segments.length - 1] || 'resource';
-
-  // Determine action based on method and path pattern
-  const hasIdParam = path.includes('{');
-
-  let action: string;
-  switch (method.toLowerCase()) {
-    case 'get':
-      action = hasIdParam ? 'get' : 'list';
-      break;
-    case 'post':
-      action = 'create';
-      break;
-    case 'put':
-      action = 'update';
-      break;
-    case 'patch':
-      action = 'patch';
-      break;
-    case 'delete':
-      action = 'delete';
-      break;
-    default:
-      action = method.toLowerCase();
-  }
-
-  // Convert resource to singular for single-item operations
-  const resourceName = hasIdParam && action !== 'list'
-    ? resource.replace(/s$/, '')
-    : resource;
-
-  return `helios_${action}_${resourceName}`.toLowerCase().replace(/-/g, '_');
+  const actions: Record<string, string> = {
+    get: !parameter && isPlural(last) ? 'list' : 'get', post: 'create', put: 'update', patch: 'update', delete: 'delete',
+  };
+  return ['helios', actions[verb] ?? verb, ...things].join('_');
 }
 
 /**
@@ -307,16 +323,78 @@ export function servedPath(path: string): string {
 }
 
 /**
- * Not offered as tools: setup, tracking pixels, sign-in and password setup,
- * and MCP itself (a tool may not call MCP).
+ * Not offered as tools: setup, tracking pixels, the public images (served
+ * outside the API), sign-in and password setup, and MCP itself (a tool may not
+ * call MCP).
  */
-const excludeTags = new Set(['Setup', 'Tracking', 'Authentication', 'MCP']);
+const excludeTags = new Set(['Setup', 'Tracking', 'Asset Proxy', 'Authentication', 'MCP']);
 const excludePaths = new Set(['/health', '/api/v1/setup/organization']);
 
 function isToolPath(path: string): boolean {
   if (excludePaths.has(path)) return false;
   const served = servedPath(path);
   return !/^\/api\/v1\/(mcp|auth)(\/|$)/.test(served);
+}
+
+/** An operation of the document that is offered as a tool. */
+export interface ToolOperation {
+  name: string;
+  method: 'get' | 'post' | 'put' | 'patch' | 'delete';
+  /** The address as documented; servedPath() is where it is served. */
+  path: string;
+  operation: OpenApiOperation;
+}
+
+/** Every operation offered as a tool, with its name. The listing and the calls both come from here. */
+export function toolOperations(spec: OpenApiSpec): ToolOperation[] {
+  const methods = ['get', 'post', 'put', 'patch', 'delete'] as const;
+  return Object.entries(spec.paths).filter(([path]) => isToolPath(path)).flatMap(([path, item]) =>
+    methods.flatMap((method) => {
+      const operation = item[method];
+      if (!operation || operation.tags?.some((tag) => excludeTags.has(tag))) return [];
+      return [{ name: pathToToolName(method, path, operation.operationId), method, path, operation }];
+    }));
+}
+
+/**
+ * What is wrong with the names of a document's tools: a name two operations
+ * share, one an MCP client may refuse, and two that differ only by a number.
+ * The build, scripts/check-api-document.mjs and the tests stop on any of them.
+ */
+export function toolNameProblems(spec: OpenApiSpec): string[] {
+  const problems: string[] = [];
+  const seen = new Map<string, ToolOperation>();
+  const about = (tool: ToolOperation): string => `${tool.method.toUpperCase()} ${tool.path} (${tool.name})`;
+  for (const tool of toolOperations(spec)) {
+    if (!/^[a-z][a-z0-9_]*$/.test(tool.name)) problems.push(`${about(tool)}: a tool name is lower case letters, digits and underscores.`);
+    if (tool.name.length > TOOL_NAME_LIMIT) problems.push(`${about(tool)}: a tool name has at most ${TOOL_NAME_LIMIT} characters, this one ${tool.name.length}.`);
+    const withoutNumbers = tool.name.replace(/_?\d+/g, '');
+    const other = seen.get(withoutNumbers);
+    if (other) problems.push(`${about(other)} and ${about(tool)} need names that tell them apart. Give one an operationId.`);
+    else seen.set(withoutNumbers, tool);
+  }
+  return problems;
+}
+
+function toolDescription({ method, path, operation }: ToolOperation): string {
+  const text = [operation.summary, operation.description === operation.summary ? undefined : operation.description];
+  return text.filter(Boolean).join('\n\n') || `${method.toUpperCase()} ${path}`;
+}
+
+/**
+ * True when another documented operation is served at `address` (no query):
+ * `GET /groups/details` is not the group with the id "details".
+ */
+function isAnotherOperation(tool: ToolOperation, address: string, all: ToolOperation[]): boolean {
+  const parts = address.toLowerCase().split('/');
+  const own = servedPath(tool.path).split('/');
+  return all.some((other) => {
+    if (other === tool || other.method !== tool.method) return false;
+    const theirs = servedPath(other.path).split('/');
+    return theirs.length === parts.length
+      && theirs.every((part, i) => part.startsWith('{') || part.toLowerCase() === parts[i])
+      && theirs.some((part, i) => !part.startsWith('{') && own[i].startsWith('{'));
+  });
 }
 
 /**
@@ -330,39 +408,16 @@ export function openApiToMcpTools(
   spec: OpenApiSpec,
   callApi: ApiCaller
 ): McpToolDefinition[] {
-  const tools: McpToolDefinition[] = [];
-  const components = spec.components?.schemas;
+  const all = toolOperations(spec);
 
-  for (const [path, pathItem] of Object.entries(spec.paths)) {
-    if (!isToolPath(path)) continue;
-
-    const methods = ['get', 'post', 'put', 'patch', 'delete'] as const;
-
-    for (const method of methods) {
-      const operation = pathItem[method];
-      if (!operation) continue;
-
-      // Skip excluded tags
-      if (operation.tags?.some(tag => excludeTags.has(tag))) continue;
-
-      const pathParams = extractPathParams(path);
-      const toolName = pathToToolName(method, path, operation.operationId);
-      const inputSchema = buildToolInputSchema(operation, pathParams, components);
-
-      // Build description from summary and description
-      let description = operation.summary || '';
-      if (operation.description && operation.description !== operation.summary) {
-        description += description ? '\n\n' : '';
-        description += operation.description;
-      }
-      if (operation.tags?.length) {
-        description += `\n\nTags: ${operation.tags.join(', ')}`;
-      }
-
-      const tool: McpToolDefinition = {
+  return all.map((tool) => {
+    const { name: toolName, method, path, operation } = tool;
+    const pathParams = extractPathParams(path);
+    const description = toolDescription(tool) + (operation.tags?.length ? `\n\nTags: ${operation.tags.join(', ')}` : '');
+    return {
         name: toolName,
-        description: description || `${method.toUpperCase()} ${path}`,
-        inputSchema,
+        description,
+        get inputSchema() { return buildToolInputSchema(operation, pathParams, spec.components?.schemas); },
         handler: async (input: unknown) => {
           const params = (input ?? {}) as Record<string, unknown>;
 
@@ -384,11 +439,23 @@ export function openApiToMcpTools(
           let url = servedPath(path);
           for (const param of pathParams) {
             const value = params[param];
-            if (value === undefined) {
+            if (value === undefined || value === null || value === '') {
               throw new ToolCallError(`Missing required path parameter: ${param}`);
             }
+            if (value === '.' || value === '..') throw new ToolCallError(`${param} cannot be ${value}`);
             url = url.replace(`{${param}}`, encodeURIComponent(String(value)));
           }
+          if (pathParams.length > 0 && isAnotherOperation(tool, url, all)) {
+            throw new ToolCallError(`${toolName} cannot be used with ${pathParams.map((param) => `${param} ${String(params[param])}`).join(', ')}: that is the address of another operation.`);
+          }
+
+          // What the listing calls required is required here too.
+          const schema = takesBody ? operation.requestBody?.content?.['application/json']?.schema : undefined;
+          const required = [
+            ...(operation.parameters ?? []).filter((p) => p.in === 'query' && p.required).map((p) => p.name),
+            ...(schema?.properties ? schema.required ?? [] : []),
+          ].filter((name) => params[name] === undefined);
+          if (required.length > 0) throw new ToolCallError(`Missing required input: ${required.join(', ')}`);
 
           // Build query string
           const queryParams = new URLSearchParams();
@@ -434,13 +501,8 @@ export function openApiToMcpTools(
 
           return result;
         },
-      };
-
-      tools.push(tool);
-    }
-  }
-
-  return tools;
+    };
+  });
 }
 
 /**
@@ -451,42 +513,13 @@ export function getToolDefinitions(spec: OpenApiSpec): Array<{
   description: string;
   inputSchema: Record<string, unknown>;
 }> {
-  const tools: Array<{
-    name: string;
-    description: string;
-    inputSchema: Record<string, unknown>;
-  }> = [];
-
-  for (const [path, pathItem] of Object.entries(spec.paths)) {
-    if (!isToolPath(path)) continue;
-
-    const methods = ['get', 'post', 'put', 'patch', 'delete'] as const;
-
-    for (const method of methods) {
-      const operation = pathItem[method];
-      if (!operation) continue;
-
-      if (operation.tags?.some(tag => excludeTags.has(tag))) continue;
-
-      const pathParams = extractPathParams(path);
-      const toolName = pathToToolName(method, path, operation.operationId);
-      const inputSchema = buildToolInputSchema(operation, pathParams, spec.components?.schemas);
-
-      let description = operation.summary || '';
-      if (operation.description && operation.description !== operation.summary) {
-        description += description ? '\n\n' : '';
-        description += operation.description;
-      }
-
-      tools.push({
-        name: toolName,
-        description: description || `${method.toUpperCase()} ${path}`,
-        inputSchema: JSON.parse(JSON.stringify(inputSchema._def || {})),
-      });
-    }
-  }
-
-  return tools;
+  return toolOperations(spec).map((tool) => ({
+    name: tool.name,
+    description: toolDescription(tool),
+    inputSchema: JSON.parse(JSON.stringify(
+      buildToolInputSchema(tool.operation, extractPathParams(tool.path), spec.components?.schemas)._def || {},
+    )),
+  }));
 }
 
 export default {

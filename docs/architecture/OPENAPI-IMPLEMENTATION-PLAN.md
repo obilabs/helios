@@ -82,12 +82,12 @@ const options = {
         https://docs.microsoft.com/graph
       `,
       contact: {
-        name: 'Helios Support',
-        email: 'support@helios.io'
+        name: 'Helios on GitHub',
+        url: 'https://github.com/obilabs/helios/discussions'
       },
       license: {
-        name: 'MIT',
-        url: 'https://opensource.org/licenses/MIT'
+        name: 'AGPL-3.0-only',
+        url: 'https://github.com/obilabs/helios/blob/main/LICENSE'
       }
     },
     servers: [

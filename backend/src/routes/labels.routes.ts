@@ -193,6 +193,7 @@ router.patch('/', requirePermission('settings:write'), async (req: Request, res:
  * @openapi
  * /api/v1/organization/labels/reset:
  *   post:
+ *     operationId: reset_labels
  *     summary: Reset labels to defaults
  *     description: Reset all custom labels to their default values. Admin only.
  *     tags: [Labels]
