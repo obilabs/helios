@@ -36,7 +36,7 @@ import type {
 } from '../../lib/lifecycleTemplates';
 import { loadPeople } from '../../lib/people';
 import { countSecurityActions } from '../../lib/offboardingSecurity';
-import { SETTINGS_OFF, UNAVAILABLE_ACCOUNT_ACTIONS, UNAVAILABLE_DRIVE_ACTIONS, UNAVAILABLE_EMAIL_ACTIONS } from '../../lib/offboardingNotCarriedOut';
+import { cannotCombine, SETTINGS_OFF, UNAVAILABLE_ACCOUNT_ACTIONS, UNAVAILABLE_DRIVE_ACTIONS, UNAVAILABLE_EMAIL_ACTIONS } from '../../lib/offboardingNotCarriedOut';
 import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css'; // Reuse the same styles
 
@@ -239,6 +239,11 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
   const handleSave = async () => {
     if (!template.name.trim()) {
       setError('Template name is required');
+      return;
+    }
+    const conflict = cannotCombine(template);
+    if (conflict) {
+      setError(conflict);
       return;
     }
 

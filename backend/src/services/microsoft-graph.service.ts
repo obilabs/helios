@@ -373,27 +373,6 @@ export class MicrosoftGraphService {
   }
 
   /**
-   * Get a single user by ID
-   */
-  async getUser(userId: string): Promise<GraphUser | null> {
-    if (!this.graphClient) {
-      throw new Error('Microsoft Graph client not initialized');
-    }
-
-    try {
-      return await this.graphClient
-        .api(`/users/${userId}`)
-        .select(GRAPH_USER_SELECT)
-        .get();
-    } catch (error: any) {
-      if (error.statusCode === 404) {
-        return null;
-      }
-      throw error;
-    }
-  }
-
-  /**
    * The names of the account with this id: its sign-in name, mail and proxy
    * addresses. Null when Microsoft has no such account.
    */

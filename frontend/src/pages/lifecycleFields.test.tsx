@@ -215,6 +215,19 @@ describe('the wizards', () => {
     await waitFor(() => expect(sent(api, `POST ${L}/offboard`)).toBeTruthy());
     expect(sent(api, `POST ${L}/offboard`)).toEqual({ person_id: 'p1', template_id: 't2', last_day: '2026-12-31' });
   });
+
+  it('the offboarding wizard does not go on with a template that has a Vault hold and deletes the account now', async () => {
+    const both = { ...OFFBOARDING, is_default: true, preserve_with_vault: true, delete_immediately: true };
+    const api = fakeApi({ ...PEOPLE, [`GET ${ORG}/users/p1/direct-reports`]: ok([]), [`GET ${L}/offboarding-templates`]: page([both]) });
+    const { user } = renderPage(<UserOffboarding organizationId="org-1" preselectedUserId="p1" />, ADMIN);
+    const next = () => user.click(screen.getByRole('button', { name: /Next/ }));
+    await waitFor(() => expect(api.called(`GET ${ORG}/users/p1/direct-reports`)).toBe(true));
+    await next();
+    await screen.findByText('Transfer to user');
+    await next();
+    expect(await screen.findByText(/A Vault hold and deleting the account now cannot be combined/)).toBeInTheDocument();
+    expect(document.getElementById('lastDay')).toBeNull();
+  });
 });
 
 describe('the dashboards show the figures the server sends', () => {

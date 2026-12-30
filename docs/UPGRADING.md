@@ -143,6 +143,70 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **An offboarding with "delete now" deletes the account only when everything it
+  was asked to keep is confirmed**, at Google and at Microsoft 365.
+  - The steps that keep something: the Drive transfer (or a stored setting to
+    archive the files or keep them for a number of days), the calendar transfer,
+    archiving the mailbox, the group on a released address, and a Vault hold.
+    One that failed, was skipped, left something undone or is not confirmed (a
+    transfer Google has not reported as finished, for example) leaves the account
+    in place.
+  - A transfer is finished when Google says so of the transfer as a whole and of
+    each application in it (Drive, Calendar). An answer that does not list the
+    applications does not confirm it.
+  - Helios waits up to 120 seconds for a transfer
+    (`HELIOS_TRANSFER_POLL_WINDOW_MS`, in milliseconds). A large Drive takes
+    longer, so a transfer together with "delete now" often ends with the person
+    suspended and the offboarding failed. Helios does not look at the transfer
+    again: follow it in the Google Admin console, then delete the account.
+  - The account is then suspended, whatever `account_action` says.
+    `delete_account` and `m365_offboard` are failed steps, and the reply, the log
+    and the scheduled action name the step that held them back. Delete the
+    account yourself once it is safe.
+  - The licences stay with an account that is held back, whatever
+    `license_action` says.
+  - Someone with only a Microsoft 365 account has no Google files to transfer, so
+    an offboarding that asks for a transfer does not delete their account. The
+    same goes for a released address with a group on it.
+  - With nothing asked to be kept, "delete now" deletes as before. Deleting a
+    person outside an offboarding has not changed.
+- **`preserve_with_vault` and "delete now" cannot be combined** (400
+  `invalid_request`). Google does not delete an account that is on hold, and a
+  hold keeps nothing of a deleted account. Hold and suspend, or transfer and
+  delete. A stored action that has both can be read, corrected and run; the run
+  places the hold and does not delete.
+- **A scheduled offboarding that is tried again does not repeat what is done.**
+  Steps an earlier try did are skipped, and the log says so. Everything is done
+  again when the settings changed in between, and everything on an account when
+  the person was linked to another one at that provider.
+- **A scheduled offboarding stops when the person is back.** The action is
+  cancelled with the reason, and its log has a `stop_offboarding` row.
+  - Made active or restored in Helios: an offboarding that is under way or waits
+    for its next try is cancelled. One that has not begun stays, and runs on its
+    day; cancel it under Scheduled actions if it is no longer wanted.
+  - Removed from Helios with `google_action` `keep` (or with no Google account
+    linked): every offboarding still to be done is cancelled.
+  - A run also checks this itself, before its first step and before it suspends
+    or deletes. If it finds the person active again after it had suspended them,
+    in Helios or in Google as of the last sync, it stops, is marked failed and is
+    not tried again.
+- **`config` and `config_overrides` cannot be sent together** to
+  `POST /lifecycle/offboard` (400 `invalid_request`). `config_overrides` goes
+  with `template_id`.
+- **The new owner of the Drive files is found by their linked account.** Someone
+  Helios has no linked account for is looked up by address, as before. If Google
+  answers with another account than the linked one, no transfer is asked for.
+- **The log of an offboarding:** `preserve_vault` comes before `suspend_account`
+  and `m365_offboard`. Every row of a scheduled run has `settings` (a short text
+  that stands for the settings of that try), `google_account_id` and
+  `microsoft_account_id` in its `details`, and its try in `retry_attempt`. The
+  `suspend_account` and `add_to_offboarded_group` rows have the `snapshot_id` of
+  the snapshot the run took.
+- **Restoring someone whose Google account is gone for good uses the snapshot
+  from before they were offboarded**, so they get back the groups, licences and
+  org unit they had then. If they came back in between and were offboarded
+  again, it is the snapshot from before the second offboarding. The address is
+  the last one the account had.
 - **Email settings, mail delegations and signatures act on the person's linked
   Google Workspace account.** Helios reads the account's primary address from
   Google in the same request. People who are not linked need a directory sync or
@@ -277,7 +341,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     "Suspend immediately" and schedule the offboarding for the last day.
   - A template made through the API without these fields starts with all of them
     off, and with `account_action` `suspend_immediately`.
-  - `delete_account` with `delete_immediately` works as before.
+  - `delete_account` with `delete_immediately` is carried out.
   - "To a specific person" with nobody chosen, for Drive files or mail, stops the
     run before its first step. Meetings are transferred only to the person who
     gets the Drive files; with another choice they stay in the account and the

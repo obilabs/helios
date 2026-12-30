@@ -71,6 +71,7 @@ const stepLabels: Record<string, string> = {
   wipe_mobile_devices: 'Wipe Mobile Devices',
   suspend_account: 'Suspend Account',
   m365_offboard: 'Microsoft 365 Account',
+  stop_offboarding: 'Offboarding Stopped',
   schedule_account_deletion: 'Delete the Account Later',
   send_notifications: 'Send Notifications',
 };

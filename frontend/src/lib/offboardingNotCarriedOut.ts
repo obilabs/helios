@@ -27,6 +27,17 @@ export const SETTINGS_OFF = {
 
 type Settings = Partial<Record<keyof OffboardingTemplateFields, unknown>>;
 
+/**
+ * Why these settings cannot go together, or null: a Vault hold and deleting the
+ * account now, which the server refuses too (backend/src/lib/offboarding-keeps-data.ts).
+ */
+export function cannotCombine(settings: object): string | null {
+  const s = settings as Record<string, unknown>;
+  return s.preserve_with_vault === true && s.delete_account === true && s.delete_immediately === true
+    ? 'A Vault hold and deleting the account now cannot be combined: Google does not delete an account that is on hold, and a hold keeps nothing of a deleted account. To keep the data on hold, suspend the account and do not delete it. To delete the account, turn the hold off and transfer the files first.'
+    : null;
+}
+
 /** What a template asks for that will not be done, in words. */
 export function notCarriedOut(t: Settings): string[] {
   const forwards = t.email_action === 'forward_manager' || t.email_action === 'forward_user';

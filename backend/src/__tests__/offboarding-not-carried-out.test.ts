@@ -7,6 +7,7 @@ import { describe, it, expect } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { notCarriedOut, settingsProblem, unknownValues } from '../lib/offboarding-not-carried-out.js';
+import { HOLD_OR_DELETE, stepsThatKeepData } from '../lib/offboarding-keeps-data.js';
 
 /** Each setting, turned on. */
 const ON: Array<[string, unknown, string | null]> = [
@@ -53,6 +54,25 @@ describe('the settings Helios does not carry out', () => {
     expect(settingsProblem({ delete_account: true, delete_immediately: false })?.code).toBe('setting_not_available');
   });
 
+  it('a Vault hold does not go with deleting at once, unless both are stored already', () => {
+    const both = { preserve_with_vault: true, delete_account: true, delete_immediately: true };
+    expect(settingsProblem(both)).toMatchObject({ code: 'invalid_request', message: HOLD_OR_DELETE });
+    expect(settingsProblem(both, { ...both, preserve_with_vault: false })?.code).toBe('invalid_request');
+    expect(settingsProblem(both, both)).toBeNull();
+    expect(settingsProblem({ ...both, preserve_with_vault: false }, both)).toBeNull();
+  });
+
+  it('the settings that keep data before an account is deleted', () => {
+    const steps = (s: object) => stepsThatKeepData(s).join();
+    for (const drive_action of ['transfer_manager', 'transfer_user', 'archive', 'delete']) expect(steps({ drive_action })).toBe('transfer_drive_files');
+    expect(steps({ calendar_transfer_meeting_ownership: true })).toBe('transfer_calendar_events');
+    expect(steps({ email_action: 'archive' })).toBe('archive_mailbox');
+    expect(steps({ email_release_address: true })).toBe('release_address');
+    expect(steps({ email_release_address: true, email_release_group_enabled: false })).toBe('');
+    expect(steps({ preserve_with_vault: true })).toBe('preserve_vault');
+    expect(steps({ drive_action: 'keep', email_action: 'forward_user', reset_password: true, remove_from_groups: true, delete_account: true })).toBe('');
+  });
+
   it('settings Helios carries out are let through', () => {
     expect(settingsProblem({
       drive_action: 'transfer_manager', email_action: 'forward_manager', account_action: 'suspend_immediately', license_action: 'keep',
@@ -72,5 +92,7 @@ describe('the settings Helios does not carry out', () => {
   it('the screens name the same settings', () => {
     const screens = readFileSync(fileURLToPath(new URL('../../../frontend/src/lib/offboardingNotCarriedOut.ts', import.meta.url)), 'utf8');
     for (const [field, value] of ON) expect([field, screens.includes(typeof value === 'string' ? `'${value}'` : field)]).toEqual([field, true]);
+    // And say the same about a Vault hold with "delete now".
+    expect(screens).toContain(HOLD_OR_DELETE.split('combined: ')[1]);
   });
 });

@@ -231,12 +231,12 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
   {
     id: 'vault',
     name: 'Vault holds',
-    does: "Places a Google Vault hold to keep a departing person's mail and files before the account is deleted (Business Plus and above).",
+    does: "Places a Google Vault hold to keep a departing person's mail and files while the suspended account exists (Business Plus and above).",
     without_it: 'Offboarding cannot place a Vault hold.',
     required: false,
     api: GOOGLE_APIS.vault,
     scopes: [
-      { scope: `${A}ediscovery`, reason: "Create Google Vault holds to preserve a departing user's Mail and Drive before deletion (Business Plus and above)." },
+      { scope: `${A}ediscovery`, reason: "Create Google Vault holds to keep a departing user's Mail and Drive (Business Plus and above)." },
     ],
   },
   {
