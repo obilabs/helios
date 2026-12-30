@@ -532,7 +532,7 @@ run('An offboarding that deletes the account (real database)', () => {
   describe('making someone again after Google has let go of the account', () => {
     const [team, board, fresh, former] = ['team', 'board', 'fresh', 'former'].map(at);
     const user = (p: Person) => directory.get(p.googleId)!;
-    const remove = (p: Person) => request(app).delete(`/o/users/${p.id}`).set(as(owner)).send({ google_action: 'delete' });
+    const remove = (p: Person, google_action = 'delete') => request(app).delete(`/o/users/${p.id}`).set(as(owner)).send({ google_action });
     const setActive = (p: Person) => request(app).patch(`/o/users/${p.id}/status`).set(as(owner)).send({ status: 'active' });
     const restore = (p: Person) => request(app).patch(`/o/users/${p.id}/restore`).set(as(owner)).send({});
     const offboardOnce = (p: Person, config_overrides: object = {}) => offboard({ person_id: p.id, template_id: templateId, config_overrides: { offboarded_group_email: former, org_unit_path: '/Former', ...config_overrides } });
@@ -577,6 +577,11 @@ run('An offboarding that deletes the account (real database)', () => {
       ['set active in Helios', reactivate, [fresh]],
       ['set active in Helios, and suspended again since', async (p: Person) => { await reactivate(p); user(p).suspended = true; }, [fresh]],
       ['set active in Helios, with no groups given', reactivate, []],
+      ['restored in Helios while active at Google, and suspended again since', async (p: Person) => {
+        user(p).suspended = false;
+        expect([(await remove(p, 'keep')).status, (await restore(p)).status, await statusOf(p)]).toEqual([200, 200, 'active']);
+        user(p).suspended = true;
+      }, [fresh]],
       ['unsuspended at Google', async (p: Person) => { user(p).suspended = false; }, [fresh]],
       ['unsuspended at Google, with no groups given', async (p: Person) => { user(p).suspended = false; }, []],
     ])('offboarded, %s, and offboarded again: the groups from before the second', async (_what, back, given) => {
@@ -618,6 +623,15 @@ run('An offboarding that deletes the account (real database)', () => {
       fails('users.delete', 503, { times: 1 });
       expect((await remove(p)).status).toBe(502);
       user(p).groups = [team];
+      expect((await madeAgain(p)).groups).toEqual([team]);
+    });
+
+    it('a deletion Google refused before the offboarding: the groups the offboarding found', async () => {
+      const p = await person('back', { groups: [team, board] });
+      fails('users.delete', 503, { times: 1 });
+      expect((await remove(p)).status).toBe(502);
+      user(p).groups = [team];
+      await offboardOnce(p);
       expect((await madeAgain(p)).groups).toEqual([team]);
     });
 
