@@ -2289,18 +2289,19 @@ class UserOffboardingService {
     const intervalMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_INTERVAL_MS || '5000', 10));
     const windowMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_WINDOW_MS || '120000', 10));
     const deadline = Date.now() + windowMs;
+    const is = (status: string, what: string) => status.toLowerCase() === what;
     for (;;) {
       const res = await datatransfer.transfers.get({ dataTransferId: transferId });
-      const status = String(res?.data?.overallTransferStatusCode || 'unknown').toLowerCase();
+      const status = String(res?.data?.overallTransferStatusCode || 'unknown');
       const applications: Array<{ applicationId: string; status: string }> = (res?.data?.applicationDataTransfers || []).map((a: any) => ({
         applicationId: String(a.applicationId),
-        status: String(a.applicationTransferStatus || 'unknown').toLowerCase(),
+        status: String(a.applicationTransferStatus || 'unknown'),
       }));
-      const completed = applications.filter((a) => a.status === 'completed').map((a) => a.applicationId);
-      if (status === 'failed' || applications.some((a) => a.status === 'failed')) {
+      const completed = applications.filter((a) => is(a.status, 'completed')).map((a) => a.applicationId);
+      if (is(status, 'failed') || applications.some((a) => is(a.status, 'failed'))) {
         return { status: 'failed', confirmed: false, applications };
       }
-      if (status === 'completed' && completed.length === applications.length && applicationIds.every((id) => completed.includes(id))) {
+      if (is(status, 'completed') && completed.length === applications.length && applicationIds.every((id) => completed.includes(id))) {
         return { status, confirmed: true, applications };
       }
       if (Date.now() >= deadline) return { status, confirmed: false, applications };
