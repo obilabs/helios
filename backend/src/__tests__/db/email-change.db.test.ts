@@ -695,13 +695,14 @@ type Fields = Record<string, any>;
       expect(copies.rows.map((r: Fields) => r['email'])).toEqual([email, email, email]);
 
       // Later, an old address that is still listed was given back there.
-      await world.db.query('ALTER TABLE audit_logs DISABLE TRIGGER USER');
+      const { staleListing } = await import('../../lib/account-address.js');
+      expect(staleListing.window).toBe('1 hour');
+      staleListing.window = '0 seconds';
       try {
-        await world.db.query(`UPDATE audit_logs SET created_at = created_at - interval '2 hours' WHERE target_id = $1`, [p.id]);
+        await sync.google();
       } finally {
-        await world.db.query('ALTER TABLE audit_logs ENABLE TRIGGER USER');
+        staleListing.window = '1 hour';
       }
-      await sync.google();
       expect((await stored(p)).person).toBe(p.email);
     });
 

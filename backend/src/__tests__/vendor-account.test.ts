@@ -105,12 +105,13 @@ describe('reading the account from Google', () => {
 
 describe('reading the account from Microsoft', () => {
   const guid = asMicrosoftAccountId(GUID)!;
-  const names = { id: GUID.toUpperCase(), sign_in_name: 'Ann@acme.example', display_name: 'Ann Lee', email: 'a.lee@acme.example', proxy_addresses: ['ann@acme.example', 'old@acme.example'], is_account_enabled: true };
+  const names = { id: GUID.toUpperCase(), sign_in_name: 'Ann@acme.example', display_name: 'Ann Lee', email: 'a.lee@acme.example', proxy_addresses: ['ann@acme.example', 'old@acme.example'], is_account_enabled: true, is_guest_account: false, is_directory_synced: false, has_federation_id: false };
 
   it('gives the sign-in name first, then the mail and proxy addresses', async () => {
     expect(await readMicrosoftAccount(async () => names, guid)).toEqual({
       ok: true, account: { id: GUID, signInName: 'Ann@acme.example' }, displayName: 'Ann Lee',
       addresses: ['ann@acme.example', 'a.lee@acme.example', 'old@acme.example'], suspended: false,
+      email: 'a.lee@acme.example', guest: false, directorySynced: false, hasFederationId: false,
     });
     expect(await readMicrosoftAccount(async () => ({ ...names, is_account_enabled: false }), guid)).toMatchObject({ ok: true, suspended: true });
   });

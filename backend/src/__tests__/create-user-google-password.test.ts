@@ -26,6 +26,7 @@ jest.unstable_mockModule('../lib/person-store.js', () => ({
   createPerson, upsertPlatformAccount, setPlatformState,
   updatePerson: jest.fn(async () => true), deletePerson: jest.fn(async () => true),
   restorePerson: jest.fn(async () => true), unlinkPlatformAccount: jest.fn(async () => 1),
+  requeueSignature: jest.fn(async () => undefined),
   PersonWriteError: class PersonWriteError extends Error { constructor(public code: string, m: string) { super(m); } },
 }));
 const createAccount = jest.fn<any>(async (a: any) => a.personId);

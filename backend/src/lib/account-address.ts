@@ -5,7 +5,7 @@
  *
  * It also knows a listing that is behind. Google and Microsoft can go on
  * listing an account under its old address for a while after a change, and a
- * sync that began before the change holds the old list. For STALE_LISTING
+ * sync that began before the change holds the old list. For staleListing.window
  * after Helios changed an address, a listing that still shows the old one is
  * read as the new one, so a sync does not take the change back. The changes
  * are read from the audit log, which records each one before it is made.
@@ -18,7 +18,7 @@ import type { PlatformSource, Queryable } from './person-store.js';
 export const EMAIL_CHANGE_ACTION = 'person.email.update';
 
 /** Google says a change can take 10 minutes to reach every service; Microsoft gives no figure. */
-export const STALE_LISTING = '1 hour';
+export const staleListing = { window: '1 hour' };
 
 export type AccountNameKind = 'email' | 'sign_in_name';
 
@@ -156,7 +156,7 @@ export async function namesAfterChange(
       WHERE organization_id = $1 AND created_at > now() - $2::interval
         AND action IN ($3, $3 || '.requested') AND changes_before->'accounts' @> $4::jsonb
       ORDER BY chain_seq DESC LIMIT 1`,
-    [organizationId, STALE_LISTING, EMAIL_CHANGE_ACTION, JSON.stringify([{ source, external_id: externalId }])],
+    [organizationId, staleListing.window, EMAIL_CHANGE_ACTION, JSON.stringify([{ source, external_id: externalId }])],
   );
   const row = r.rows[0];
   const mine = <T extends { source: string; external_id: string }>(accounts: T[] | undefined): T | undefined =>
@@ -194,7 +194,7 @@ export async function correctStaleCopies(organizationId: string, source: Platfor
        LEFT JOIN ms_synced_users m ON pa.source = 'microsoft_365' AND m.organization_id = pa.organization_id AND m.ms_id = pa.external_id
       WHERE l.organization_id = $1 AND l.created_at > now() - $2::interval AND l.action = $3
         AND a.account->>'source' = $4`,
-    [organizationId, STALE_LISTING, `${EMAIL_CHANGE_ACTION}.requested`, source],
+    [organizationId, staleListing.window, `${EMAIL_CHANGE_ACTION}.requested`, source],
   );
   for (const row of changed.rows as Array<{ external_id: string; platform_email: string | null; email: string | null; sign_in_name: string | null }>) {
     const { external_id: id, platform_email: held } = row;
