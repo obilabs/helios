@@ -35,7 +35,7 @@ import { reassignReports } from '../lib/userActions';
 import { loadPeople } from '../lib/people';
 import './UserOffboarding.css';
 import { formatDateOnly } from '../utils/dateOnly';
-import { notCarriedOut } from '../lib/offboardingNotCarriedOut';
+import { cannotCombine, notCarriedOut } from '../lib/offboardingNotCarriedOut';
 import { securityActionsLabel } from '../lib/offboardingSecurity';
 import { readOffboardAnswer, type OffboardRun } from '../lib/offboardOutcome';
 
@@ -370,6 +370,11 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
     if (currentStep === 3) {
       if (!customization.templateId) {
         setError('Please select an offboarding template');
+        return;
+      }
+      const conflict = selectedTemplate && cannotCombine(selectedTemplate);
+      if (conflict) {
+        setError(conflict);
         return;
       }
     }

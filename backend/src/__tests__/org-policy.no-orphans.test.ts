@@ -15,7 +15,7 @@ type QueryResult = { rows: any[]; rowCount?: number };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
 // The target rule is tested on its own (helpers/target-rule.ts).
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery, inTransaction: (work: () => unknown) => work() } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -44,7 +44,7 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   AuditActions: new Proxy({}, { get: (_t, k) => String(k).toLowerCase() }),
 }));
 jest.unstable_mockModule('../services/user-snapshot.service.js', () => ({
-  userSnapshotService: { capture: jest.fn(async () => ({ success: true, snapshot: { id: 's' } })), latest: jest.fn(async () => null), recreate: jest.fn(), list: jest.fn(async () => []) },
+  userSnapshotService: { capture: jest.fn(async () => ({ success: true, snapshot: { id: 's' } })), latest: jest.fn(async () => null), recreate: jest.fn(), endDeparture: jest.fn(), list: jest.fn(async () => []) },
 }));
 
 const { orgPolicyService } = await import('../services/org-policy.service.js');

@@ -50,6 +50,9 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
 const snapshots = {
   capture: jest.fn<any>(async () => ({ success: true, snapshot: { id: 's' } })),
   latest: jest.fn<any>(async (): Promise<unknown> => null),
+  /** The one from before the offboarding: not the newest. */
+  beforeDeparture: jest.fn<any>(async (_org: string, newest: object) => ({ ...newest, id: 'snap-before' })),
+  endDeparture: jest.fn<any>(async (): Promise<void> => undefined),
   recreate: jest.fn<any>(),
   list: jest.fn<any>(async (): Promise<unknown[]> => []),
 };
@@ -191,12 +194,12 @@ describe('restore when the Google account truly does not exist', () => {
   });
 
   it('still re-creates the account from a snapshot when there is one', async () => {
-    snapshots.latest.mockResolvedValue({ id: 'snap-1', taken_at: '2026-11-20T00:00:00.000Z' });
+    snapshots.latest.mockResolvedValue({ id: 'snap-1', taken_at: '2026-11-20T00:00:00.000Z', primary_email: EMAIL });
     snapshots.recreate.mockResolvedValue({ success: true, googleWorkspaceId: 'g-new', restored: { groups: 2, licenses: 1 }, failures: [] });
     const res = await restore();
 
     expect(res.status).toBe(200);
-    expect(snapshots.recreate).toHaveBeenCalledWith(ORG_ID, 'snap-1', { actorId: 'admin-1' });
+    expect(snapshots.recreate).toHaveBeenCalledWith(ORG_ID, 'snap-before', { actorId: 'admin-1', primaryEmailOverride: EMAIL });
     expect(res.body.data.id).toBe(PERSON);
     expect(restoredAs()).toEqual({ status: 'active', isActive: true });
   });

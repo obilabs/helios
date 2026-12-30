@@ -61,6 +61,7 @@ import {
   suspendAccount, reinstateAccount, isBlocked, settleNewAccount,
 } from '../lib/accounts.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
+import { REMOVED_ACCOUNTS_KEPT, RESTORED, stopOffboardings } from '../lib/unfinished-offboardings.js';
 import { syncBuiltInRoles, setBuiltInRole } from '../lib/role-store.js';
 import { GRANTABLE_BUILT_IN_ROLES, type BuiltInRoleName } from '../lib/roles.js';
 import { checkTarget } from '../lib/account-guard.js';
@@ -2220,7 +2221,7 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       await suspendAccount(userId, req.user?.userId || null, 'Deactivated by an administrator');
       await endSessions(userId);
     } else if (isActive === true) {
-      await reinstateAccount(userId, { unblock });
+      await reinstateAccount(userId, { unblock, by: req.user?.userId });
       forgetRequestAccess(userId);
     }
 
@@ -2704,7 +2705,13 @@ router.delete('/users/:person_id', requirePermission('people:delete'), guardTarg
     // and their Google sign-in link removed, in one statement (deleted_at feeds
     // the 20-day Google undelete window shown on restore).
     const deleteReason = typeof req.body?.reason === 'string' && req.body.reason.trim() ? req.body.reason.trim() : null;
-    await deletePerson(userId, req.user?.userId || null, deleteReason);
+    await db.inTransaction(async () => {
+      await deletePerson(userId, req.user?.userId || null, deleteReason);
+      // Their accounts stay as they are: no scheduled offboarding may change that later.
+      if (googleAction === 'keep') {
+        await stopOffboardings(userId, { reason: REMOVED_ACCOUNTS_KEPT, by: req.user?.userId, notBegun: true });
+      }
+    });
     await endSessions(userId);
     await cancelUnusedSetupLinks(userId);
 
@@ -2913,7 +2920,8 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
       if (userResult.rows[0].microsoft_365_id) await setPlatformState(userId, 'microsoft_365', status);
     }
     if (isActive) {
-      await reinstateAccount(userId, { unblock });
+      await reinstateAccount(userId, { unblock, by: req.user?.userId, wasAway: oldStatus !== 'active' });
+      await userSnapshotService.endDeparture(organizationId, userId);
       forgetRequestAccess(userId);
     } else {
       await suspendAccount(
@@ -3094,15 +3102,18 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
           'Google has no deleted account to restore for this person, and Helios could not check whether the account still exists in Google. Nothing was changed. Try again in a few minutes.',
           { days_since_deleted: daysSinceDeleted, past_window: false });
       } else if (!gw.success && gw.pastWindow) {
-        // Google has neither a deleted nor a live account: re-create from the
-        // snapshot taken before the account was suspended, offboarded or deleted.
-        const snapshot = lastSnapshot;
-        if (!snapshot) {
+        // Google has neither a deleted nor a live account: re-create it from a snapshot.
+        if (!lastSnapshot) {
           return fail(res, 409, 'past_restore_window',
             `Google no longer has this account, deleted or active (Helios marked this person deleted ${daysSinceDeleted} day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.`,
             { days_since_deleted: daysSinceDeleted, past_window: true, snapshot: false });
         }
-        const rc = await userSnapshotService.recreate(organizationId, snapshot.id, { actorId: req.user?.userId });
+        // The one from before they were offboarded has the groups and licences;
+        // the address is the last one the account had.
+        const snapshot = await userSnapshotService.beforeDeparture(organizationId, lastSnapshot);
+        const rc = await userSnapshotService.recreate(organizationId, snapshot.id, {
+          actorId: req.user?.userId, primaryEmailOverride: lastSnapshot.primary_email,
+        });
         if (!rc.success) {
           logger.warn('Re-creating a Google account from its snapshot failed', { userId, snapshotId: snapshot.id, error: rc.error });
           return fail(res, 409, 'recreate_failed',
@@ -3144,7 +3155,10 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
     // Restore the person (lifts only the suspension their deletion made), then
     // record the Google account's state: a suspended one keeps the person
     // suspended in Helios too.
-    await restorePerson(userId, req.user?.userId || null);
+    await db.inTransaction(async () => {
+      await restorePerson(userId, req.user?.userId || null);
+      await stopOffboardings(userId, { reason: RESTORED, by: req.user?.userId });
+    });
     if (user.google_workspace_id) {
       await upsertPlatformAccount({
         organization_id: organizationId, source: 'google_workspace',
@@ -3152,6 +3166,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
         platform_state: restoredStatus,
       });
     }
+    if (restoredStatus === 'active') await userSnapshotService.endDeparture(organizationId, userId);
     forgetRequestAccess(userId);
 
     await audit.done('success', {
