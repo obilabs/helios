@@ -59,6 +59,8 @@ type Fields = Record<string, unknown>;
       ] as const) {
         const person = await world.person('person');
         const id = account(person.email);
+        const asks = async () => (await edit(person, person, {})).status;
+        expect(await asks()).toBe(403); // signed in, not allowed to edit people
         const asked = await edit(world.admin, person, { [field]: id });
         expect(code(asked)).toEqual([409, 'account_confirmation_required']);
         expect(asked.body.error.details.account_suspended).toBe(true);
@@ -66,6 +68,7 @@ type Fields = Record<string, unknown>;
         expect([await world.linksOf(person.id), await world.statusOf(person.id)]).toEqual([{}, 'active']);
         expect((await edit(world.admin, person, { [field]: id, [confirm]: person.email })).status).toBe(200);
         expect(await world.statusOf(person.id)).toBe('suspended');
+        expect(await asks()).toBe(401); // on their next request, not when the kept answer runs out
         expect(await notices(person)).toEqual([]);
       }
     });
@@ -99,6 +102,15 @@ type Fields = Record<string, unknown>;
       expect(asked.body.error.message).toContain('This person also has a Google Workspace account, so nothing changes for them in Helios.');
       expect((await edit(world.admin, person, { microsoft_365_id: id, confirm_microsoft_365_email: person.email })).status).toBe(200);
       expect(await world.statusOf(person.id)).toBe('active');
+    });
+
+    it('nor for someone created with both, the Google Workspace account an active one', async () => {
+      const email = at('hire');
+      const both = { email, google_workspace_id: world.accountAt(email).id, microsoft_365_id: suspendedMicrosoft(email).id };
+      const asked = await create(world.admin, both);
+      expect(asked.body.error.message).toContain('This person also has a Google Workspace account, so nothing changes for them in Helios.');
+      const made = await create(world.admin, { ...both, confirm_microsoft_365_email: email });
+      expect([made.status, await world.statusOf(made.body.data.id)]).toEqual([201, 'active']);
     });
 
     it('a restore onto a newer account that is suspended is not held up', async () => {
@@ -240,6 +252,20 @@ type Fields = Record<string, unknown>;
       expect(await sync()).toEqual([former.primaryEmail]);
       expect(await world.linksOf(person.id)).toEqual({ google_workspace: own.id });
       expect((await world.db.query('SELECT 1 FROM platform_accounts WHERE external_id = $1 AND person_id IS NOT NULL', [after.id])).rows).toHaveLength(1);
+    });
+
+    it('the same at Microsoft 365', async () => {
+      const { userSyncService } = await import('../../services/user-sync.service.js');
+      const person = await world.person('person');
+      const [former, own, former_address] = [randomUUID(), randomUUID(), at('former')];
+      await world.link(person, 'microsoft_365', former);
+      await world.db.query(`UPDATE platform_accounts SET platform_state = 'deleted' WHERE external_id = $1`, [former]);
+      await world.link(person, 'microsoft_365', own);
+      await world.db.query(
+        `INSERT INTO ms_synced_users (organization_id, ms_id, upn, email, display_name, is_account_enabled) VALUES ($1, $2, $3, $3, 'X', true)`,
+        [org, former, former_address]);
+      expect((await userSyncService.reconcileMicrosoftUsersToOrgUsers(org)).not_linked).toEqual([former_address]);
+      expect(await world.linksOf(person.id)).toEqual({ microsoft_365: own });
     });
   });
 

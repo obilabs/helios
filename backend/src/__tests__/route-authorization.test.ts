@@ -138,7 +138,6 @@ const ADMIN_ONLY_READS: string[] = [
   'organization.routes.ts GET /users/count',
   'organization.routes.ts GET /sync-settings',
   'organization.routes.ts GET /license-limits',
-  'organization.routes.ts GET /users/validate-delegate',
   'modules.routes.ts GET /google-workspace/users',
   'licenses.routes.ts GET /',
   'licenses.routes.ts GET /:id',

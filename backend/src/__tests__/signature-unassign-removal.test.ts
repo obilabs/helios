@@ -128,6 +128,15 @@ describe('sync of a person with no signature assigned', () => {
     expect(written).not.toHaveProperty('google_signature_hash');
   });
 
+  it('says so when the person has no linked account any more', async () => {
+    statusRow = deployedRow();
+    linkedMailbox.mockResolvedValue({ ok: false, status: 409, code: 'not_linked', message: 'x' });
+    const none = 'This person is not linked to a Google Workspace account, so there is no mailbox for the signature.';
+    expect(await signatureSyncService.syncUserSignature(PERSON)).toMatchObject({ success: false, status: 'pending', error: none });
+    expect(lastUpsert()).toMatchObject({ sync_error: none, sync_attempts: 1 });
+    expect(setUserSignature).not.toHaveBeenCalled();
+  });
+
   it('gives up as failed after the last retry', async () => {
     statusRow = deployedRow({ sync_attempts: 2 });
     setUserSignature.mockResolvedValue({ success: false, error: 'Mail service not enabled' });

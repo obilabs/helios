@@ -193,27 +193,6 @@ describe('POST /organization/users/:id/block', () => {
   });
 });
 
-describe('GET /organization/users/validate-delegate', () => {
-  it('looks the delegate up in Google in this process', async () => {
-    const res = await request(app())
-      .get(`/api/v1/organization/users/validate-delegate?email=${encodeURIComponent(SUCCESSOR)}`)
-      .set('Cookie', 'session=admin');
-    expect(res.status).toBe(200);
-    expect(res.body.data.errors).toEqual([]);
-    expect(called('GET', 'users/successor%40example.com')).toBe(true);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('does not call a refused lookup "not found"', async () => {
-    failing = [{ method: 'GET', endsWith: 'users/successor%40example.com', status: 403 }];
-    const res = await request(app())
-      .get(`/api/v1/organization/users/validate-delegate?email=${encodeURIComponent(SUCCESSOR)}`)
-      .set('Cookie', 'session=admin');
-    expect(res.status).toBe(502);
-    expect(res.body.error.code).toBe('upstream_error');
-  });
-});
-
 describe('POST /organization/users/:id/transfer', () => {
   it('starts the transfer in Google in this process', async () => {
     const res = await request(app())

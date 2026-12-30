@@ -362,13 +362,19 @@ describe('the migration plan', () => {
     directory(false);
     saved({ ...PLAN, targets: [
       { ...TARGET, target_google_email: 'a@corp.test', source_name: 'Ann Bell' },
-      { ...TARGET, target_google_email: 'b@corp.test', destination_type: 'delegated', delegates: ['ann@corp.test'] },
+      { ...TARGET, target_google_email: 'b@corp.test', destination_type: 'delegated', delegates: ['ann@corp.test', 'gone@corp.test', 'full@corp.test'] },
       { ...TARGET, target_google_email: 'c@corp.test', destination_type: 'group', source_name: 'Info' },
       { ...TARGET, source_email: 'none@corp.test', target_google_email: null },
     ] });
     const createUser = jest.spyOn(googleWorkspaceService, 'createUser').mockResolvedValue({ success: true, userId: '100000000000000000042' } as any);
     const createGroup = jest.spyOn(googleWorkspaceService, 'createGroup').mockResolvedValue({ success: true });
-    const delegate = jest.spyOn(googleWorkspaceService, 'addGmailDelegate').mockResolvedValue({ success: true } as any);
+    // Each delegate is linked to an account that has another address now; Google has none for one of them, and refuses one.
+    rows.push(['SELECT admin_email, domain FROM gw_credentials', [{ admin_email: 'admin@corp.test', domain: 'corp.test' }]], ['SELECT 1 FROM person_directory', [{}]]);
+    jest.spyOn(googleWorkspaceService, 'readAccountAt').mockImplementation(async (_org, address) => (address.startsWith('gone')
+      ? { ok: false, code: 'account_gone', message: 'Google has no such account.' }
+      : { ok: true, account: { id: '100000000000000000077', primaryEmail: `live.${address}` }, addresses: [address], displayName: null, suspended: false }) as any);
+    const delegate = jest.spyOn(googleWorkspaceService, 'addGmailDelegate')
+      .mockImplementation(async (_org, _mailbox, address) => (address.includes('full') ? { success: false, error: 'No room.' } : { success: true }));
     const result = await migrationPlanService.provisionMigrationDestinations(ORG, true);
     expect(result.results.map((r) => [r.source, r.target, r.action])).toEqual([
       ['pat@corp.test', 'a@corp.test', 'created'], ['pat@corp.test', 'b@corp.test', 'created-delegated'], ['pat@corp.test', 'c@corp.test', 'created-group'],
@@ -376,7 +382,13 @@ describe('the migration plan', () => {
     ]);
     expect(createUser.mock.calls[0][1]).toMatchObject({ email: 'a@corp.test', firstName: 'Ann', lastName: 'Bell' });
     expect(createGroup.mock.calls[0]).toEqual([ORG, 'c@corp.test', 'Info', 'Migrated shared mailbox (pat@corp.test)']);
-    expect(delegate.mock.calls[0]).toEqual([ORG, 'b@corp.test', 'ann@corp.test']);
+    expect(delegate.mock.calls).toEqual([[ORG, 'b@corp.test', 'live.ann@corp.test'], [ORG, 'b@corp.test', 'live.full@corp.test']]);
+    expect(result.results.map((r) => r.error)).toEqual([
+      undefined,
+      'The mailbox was created, but not everyone was given access. gone@corp.test: Google has no such account. full@corp.test: No room.',
+      undefined, undefined,
+    ]);
+    expect(result.created).toBe(3);
   });
 
   it('setDestination changes only the source it names', async () => {

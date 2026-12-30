@@ -21,6 +21,7 @@ import { activityTracker } from '../services/activity-tracker.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { auditRequestId, beginAudit, closeAuditOnFinish, AUDIT_REFUSAL } from '../lib/audited-change.js';
 import { changeMailDelegation } from '../lib/mail-delegation.js';
+import { inParallel } from '../lib/in-parallel.js';
 import { forgetAllowedImpersonationDomains } from '../lib/google-delegation-subject.js';
 import {
   administratorsAbleToSignIn, checkOrganizationDomain, LOCKOUT_REFUSAL, replaceGoogleDomainRule,
@@ -1249,173 +1250,6 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
   } catch (error: any) {
     logger.error('Failed to get user stats', { error: error.message });
     return serverError(res, 'Failed to get user stats');
-  }
-});
-
-// Registered before GET /users/:person_id, which would otherwise take this path.
-/**
- * @openapi
- * /organization/users/validate-delegate:
- *   get:
- *     operationId: validate_delegate
- *     summary: Validate a potential delegate user
- *     description: Checks if a user is valid for delegation (not suspended, archived, or pending deletion)
- *     tags: [Users]
- *     security:
- *       - SessionCookie: []
- *     parameters:
- *       - in: query
- *         name: email
- *         required: true
- *         schema:
- *           type: string
- *         description: Email of the potential delegate
- *     responses:
- *       200:
- *         description: Validation result
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 data:
- *                   type: object
- *                   properties:
- *                     valid:
- *                       type: boolean
- *                     status:
- *                       type: string
- *                       enum: [valid, invalid, warning]
- *                     errors:
- *                       type: array
- *                       items:
- *                         type: string
- *                     warnings:
- *                       type: array
- *                       items:
- *                         type: string
- *                     user:
- *                       type: object
- *                       properties:
- *                         email:
- *                           type: string
- *                         name:
- *                           type: string
- *                         suspended:
- *                           type: boolean
- *                         archived:
- *                           type: boolean
- *                         exists_in_helios:
- *                           type: boolean
- *       400:
- *         description: Email parameter required
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
- */
-router.get('/users/validate-delegate', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
-  try {
-    const { email } = req.query;
-    const organizationId = req.user?.organizationId;
-
-    if (!organizationId) {
-      return unauthorized(res, 'Organization ID not found');
-    }
-
-    if (!email || typeof email !== 'string') {
-      return badRequest(res, 'Email parameter is required');
-    }
-
-    const result: {
-      valid: boolean;
-      status: 'valid' | 'invalid' | 'warning';
-      errors: string[];
-      warnings: string[];
-      user?: {
-        email: string;
-        name: string;
-        suspended: boolean;
-        archived: boolean;
-        exists_in_helios: boolean;
-      };
-    } = {
-      valid: true,
-      status: 'valid',
-      errors: [],
-      warnings: []
-    };
-
-    // Try to get user from Google Workspace
-    try {
-      const gwResponse = await googleAsCaller(req)('GET', `admin/directory/v1/users/${encodeURIComponent(email)}`);
-
-      if (gwResponse.status === 404) {
-        result.valid = false;
-        result.status = 'invalid';
-        result.errors.push('User not found in Google Workspace');
-        return ok(res, result);
-      }
-      if (gwResponse.status >= 400) {
-        // Not an answer about the person: Google (or the proxy) refused the lookup.
-        return fail(res, 502, 'upstream_error', 'Could not check the user in Google Workspace');
-      }
-
-      const gwUser: any = gwResponse.body;
-
-      // Check if suspended
-      if (gwUser.suspended) {
-        result.valid = false;
-        result.status = 'invalid';
-        result.errors.push('Cannot delegate to a suspended user');
-        return ok(res, result);
-      }
-
-      // Check if archived
-      if (gwUser.archived) {
-        result.valid = false;
-        result.status = 'invalid';
-        result.errors.push('Cannot delegate to an archived user');
-        return ok(res, result);
-      }
-
-      // Check if pending deletion
-      if (gwUser.deletionTime) {
-        result.valid = false;
-        result.status = 'invalid';
-        result.errors.push('Cannot delegate to a user pending deletion');
-        return ok(res, result);
-      }
-
-      // Check if exists in Helios
-      const heliosUser = await db.query(
-        'SELECT id FROM person_directory WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
-        [email, organizationId]
-      );
-
-      const existsInHelios = heliosUser.rows.length > 0;
-      if (!existsInHelios) {
-        result.status = 'warning';
-        result.warnings.push('User exists in Google Workspace but is not synced to Helios');
-      }
-
-      result.user = {
-        email: gwUser.primaryEmail,
-        name: `${gwUser.name?.givenName || ''} ${gwUser.name?.familyName || ''}`.trim(),
-        suspended: gwUser.suspended || false,
-        archived: gwUser.archived || false,
-        exists_in_helios: existsInHelios
-      };
-
-    } catch (error: any) {
-      logger.error('Error validating delegate via Google API', { error: error.message });
-      result.valid = false;
-      result.status = 'invalid';
-      result.errors.push('Failed to validate user in Google Workspace');
-    }
-
-    return ok(res, result);
-  } catch (error: any) {
-    logger.error('Error validating delegate', { error: error.message });
-    return serverError(res, 'Failed to validate delegate');
   }
 });
 
@@ -4860,6 +4694,13 @@ router.delete('/users/:person_id/google-license', requirePermission('platform_li
   }
 });
 
+/**
+ * How many mailboxes are asked for their delegates at once. Gmail counts a
+ * project's calls by the minute (1,200,000 units; this read is 1), and each
+ * mailbox is asked once, so this is well inside both of its limits.
+ */
+const DELEGATE_READS_AT_ONCE = 10;
+
 router.get('/delegations', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
@@ -4869,8 +4710,10 @@ router.get('/delegations', requirePermission('mail_delegates:write'), async (req
     const { mailboxes, errors } = answer.list;
     const delegations: Array<{ mailbox: string; delegates: Array<{ email: string; verification_status: string }> }> = [];
     let checked = 0;
-    for (const mailbox of mailboxes) {
-      const r = await googleWorkspaceService.listGmailDelegates(organizationId, mailbox);
+    const answers = await inParallel(mailboxes, DELEGATE_READS_AT_ONCE, async (mailbox) => ({
+      mailbox, r: await googleWorkspaceService.listGmailDelegates(organizationId, mailbox),
+    }));
+    for (const { mailbox, r } of answers) {
       if (r.success) {
         checked++;
         if (r.delegates && r.delegates.length) delegations.push({ mailbox, delegates: r.delegates });

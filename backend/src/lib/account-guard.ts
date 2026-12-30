@@ -71,6 +71,27 @@ function storedId(text: string): string | null {
   return /^[0-9a-f]{32}$/.test(hex) ? hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-') : null;
 }
 
+/** The accounts that count as the organization's owners and administrators (`org` is the query's own). */
+const LIVE_ADMINS = `
+  live_admins AS (
+    SELECT array_agg(a.id) AS ids, array_agg(a.id) FILTER (WHERE core_account_holds_owner(a.id)) AS owner_ids
+      FROM accounts a JOIN people p ON p.id = a.person_id
+     WHERE a.organization_id = (SELECT id FROM org)
+       AND a.status = 'active' AND p.deleted_at IS NULL
+       AND a.id IN (SELECT ar.account_id FROM roles r JOIN account_roles ar ON ar.role_id = r.id
+                     WHERE r.organization_id = (SELECT id FROM org) AND core_role_is_administrative(r.id)))`;
+
+/** What core says of the person and account of a row `t`. */
+const CORE_FACTS = `
+         core_may_act_on_person($1, t.person_id) AS may_act,
+         COALESCE(core_account_holds_owner(t.account_id), false) AS target_is_owner,
+         COALESCE(core_account_holds_admin(t.account_id), false) AS target_is_admin`;
+
+/** Whether the account of a row `t` is the only one left. */
+const LAST_ONE_FACTS = `
+         COALESCE((SELECT owner_ids FROM live_admins), '{}') <@ ARRAY[t.account_id] AS no_other_owner,
+         COALESCE((SELECT ids FROM live_admins), '{}') <@ ARRAY[t.account_id] AS no_other_admin`;
+
 /**
  * The target is found by person id, by the Helios address (person or
  * account), or by any address or id Helios knows for the person's Google
@@ -135,21 +156,99 @@ export const FACTS_SQL = `
       FROM (SELECT person_id, min(rank) AS rank FROM named GROUP BY person_id) n
       JOIN people p ON p.id = n.person_id AND p.organization_id = (SELECT id FROM org)
       LEFT JOIN accounts a ON a.person_id = p.id),
-  live_admins AS (
-    SELECT array_agg(a.id) AS ids, array_agg(a.id) FILTER (WHERE core_account_holds_owner(a.id)) AS owner_ids
-      FROM accounts a JOIN people p ON p.id = a.person_id
-     WHERE a.organization_id = (SELECT id FROM org)
-       AND a.status = 'active' AND p.deleted_at IS NULL
-       AND a.id IN (SELECT ar.account_id FROM roles r JOIN account_roles ar ON ar.role_id = r.id
-                     WHERE r.organization_id = (SELECT id FROM org) AND core_role_is_administrative(r.id)))
-  SELECT t.person_id,
-         core_may_act_on_person($1, t.person_id) AS may_act,
-         COALESCE(core_account_holds_owner(t.account_id), false) AS target_is_owner,
-         COALESCE(core_account_holds_admin(t.account_id), false) AS target_is_admin,
-         COALESCE((SELECT owner_ids FROM live_admins), '{}') <@ ARRAY[t.account_id] AS no_other_owner,
-         COALESCE((SELECT ids FROM live_admins), '{}') <@ ARRAY[t.account_id] AS no_other_admin
+  ${LIVE_ADMINS}
+  SELECT t.person_id, ${CORE_FACTS}, ${LAST_ONE_FACTS}
     FROM target t
    ORDER BY t.by_id DESC, t.by_address DESC, t.rank NULLS LAST, t.deleted_at NULLS FIRST, t.person_id`;
+
+/**
+ * FACTS_SQL for many identifiers at once: the same people in the same order
+ * for each (target-rule-many.db.test.ts holds the two to that). Every name
+ * Helios holds is read once and matched with all of them together, so a whole
+ * directory costs a few single questions; for one identifier FACTS_SQL is the
+ * cheaper form. What core says depends on the roles an account holds, not on
+ * whose it is, so core is asked once for each set of roles (and status) found,
+ * about one of the people who have it.
+ *
+ * $1 the actor's account, $2 the identifiers, $3 the same as stored ids where
+ * they are one. A row carries the place of its identifier in $2 (`ord`).
+ */
+const FACTS_OF_MANY_SQL = `
+  WITH org AS (SELECT organization_id AS id FROM accounts WHERE id = $1),
+  asked AS (
+    SELECT lower(name) AS name, id::uuid AS id, ord
+      FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS t (name, id, ord)),
+  asked_keys AS (
+    SELECT ord, 'name ' || name AS key FROM asked WHERE name IS NOT NULL
+    UNION ALL SELECT ord, 'id ' || id FROM asked WHERE id IS NOT NULL),
+  held AS (
+    SELECT p.id AS person_id, NULL::int AS rank, ARRAY['id ' || p.id, 'name ' || lower(p.email)] AS keys
+      FROM people p WHERE p.organization_id = (SELECT id FROM org)
+    UNION ALL
+    SELECT a.person_id, NULL, ARRAY['name ' || lower(a.email)]
+      FROM accounts a WHERE a.organization_id = (SELECT id FROM org)
+    UNION ALL
+    SELECT pa.person_id, 1, ARRAY['id ' || lower(pa.external_id), 'name ' || lower(pa.external_id), 'name ' || lower(pa.email)]
+      FROM platform_accounts pa WHERE pa.organization_id = (SELECT id FROM org) AND pa.person_id IS NOT NULL
+    UNION ALL
+    SELECT pa.person_id, 2, ARRAY['id ' || g.id, 'name ' || lower(g.email)] || ARRAY(
+             SELECT 'name ' || lower(alias) FROM jsonb_array_elements_text(
+               CASE WHEN jsonb_typeof(g.raw_data->'aliases') = 'array' THEN g.raw_data->'aliases' ELSE '[]'::jsonb END
+               || CASE WHEN jsonb_typeof(g.raw_data->'nonEditableAliases') = 'array' THEN g.raw_data->'nonEditableAliases' ELSE '[]'::jsonb END
+             ) AS alias)
+      FROM gw_synced_users g
+      JOIN platform_accounts pa ON pa.organization_id = g.organization_id
+           AND pa.source = 'google_workspace' AND pa.external_id = g.google_id
+     WHERE g.organization_id = (SELECT id FROM org) AND pa.person_id IS NOT NULL
+    UNION ALL
+    SELECT pa.person_id, 2, ARRAY['id ' || m.id, 'name ' || lower(m.email), 'name ' || lower(m.upn)] || ARRAY(
+             SELECT 'name ' || lower(regexp_replace(address, '^smtp:', '', 'i')) FROM jsonb_array_elements_text(
+               CASE WHEN jsonb_typeof(m.raw_data->'proxyAddresses') = 'array' THEN m.raw_data->'proxyAddresses' ELSE '[]'::jsonb END
+             ) AS address)
+      FROM ms_synced_users m
+      JOIN platform_accounts pa ON pa.organization_id = m.organization_id
+           AND pa.source = 'microsoft_365' AND lower(pa.external_id) = lower(m.ms_id)
+     WHERE m.organization_id = (SELECT id FROM org) AND pa.person_id IS NOT NULL),
+  holders AS MATERIALIZED (
+    SELECT key, array_agg(person_id) AS person_ids, array_agg(rank) AS ranks
+      FROM held CROSS JOIN LATERAL unnest(keys) AS key GROUP BY key),
+  named AS MATERIALIZED (
+    SELECT k.ord, n.person_id, min(n.rank) AS rank
+      FROM asked_keys k JOIN holders h ON h.key = k.key
+     CROSS JOIN LATERAL unnest(h.person_ids, h.ranks) AS n (person_id, rank)
+     GROUP BY k.ord, n.person_id),
+  target AS MATERIALIZED (
+    SELECT p.id AS person_id, p.deleted_at, lower(p.email) AS email, a.id AS account_id, lower(a.email) AS account_email,
+           COALESCE(a.status, '') AS status,
+           ARRAY(SELECT ar.role_id FROM account_roles ar WHERE ar.account_id = a.id ORDER BY ar.role_id) AS roles
+      FROM (SELECT DISTINCT person_id FROM named) n
+      JOIN people p ON p.id = n.person_id AND p.organization_id = (SELECT id FROM org)
+      LEFT JOIN accounts a ON a.person_id = p.id),
+  ${LIVE_ADMINS},
+  core_facts AS MATERIALIZED (
+    SELECT t.roles, t.status, ${CORE_FACTS}
+      FROM (SELECT DISTINCT ON (roles, status) * FROM target ORDER BY roles, status, person_id) t)
+  SELECT k.ord::int AS ord, t.person_id, c.may_act, c.target_is_owner, c.target_is_admin, ${LAST_ONE_FACTS}
+    FROM named n
+    JOIN asked k ON k.ord = n.ord
+    JOIN target t ON t.person_id = n.person_id
+    JOIN core_facts c ON c.roles = t.roles AND c.status = t.status
+   ORDER BY k.ord, COALESCE(t.person_id = k.id, false) DESC,
+            COALESCE(t.email = k.name OR t.account_email = k.name, false) DESC,
+            n.rank NULLS LAST, t.deleted_at NULLS FIRST, t.person_id`;
+
+const factsFrom = (row: Record<string, unknown>): TargetFacts => {
+  const isOwner = row.target_is_owner === true;
+  const isAdmin = row.target_is_admin === true;
+  return {
+    personId: row.person_id as string,
+    mayAct: row.may_act === true,
+    targetIsOwner: isOwner,
+    targetIsAdmin: isAdmin,
+    targetIsLastOwner: isOwner && row.no_other_owner === true,
+    targetIsLastAdmin: isAdmin && row.no_other_admin === true,
+  };
+};
 
 /**
  * The facts about acting, as `actorAccountId`, on each person `target` names
@@ -161,18 +260,24 @@ export async function targetFacts(actorAccountId: string, target: string, q: Que
   const key = String(target ?? '').trim();
   if (!actorAccountId || !key) return [];
   const r = await q.query(FACTS_SQL, [actorAccountId, key, storedId(key)]);
-  return r.rows.map((row: Record<string, unknown>) => {
-    const isOwner = row.target_is_owner === true;
-    const isAdmin = row.target_is_admin === true;
-    return {
-      personId: row.person_id as string,
-      mayAct: row.may_act === true,
-      targetIsOwner: isOwner,
-      targetIsAdmin: isAdmin,
-      targetIsLastOwner: isOwner && row.no_other_owner === true,
-      targetIsLastAdmin: isAdmin && row.no_other_admin === true,
-    };
-  });
+  return r.rows.map(factsFrom);
+}
+
+/** targetFacts for each of `targets`, in their order, in one query. */
+export async function targetFactsOfEach(actorAccountId: string, targets: string[], q: Queryable = db): Promise<TargetFacts[][]> {
+  const keys = targets.map((target) => String(target ?? '').trim());
+  const people = keys.map((): TargetFacts[] => []);
+  if (!actorAccountId || !keys.some(Boolean)) return people;
+  const r = await q.query(FACTS_OF_MANY_SQL, [actorAccountId, keys.map((key) => key || null), keys.map(storedId)]);
+  for (const row of r.rows) people[row.ord - 1]!.push(factsFrom(row));
+  return people;
+}
+
+/** Each person once, at the place they are first named. */
+function eachOnce(named: TargetFacts[]): TargetFacts[] {
+  const people = new Map<string, TargetFacts>();
+  for (const facts of named) if (!people.has(facts.personId)) people.set(facts.personId, facts);
+  return [...people.values()];
 }
 
 /**
@@ -180,13 +285,16 @@ export async function targetFacts(actorAccountId: string, target: string, q: Que
  * and every address can each name someone. The person named first is first.
  */
 export async function peopleNamed(actorAccountId: string, names: Iterable<string>, q: Queryable = db): Promise<TargetFacts[]> {
-  const people = new Map<string, TargetFacts>();
-  for (const name of new Set(names)) {
-    for (const facts of await targetFacts(actorAccountId, name, q)) {
-      if (!people.has(facts.personId)) people.set(facts.personId, facts);
-    }
-  }
-  return [...people.values()];
+  const named: TargetFacts[] = [];
+  for (const name of new Set(names)) named.push(...await targetFacts(actorAccountId, name, q));
+  return eachOnce(named);
+}
+
+/** peopleNamed for the names of each of many outside accounts, in one query. */
+export async function peopleNamedByEach(actorAccountId: string, accounts: string[][], q: Queryable = db): Promise<TargetFacts[][]> {
+  const named = await targetFactsOfEach(actorAccountId, accounts.flat(), q);
+  let from = 0;
+  return accounts.map((names) => eachOnce(named.slice(from, from += names.length).flat()));
 }
 
 /** Who a refused change is for, by the refusal's code: a sentence to put after it. */

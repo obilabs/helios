@@ -5,7 +5,8 @@ import { googleWorkspaceService } from '../google-workspace.service.js';
 import { microsoftGraphService } from '../microsoft-graph.service.js';
 import { purposeFromMicrosoft, type AccountPurpose } from '../../lib/account-purpose.js';
 import { linkDirectoryAccount } from '../../lib/directory-link.js';
-import { createdGoogleAccount } from '../../lib/vendor-account.js';
+import { createdGoogleAccount, type GoogleAccount } from '../../lib/vendor-account.js';
+import { mailDelegate } from '../../lib/mailbox-account.js';
 import { retiredPlanName } from '../../lib/platform-names.js';
 
 /**
@@ -453,6 +454,36 @@ export class MigrationPlanService {
   }
 
   /**
+   * Gives the plan's delegates access to a mailbox that was just made. Each is
+   * someone in Helios with a linked account, as everywhere a delegate is added.
+   * Answers who was not given access, and why.
+   */
+  private async giveMailbox(organizationId: string, mailbox: GoogleAccount | null, delegates: string[]): Promise<string[]> {
+    const notGiven: string[] = [];
+    for (const named of delegates) {
+      let why: string | null = null;
+      if (!mailbox) {
+        why = 'Google did not give the id of the new account.';
+      } else {
+        try {
+          const delegate = await mailDelegate(organizationId, named, mailbox.id);
+          if (delegate.ok === false) {
+            why = delegate.message;
+          } else {
+            const added = await googleWorkspaceService.addGmailDelegate(organizationId, mailbox.primaryEmail, delegate.address);
+            if (!added.success) why = added.error || 'Google did not add the delegate.';
+          }
+        } catch {
+          why = 'The delegate could not be added.';
+        }
+      }
+      if (why) notGiven.push(`${named}: ${why}`);
+    }
+    if (notGiven.length > 0) logger.warn('Delegates of a new mailbox not added', { organizationId, count: notGiven.length });
+    return notGiven;
+  }
+
+  /**
    * Provision the Google DESTINATIONS the plan needs. Google's native importer
    * NEVER creates accounts, so for each target whose chosen Google address does
    * not exist yet, create the account (name carried from the M365 source; the
@@ -531,6 +562,7 @@ export class MigrationPlanService {
         password: crypto.randomBytes(18).toString('base64') + 'Aa1!',
         changePasswordAtNextLogin: true,
       });
+      let notGiven: string[] = [];
       if (res.success) {
         // Write-through: surface the new account in the Helios directory now,
         // rather than only after the next sync.
@@ -543,13 +575,8 @@ export class MigrationPlanService {
             t.destination_type,
           );
         }
-        const mailbox = createdGoogleAccount(res.userId, t.target_google_email)?.primaryEmail;
-        if (t.destination_type === 'delegated' && mailbox) {
-          for (const d of t.delegates || []) {
-            try {
-              await googleWorkspaceService.addGmailDelegate(organizationId, mailbox, d);
-            } catch { /* best-effort delegation */ }
-          }
+        if (t.destination_type === 'delegated') {
+          notGiven = await this.giveMailbox(organizationId, createdGoogleAccount(res.userId, t.target_google_email), t.delegates || []);
         }
       }
       results.push({
@@ -561,6 +588,7 @@ export class MigrationPlanService {
             : 'created'
           : 'error',
         ...(res.error ? { error: res.error } : {}),
+        ...(notGiven.length > 0 ? { error: `The mailbox was created, but not everyone was given access. ${notGiven.join(' ')}` } : {}),
       });
     }
 

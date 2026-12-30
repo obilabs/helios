@@ -143,6 +143,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Mail delegates: smaller changes.**
+  - A delegate whose Google Workspace account is suspended is refused, 409
+    `delegate_suspended`, wherever one is added. Restore the account first.
+  - `GET /organization/users/validate-delegate` and its assistant tool are
+    removed. `POST /organization/delegations` makes the check when it adds one.
+  - `GET /organization/delegations` answers much sooner in a large organization.
+  - A migration that makes a mailbox for several people gives each access at
+    their linked account's address, and its results say who was not given access
+    and why.
+- **Assistant (MCP) tools take only text or a number as an id**, and refuse an
+  input named `__proto__`.
 - **Email settings, mail delegations and signatures act on the person's linked
   Google Workspace account.** Helios reads the account's primary address from
   Google in the same request. People who are not linked need a directory sync or
@@ -173,14 +184,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   published image.** `/api/v1/docs` and `/api/v1/openapi.json` showed no
   endpoints there, and `GET /api/v1/mcp/tools` listed no tools. Who may use them
   has not changed.
-- **Every assistant (MCP) tool has a new name, and no two share one.** Several
+- **Most assistant (MCP) tools have a new name, and no two share one.** Several
   tools had the same name before, and only the first of them could be called.
   A name now says what the tool does and to what, for example
   `helios_list_microsoft_groups`, `helios_delete_signature_template` and
-  `helios_delete_bulk_template`. The old names are gone. Read the list again
-  (`GET /api/v1/mcp/tools`), and change any saved prompt or script that names a
-  tool. A tool also refuses a call without an input it needs, and one whose id
-  is the address of something else.
+  `helios_delete_bulk_template`. 37 of the 250 old names are still in use. Five
+  of those now read something else: `helios_list_groups`, `helios_get_group`,
+  `helios_list_licenses` and `helios_get_license` read Helios's own list, not
+  Microsoft 365's, and `helios_list_cost_centers` the cost centres, not the data
+  quality report. Read the list again (`GET /api/v1/mcp/tools`), and change any
+  saved prompt or script that names a tool. A tool also refuses a call without
+  an input it needs, and one whose id is the address of something else.
 - **A linked Google Workspace or Microsoft 365 account is looked up before it
   is saved.** Run a directory sync after the upgrade: Helios then also knows
   each account by its aliases and proxy addresses.
@@ -2056,9 +2070,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   that is not a permission grants nothing. API keys made before this need to
   be re-created.
 - **The person routes Helios serves itself answer in the `@obilabs/core`
-  shapes.** Under `/api/v1/organization/users`: `count`, `stats`,
-  `validate-delegate`, and per person `status`, `reset-password`, `role`,
-  `block`, `transfer`, `reassign-reports`, `email-settings` and
+  shapes.** Under `/api/v1/organization/users`: `count`, `stats`, and per
+  person `status`, `reset-password`, `role`, `block`, `transfer`,
+  `reassign-reports`, `email-settings` and
   `google-license` answer `{ data }` with no `success` beside it; a `message`
   they sent moves inside `data` (reset link, transfer, reassigning reports) or
   is dropped (status, block, email settings). `snapshots`, `activity` and
@@ -2268,8 +2282,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 - **Block reports Google failures.** `POST /organization/users/:id/block`
   answers 502 with `failedSteps` when a Google Workspace step does not
   complete (the account is still blocked in Helios), instead of reporting
-  success. `GET /organization/users/validate-delegate` now answers (it was
-  shadowed by `GET /organization/users/:userId`).
+  success.
 - **Permission names come from `@obilabs/core`.** API key scopes are the
   Helios permission names in the shared core package (it replaces
   `@obilabs/api-scopes`): `people:read`/`write`/`delete` instead of `users:*`,
