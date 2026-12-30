@@ -11,6 +11,7 @@ import { JWT } from 'google-auth-library';
 import { userClient } from '../lib/google-delegation-subject.js';
 import { db } from '../database/connection.js';
 import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
+import { assertTemplateNotWaitedFor } from '../lib/template-waiting.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { logger } from '../utils/logger.js';
 import { orgPolicyService } from './org-policy.service.js';
@@ -468,9 +469,10 @@ class UserOffboardingService {
   }
 
   /**
-   * Delete an offboarding template
+   * Delete an offboarding template; TemplateInUseError when something still needs it.
    */
   async deleteTemplate(id: string): Promise<boolean> {
+    await assertTemplateNotWaitedFor(id);
     const result = await db.query(
       'DELETE FROM offboarding_templates WHERE id = $1',
       [id]
@@ -1521,6 +1523,7 @@ class UserOffboardingService {
       if (!(await doneEarlier('m365_offboard'))) {
         stepOrder++;
         const msStart = Date.now();
+        let signInOff = false;
         try {
           // Kept back: the licences stay too, for Microsoft deletes a mailbox some time after its licence goes.
           const removesLicense = !deletes && (config.license_action === 'remove_immediately' ||
@@ -1551,7 +1554,7 @@ class UserOffboardingService {
             // the requested account delete, which is the operation of record.
             const subErrors: string[] = [];
             if (suspends) {
-              try { await microsoftGraphService.disableUser(microsoftId); }
+              try { await microsoftGraphService.disableUser(microsoftId); signInOff = true; }
               catch (e: any) { subErrors.push(`disable: ${e.message}`); }
             }
             // Skip license removal entirely when deleting — Graph strips direct
@@ -1565,6 +1568,8 @@ class UserOffboardingService {
               } catch (e: any) { subErrors.push(`removeLicense: ${e.message}`); }
             }
             if (deletes && !keptBack) {
+              // The calls above take a while too.
+              await stopIfOver();
               try { await microsoftGraphService.deleteUser(microsoftId); }
               catch (e: any) { subErrors.push(`delete: ${e.message}`); }
             }
@@ -1583,6 +1588,12 @@ class UserOffboardingService {
             result.stepsCompleted.push('m365_offboard');
           }
         } catch (error: any) {
+          if (error instanceof StoppedError) {
+            await lifecycleLogService.logFailure(organizationId, 'offboard', 'm365_offboard',
+              `The Microsoft 365 account was not deleted.${signInOff ? ' Sign-in to it had been turned off already.' : ''}`,
+              { ...logOptions, stepOrder, durationMs: Date.now() - msStart });
+            throw error;
+          }
           result.errors.push(`Failed M365 offboard: ${error.message}`);
           await lifecycleLogService.logFailure(
             organizationId, 'offboard', 'm365_offboard', error,
@@ -1752,6 +1763,7 @@ class UserOffboardingService {
         stepsCompleted: [],
         stepsFailed: ['validate_config'],
         stepsSkipped: [],
+        final: true,
       };
     }
 

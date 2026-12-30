@@ -60,7 +60,7 @@ import {
   suspendAccount, reinstateAccount, isBlocked, settleNewAccount,
 } from '../lib/accounts.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
-import { REMOVED_ACCOUNTS_KEPT, RESTORED, stopOffboardings } from '../lib/unfinished-offboardings.js';
+import { MADE_ACTIVE, REMOVED_ACCOUNTS_KEPT, RESTORED, stopOffboardings } from '../lib/unfinished-offboardings.js';
 import { syncBuiltInRoles, setBuiltInRole } from '../lib/role-store.js';
 import { GRANTABLE_BUILT_IN_ROLES, type BuiltInRoleName } from '../lib/roles.js';
 import { checkTarget } from '../lib/account-guard.js';
@@ -2910,6 +2910,9 @@ router.delete('/users/:person_id', requirePermission('people:delete'), guardTarg
   }
 });
 
+/** Said to the admin who makes someone active, or restores them, when that stopped an offboarding. */
+const OFFBOARDING_CANCELLED = 'The offboarding that was under way for this person was cancelled.';
+
 /**
  * Apply a suspend/restore to every platform the user is bound to.
  * Returns per-platform outcomes; ok=false if any bound platform failed.
@@ -2955,13 +2958,16 @@ export async function applyStatusToPlatforms(
   if (failed.length > 0) {
     const names = failed.map(f => f.platform === 'google' ? 'Google Workspace' : 'Microsoft 365').join(' and ');
     // Google answers 412 "User creation is not complete." for an account made
-    // seconds ago. Nothing was changed; say when it is worth trying again.
+    // seconds ago. Say when it is worth trying again.
     const notReady = failed.some(f => isGoogleSetupRefusal(f.error))
-      ? ' Google is still setting up this new account. Nothing was changed; try again in a minute.'
+      ? ' Google is still setting up this new account.' + (failed.length === platforms.length ? ' Nothing was changed; try' : ' Try') + ' again in a minute.'
       : '';
+    // The other one did it, and that stays: say so.
+    const done = platforms.filter(p => p.success).map(p => p.platform === 'google' ? 'Google Workspace' : 'Microsoft 365');
+    const changed = done.length ? done.join(' and ') + ' did it: the account is ' + status + ' there.' : '';
     return {
       ok: false,
-      error: 'Could not ' + action + ' ' + user.email + ' on ' + names + ': ' + failed.map(f => f.error).join('; ') + notReady,
+      error: 'Could not ' + action + ' ' + user.email + ' on ' + names + ': ' + failed.map(f => f.error).join('; ').replace(/\.?$/, changed ? '. ' : '$&') + changed + notReady,
       platforms,
     };
   }
@@ -3068,7 +3074,33 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
     if (status === 'suspended' || status === 'active') {
       const platformResult = await applyStatusToPlatforms(organizationId, userResult.rows[0], status);
       if (!platformResult.ok) {
-        return fail(res, 502, 'upstream_error', platformResult.error ?? 'A connected platform refused the change.', { platforms: platformResult.platforms });
+        // What one provider did is recorded though the other refused: the
+        // directory shows it, and an offboarding that was half done stops.
+        const changed = platformResult.platforms.filter((p) => p.success);
+        for (const { platform } of changed) await setPlatformState(userId, platform === 'google' ? 'google_workspace' : 'microsoft_365', status);
+        const stopped = changed.length > 0 && status === 'active' && oldStatus !== 'active'
+          ? await stopOffboardings(userId, { reason: MADE_ACTIVE, by: req.user?.userId }) : [];
+        if (changed.length > 0) {
+          if (status === 'suspended') await endSessions(userId);
+          else forgetRequestAccess(userId);
+          await securityAudit.log({
+            action: status === 'suspended' ? AuditActions.ACCOUNT_SUSPEND : AuditActions.ACCOUNT_UNSUSPEND,
+            actionCategory: 'admin',
+            actorId: req.user?.userId,
+            actorEmail: req.user?.email,
+            actorIp: req.ip || undefined,
+            actorUserAgent: req.get('User-Agent') || undefined,
+            targetType: 'user',
+            targetId: userId,
+            targetIdentifier: userResult.rows[0].email,
+            organizationId,
+            outcome: 'partial',
+            changesBefore: { status: oldStatus },
+            changesAfter: { platforms: platformResult.platforms, cancelled_offboardings: stopped },
+          });
+        }
+        const message = platformResult.error ?? 'A connected platform refused the change.';
+        return fail(res, 502, 'upstream_error', stopped.length ? `${message.replace(/\.$/, '')}. ${OFFBOARDING_CANCELLED}` : message, { platforms: platformResult.platforms, cancelled_offboardings: stopped });
       }
       res.locals.platforms = platformResult.platforms;
     }
@@ -3085,8 +3117,9 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
       if (userResult.rows[0].google_workspace_id) await setPlatformState(userId, 'google_workspace', status);
       if (userResult.rows[0].microsoft_365_id) await setPlatformState(userId, 'microsoft_365', status);
     }
+    let cancelledOffboardings: string[] = [];
     if (isActive) {
-      await reinstateAccount(userId, { unblock, by: req.user?.userId, wasAway: oldStatus !== 'active' });
+      ({ stopped: cancelledOffboardings } = await reinstateAccount(userId, { unblock, by: req.user?.userId, wasAway: oldStatus !== 'active' }));
       await userSnapshotService.endDeparture(organizationId, userId);
       forgetRequestAccess(userId);
     } else {
@@ -3144,7 +3177,8 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
       status,
       is_active: isActive,
       reassigned,
-      platforms: res.locals.platforms ?? []
+      platforms: res.locals.platforms ?? [],
+      cancelled_offboardings: cancelledOffboardings
     });
   } catch (error: any) {
     logger.error('Failed to update user status', { error: error.message });
@@ -3321,9 +3355,9 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
     // Restore the person (lifts only the suspension their deletion made), then
     // record the Google account's state: a suspended one keeps the person
     // suspended in Helios too.
-    await db.inTransaction(async () => {
+    const stopped = await db.inTransaction(async () => {
       await restorePerson(userId, req.user?.userId || null);
-      await stopOffboardings(userId, { reason: RESTORED, by: req.user?.userId });
+      return stopOffboardings(userId, { reason: RESTORED, by: req.user?.userId });
     });
     if (user.google_workspace_id) {
       await upsertPlatformAccount({
@@ -3371,6 +3405,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
       parts.push('The user signs in with a one-time password set by an admin');
       restoreNotices.push({ code: 'recreated_from_snapshot', message: `${parts.join('. ')}.` });
     }
+    if (stopped.length) restoreNotices.push({ code: 'offboarding_cancelled', message: OFFBOARDING_CANCELLED });
     setNotices(organizationId, userId, 'restore', restoreNotices);
     setNotices(organizationId, userId, 'delete', []);
 

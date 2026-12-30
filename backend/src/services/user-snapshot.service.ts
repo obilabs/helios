@@ -133,10 +133,14 @@ export class UserSnapshotService {
     }
 
     const body: UserSnapshotBody = { profile, groups, licenses, mail, signature, partial };
+    // The snapshots of an account are read in the order of `taken_at`: a new one
+    // is after those before it, also when the clock was put back in between.
     const r = await db.query(
       `INSERT INTO user_google_snapshots
-         (organization_id, user_id, google_workspace_id, primary_email, reason, snapshot, taken_by)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+         (organization_id, user_id, google_workspace_id, primary_email, reason, snapshot, taken_by, taken_at)
+       VALUES ($1, $2, $3::varchar, $4::varchar, $5, $6::jsonb, $7, GREATEST(now(),
+         (SELECT max(taken_at) + interval '1 millisecond' FROM user_google_snapshots
+           WHERE organization_id = $1 AND (user_id = $2 OR google_workspace_id = $3::varchar OR primary_email = $4::varchar))))
        RETURNING *`,
       [organizationId, input.userId || null, input.googleWorkspaceId, email, input.reason, JSON.stringify(body), input.takenBy || null],
     );

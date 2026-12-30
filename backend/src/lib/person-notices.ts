@@ -27,6 +27,7 @@ export type PersonNoticeCode =
   | 'restored_helios_only'
   | 'restored_relinked'
   | 'recreated_from_snapshot'
+  | 'offboarding_cancelled'
   | 'still_suspended';
 
 export interface PersonNotice {
