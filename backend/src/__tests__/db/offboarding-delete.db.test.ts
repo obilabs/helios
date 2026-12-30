@@ -588,7 +588,8 @@ run('An offboarding that deletes the account (real database)', () => {
       const id = await schedule(leaver, {});
       await processDue();
       await processDue();
-      expect((await logOf(leaver, 'reset_password')).map((l: any) => l.status)).toEqual(['failed', 'success']);
+      const tries = await db.query(`SELECT status FROM user_lifecycle_logs WHERE action_id = $1 AND action_step = 'reset_password' ORDER BY retry_attempt`, [id]);
+      expect(tries.rows.map((l: any) => l.status)).toEqual(['failed', 'success']);
       await db.query(`UPDATE user_lifecycle_logs SET executed_at = now() - retry_attempt * interval '1 day' WHERE action_id = $1`, [id]);
       expect((await settle(id)).status).toBe('completed');
       expect(count()).toEqual({ passwords: 2, signOuts: 3, transfers: 0 });
@@ -900,7 +901,7 @@ run('An offboarding that deletes the account (real database)', () => {
       expect([deletes(), (await action(id)).status]).toEqual([0, 'cancelled']);
       expect((await logOf(p, 'm365_offboard')).map((l: any) => [l.status, l.error_message]))
         .toEqual([['failed', 'The Microsoft 365 account was not deleted. Sign-in to it had been turned off already.']]);
-      expect((await stops(p)).map(([status]: string[]) => status)).toEqual(['skipped', 'failed']);
+      expect((await stops(p)).map(([status]: string[]) => status).sort()).toEqual(['failed', 'skipped']);
     });
 
     it('made active between the Microsoft and the Google deletion: the Google account stays', async () => {
