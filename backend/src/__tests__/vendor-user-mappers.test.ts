@@ -3,7 +3,7 @@
  * lib/microsoft-graph-user.ts and lib/google-user.ts.
  */
 import { describe, it, expect } from '@jest/globals';
-import { fromGraphLicense, fromGraphUser, toGraphNewUser, toGraphUserChanges } from '../lib/microsoft-graph-user.js';
+import { fromGraphAccountNames, fromGraphLicense, fromGraphUser, GRAPH_USER_SELECT, toGraphNewUser, toGraphUserChanges } from '../lib/microsoft-graph-user.js';
 import { fromGoogleAccount, fromGoogleUser, googleOwnedValues, toGoogleManager, toGoogleOrganizations } from '../lib/google-user.js';
 
 describe('Microsoft Graph users and licences', () => {
@@ -13,6 +13,16 @@ describe('Microsoft Graph users and licences', () => {
       ms_id: 'm1', job_title_name: 'Analyst', mobile_phone: '5', is_account_enabled: false, business_phones: [], assigned_licenses: [],
     });
     expect(fromGraphUser({ id: 'm1' })).toMatchObject({ job_title_name: undefined, is_account_enabled: undefined });
+  });
+
+  it('a sync asks for every address of an account: the target rule knows it by them', () => {
+    expect(GRAPH_USER_SELECT.split(',')).toEqual(expect.arrayContaining(['userPrincipalName', 'mail', 'proxyAddresses']));
+  });
+
+  it('reads the names of an account, its proxy addresses without their kind', () => {
+    expect(fromGraphAccountNames({ id: 'm1', userPrincipalName: 'ab@x.test', mail: 'a.b@x.test', displayName: 'A B', proxyAddresses: ['SMTP:a.b@x.test', 'smtp:old@x.test'] }))
+      .toEqual({ id: 'm1', sign_in_name: 'ab@x.test', email: 'a.b@x.test', display_name: 'A B', proxy_addresses: ['a.b@x.test', 'old@x.test'] });
+    expect(fromGraphAccountNames({ id: 'm1' })).toMatchObject({ sign_in_name: undefined, proxy_addresses: [] });
   });
 
   it('writes only the fields given, and null clears one', () => {

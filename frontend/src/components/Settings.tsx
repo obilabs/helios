@@ -436,6 +436,9 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                                       `Active: ${data?.stats?.active_users || 0}`,
                                       `Suspended: ${data?.stats?.suspended_users || 0}`,
                                       `Admins: ${data?.stats?.admin_users || 0}`,
+                                      ...(data?.not_linked?.length
+                                        ? [`Not linked, because their addresses belong to more than one person: ${data.not_linked.join(', ')}. Link each one from the person's Connections tab.`]
+                                        : []),
                                     ],
                                   });
                                   await fetchModuleStatus();

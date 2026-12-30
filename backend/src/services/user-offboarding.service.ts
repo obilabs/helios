@@ -20,7 +20,7 @@ import { lifecycleLogService } from './lifecycle-log.service.js';
 import { activityTracker } from './activity-tracker.service.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
 import {
-  googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, renamedGoogleAccount,
+  googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, readMicrosoftAccount, renamedGoogleAccount,
   type GoogleAccount, type GoogleAccountId, type GooglePrimaryAddress, type MicrosoftAccountId,
 } from '../lib/vendor-account.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
@@ -80,8 +80,8 @@ const NOT_AGAIN = { repeat: false };
 /** What earlier tries of one scheduled run did, by step. Its row says with which settings and on which accounts. */
 interface EarlierTries {
   steps: Map<string, UserLifecycleLog>;
-  /** One of them suspended the person, whatever its settings were. */
-  suspended: boolean;
+  /** The Google account one of them suspended, whatever its settings were. */
+  suspended?: string;
 }
 
 /** The run is over before its end: what was decided about the person since says so. */
@@ -554,7 +554,7 @@ class UserOffboardingService {
       const microsoftId = await microsoftAccountIdOf(organizationId, config.person_id);
       const run = { settings: this.settingsKey(config), recurred_at: options.recurredAt?.toISOString() };
       const earlier: EarlierTries = options.actionId
-        ? await this.earlierTries(organizationId, options.actionId, run) : { steps: new Map(), suspended: false };
+        ? await this.earlierTries(organizationId, options.actionId, run) : { steps: new Map() };
       if (!orphans || orphans.ok) {
         googleSide = earlier.steps.has('delete_account')
           ? { account: null, reason: DELETED_EARLIER }
@@ -607,7 +607,7 @@ class UserOffboardingService {
       // began is not suspended or deleted by it. Active all along is no reason
       // to stop, and neither is having been made active before it began.
       const before = await this.standing(organizationId, logOptions.userId, options.actionId);
-      let away = earlier.suspended || before.status === 'suspended' || before.status === 'deleted';
+      let away = !!earlier.suspended && earlier.suspended === before.google_id || before.status === 'suspended' || before.status === 'deleted';
       const stopIfOver = async () => {
         const now = await this.standing(organizationId, logOptions.userId, options.actionId);
         const active = now.status === 'active' || now.status === 'invited';
@@ -2181,15 +2181,15 @@ class UserOffboardingService {
       ? config.drive_transfer_to_person_id!
       : await this.personIdOf(organizationId, config.manager_email);
     const linked = recipient ? await googleAccountIdOf(organizationId, recipient) : null;
-    const toUser = await directory.users.get({ userKey: linked ?? newOwnerEmail });
+    const answer = linked ? await readGoogleAccount(directory, linked) : null;
+    if (answer?.ok === false) {
+      throw new Error(`The account of the person who gets the files could not be used, so no transfer was asked for: ${answer.message}`);
+    }
 
     const oldOwnerUserId = account.id;
-    const newOwnerUserId = toUser.data.id;
+    const newOwnerUserId = linked ?? (await directory.users.get({ userKey: newOwnerEmail })).data.id;
     if (!newOwnerUserId) {
       throw new Error('Could not resolve the new owner\'s Google user ID for Drive transfer');
-    }
-    if (linked && newOwnerUserId !== linked) {
-      throw new Error('Google answered with another account than the one linked to the person who gets the files, so no transfer was asked for. Run a sync and try again.');
     }
     if (newOwnerUserId === oldOwnerUserId) {
       throw new Error('The files were to go to the account of the person who is leaving. Choose someone else.');
@@ -3151,10 +3151,11 @@ class UserOffboardingService {
     await endSessions(personId);
   }
 
-  /** Throws when Microsoft has no account with this id: nothing is sent for it. */
+  /** Throws unless Microsoft has the account with this id: nothing is sent for it. */
   private async checkMicrosoftAccount(microsoftId: MicrosoftAccountId): Promise<void> {
-    if (await microsoftGraphService.getUser(microsoftId)) return;
-    throw new Error('The Microsoft 365 account Helios has on record for this person no longer exists in Microsoft, so nothing was done in Microsoft. Run a sync.');
+    const answer = await readMicrosoftAccount((id) => microsoftGraphService.readAccount(id), microsoftId);
+    if (answer.ok !== false) return;
+    throw new Error(answer.code === 'lookup_failed' ? answer.message : 'The Microsoft 365 account Helios has on record for this person no longer exists in Microsoft, so nothing was done in Microsoft. Run a sync.');
   }
 
   /** What a run was asked to do, as one short text: the same for the next try unless something changed. */
@@ -3167,10 +3168,10 @@ class UserOffboardingService {
   /** Where the person and the scheduled action stand now, as far as that can stop a run. */
   private async standing(
     organizationId: string, personId?: string, actionId?: string,
-  ): Promise<{ status?: string; google?: string; action?: string }> {
+  ): Promise<{ status?: string; google?: string; google_id?: string; action?: string }> {
     if (!personId) return {};
     const r = await db.query(
-      `SELECT pd.status, pd.google_workspace_state AS google,
+      `SELECT pd.status, pd.google_workspace_state AS google, pd.google_workspace_id AS google_id,
               (SELECT a.status FROM scheduled_user_actions a WHERE a.id = $3) AS action
          FROM person_directory pd WHERE pd.id = $1 AND pd.organization_id = $2`,
       [personId, organizationId, actionId ?? null],
@@ -3191,7 +3192,7 @@ class UserOffboardingService {
     const rows = (await lifecycleLogService.getLogsForAction(actionId, organizationId))
       .filter((row) => row.details?.settings && row.details.recurred_at === run.recurred_at && row.status !== 'skipped')
       .sort((a, b) => a.retry_attempt - b.retry_attempt);
-    const found: EarlierTries = { steps: new Map(), suspended: false };
+    const found: EarlierTries = { steps: new Map() };
     for (const attempt of new Set(rows.map((row) => row.retry_attempt))) {
       const ofTry = rows.filter((row) => row.retry_attempt === attempt);
       if (ofTry.some((row) => row.details?.settings !== run.settings)) found.steps.clear();
@@ -3199,7 +3200,7 @@ class UserOffboardingService {
         const ofStep = ofTry.filter((row) => row.action_step === step);
         // Suspended in Google but not in Helios, say: one row of each kind, and not done.
         const undone = ofStep.some((row) => row.status !== 'success' && row.details?.repeat !== false);
-        if (!undone && step === 'suspend_account') found.suspended = true;
+        if (!undone && step === 'suspend_account') found.suspended = String(ofStep[0].details?.google_account_id);
         if (undone) found.steps.delete(step);
         else if (ofStep[0].details?.settings === run.settings) found.steps.set(step, ofStep.find((row) => row.details?.repeat === false) ?? ofStep[0]);
       }

@@ -151,7 +151,7 @@ run('The target rule through the routes (real database)', () => {
     });
 
     it('an admin cannot move their own linked Google account to someone else', async () => {
-      const sub = `admin-sub-${tag}`;
+      const sub = `3000000${Date.now()}`;
       await db.query(
         `INSERT INTO platform_accounts (organization_id, person_id, source, external_id, email)
          VALUES ($1, $2, 'google_workspace', $3, $4)`,

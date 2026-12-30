@@ -65,7 +65,7 @@ const PERSON = { id: 'u-1', email: 'leaver@example.com', role: 'user', status: '
 function primeDb(storedDefault: 'keep' | 'suspend' | 'delete' | null): void {
   mockQuery.mockImplementation(async (text: string) => {
     if (text.includes('SELECT id, email, role, status FROM person_directory WHERE id = $1')) return { rows: [PERSON] };
-    if (text.includes('SELECT google_workspace_id FROM person_directory WHERE id = $1')) return { rows: [{ google_workspace_id: 'g-1' }] };
+    if (text.includes('SELECT google_workspace_id FROM person_directory WHERE id = $1')) return { rows: [{ google_workspace_id: '100001' }] };
     if (text.includes('helios_delete_person')) return { rows: [{ done: true }], rowCount: 1 };
     if (text.includes('SELECT value FROM organization_settings')) {
       return { rows: storedDefault ? [{ value: JSON.stringify({ ...DEFAULT_SYNC_SETTINGS, deletion_default: storedDefault }) }] : [] };
@@ -109,7 +109,7 @@ describe('DELETE /users/:id', () => {
     primeDb(null);
     const res = await request(app()).delete('/api/v1/organization/users/u-1').send({});
     expect(res.status).toBe(200);
-    expect(gws.deleteUser).toHaveBeenCalledWith(ORG_ID, 'g-1');
+    expect(gws.deleteUser).toHaveBeenCalledWith(ORG_ID, '100001');
     expect(res.body).toHaveProperty('data');
     expect(res.body.error).toBeUndefined();
     expect(markedDeleted()).toBe(true);
@@ -145,7 +145,7 @@ describe('DELETE /users/:id', () => {
     primeDb('suspend');
     const res = await request(app()).delete('/api/v1/organization/users/u-1').send({});
     expect(res.status).toBe(200);
-    expect(gws.suspendUser).toHaveBeenCalledWith(ORG_ID, 'g-1');
+    expect(gws.suspendUser).toHaveBeenCalledWith(ORG_ID, '100001');
     expect(gws.deleteUser).not.toHaveBeenCalled();
   });
 

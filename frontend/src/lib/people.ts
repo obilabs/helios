@@ -385,6 +385,17 @@ export interface PersonUpdateBody {
   jumpcloud_user_id?: string | null;
   associate_id?: string | null;
   account_purpose?: string | null;
+  /**
+   * Links an existing outside account by the platform's own id. Helios looks it
+   * up first; `confirm_*_email` names the account when the reply asks (409
+   * `account_confirmation_required`).
+   */
+  google_workspace_id?: string;
+  confirm_google_workspace_email?: string;
+  microsoft_365_id?: string;
+  confirm_microsoft_365_email?: string;
+  /** The links that are let go, as `details.confirm_link_changes` of that reply lists them. */
+  confirm_link_changes?: string[];
 }
 
 /** What POST /organization/users takes on top. */

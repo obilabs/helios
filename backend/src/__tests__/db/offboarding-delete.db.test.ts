@@ -120,12 +120,12 @@ jest.unstable_mockModule('google-auth-library', () => ({ JWT: class { async auth
 const { microsoftGraphService } = await import('../../services/microsoft-graph.service.js');
 const graph = (method: string) => async (id: string) => call(`microsoft.${method}`, { id });
 Object.assign(google, {
-  'microsoft.getUser': ({ id }: any) => (microsoft.has(id) ? { id } : null),
+  'microsoft.readAccount': ({ id }: any) => (microsoft.has(id) ? { id, sign_in_name: `${id}@${domain}`, proxy_addresses: [] } : null),
   'microsoft.getUserLicenses': () => [{ skuId: 'sku-1' }],
   'microsoft.deleteUser': ({ id }: any) => { microsoft.delete(id); },
 });
 Object.assign(microsoftGraphService, {
-  initialize: async () => true, getUser: async (id: string) => (await call('microsoft.getUser', { id })) && microsoft.has(id) ? { id } : null,
+  initialize: async () => true, readAccount: graph('readAccount'),
   disableUser: graph('disableUser'), enableUser: graph('enableUser'), getUserLicenses: async () => [{ skuId: 'sku-1' }], removeLicense: graph('removeLicense'), deleteUser: graph('deleteUser'),
 });
 jest.unstable_mockModule('../../lib/auth.js', () => ({
@@ -539,6 +539,19 @@ run('An offboarding that deletes the account (real database)', () => {
         expect((await settle(id)).status).toBe('completed');
         expect(count()).toEqual({ passwords: 2, signOuts: 2, transfers: 2 });
       }
+    });
+
+    it('someone without a Helios account, linked to another Google account since: that one is offboarded, and is not taken for them being back', async () => {
+      const leaver = await person('leaver');
+      await db.query(`DELETE FROM accounts WHERE id = $1`, [leaver.id]);
+      fails('users.signOut', 503, { times: 1 });
+      const id = await schedule(leaver, {});
+      await processDue();
+      const other = await person('other');
+      const { storeAccountLink } = await import('../../lib/account-link.js');
+      await db.inTransaction(() => storeAccountLink(org, leaver.id, { source: 'google_workspace', externalId: other.googleId, email: other.email, replaces: leaver.googleId, takenFrom: [other.id] }));
+      expect((await settle(id)).status).toBe('completed');
+      expect([directory.get(other.googleId)!.suspended, count()]).toEqual([true, { passwords: 2, signOuts: 2, transfers: 0 }]);
     });
 
     it('another Microsoft 365 account linked since: that one is offboarded too, and nothing at Google is repeated', async () => {

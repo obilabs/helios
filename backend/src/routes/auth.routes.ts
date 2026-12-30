@@ -10,6 +10,7 @@ import { appUrl } from '../config/public-address.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { googleSignInActive } from '../lib/auth.js';
 import { activateAccount, pinnedProviderKey, setPassword } from '../lib/accounts.js';
+import { asGoogleAccountId } from '../lib/vendor-account.js';
 
 const router = Router();
 
@@ -218,7 +219,16 @@ router.post('/setup-password',
     )).rows[0];
     let googlePasswordSet = false;
     if (account?.google_workspace_id) {
-      const g = await googleWorkspaceService.setUserPassword(account.organization_id, account.google_workspace_id, password);
+      const googleId = asGoogleAccountId(account.google_workspace_id);
+      if (!googleId) {
+        return fail(
+          res,
+          409,
+          'not_linked',
+          'The Google account Helios has on record for you is not an account id, so your password cannot be set there. Nothing was changed. Ask your administrator to link your Google account, then use this link again.'
+        );
+      }
+      const g = await googleWorkspaceService.setUserPassword(account.organization_id, googleId, password);
       if (!g.success) {
         return fail(
           res,

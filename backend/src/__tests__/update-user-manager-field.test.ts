@@ -71,21 +71,21 @@ const MANAGER = 'm-1';
 /** The person is linked to Google and, when asked, to Microsoft 365. */
 function primeDb(opts: { microsoft?: boolean } = {}): void {
   mockQuery.mockImplementation(async (text: string, params?: unknown[]) => {
-    if (text.includes('SELECT id, role, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1')) {
-      return { rows: [{ id: PERSON, role: 'user', google_workspace_id: 'g-1', microsoft_365_id: opts.microsoft ? 'ms-1' : null }] };
+    if (text.includes('SELECT id, role, email, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1')) {
+      return { rows: [{ id: PERSON, role: 'user', google_workspace_id: '100001', microsoft_365_id: opts.microsoft ? '11111111-0000-4000-8000-000000000001' : null }] };
     }
     if (text.includes('SELECT account_purpose FROM person_directory')) return { rows: [{ account_purpose: 'person' }] };
     if (text.includes('is_external_admin, updated_at') && text.includes('FROM person_directory')) {
       return { rows: [{ id: PERSON, email: 'person@example.com', first_name: 'Pat', last_name: 'Lee', role: 'user', is_active: true }] };
     }
     if (text.includes('SELECT google_workspace_id, microsoft_365_id, email FROM person_directory')) {
-      return { rows: [{ google_workspace_id: 'g-1', microsoft_365_id: opts.microsoft ? 'ms-1' : null, email: 'person@example.com' }] };
+      return { rows: [{ google_workspace_id: '100001', microsoft_365_id: opts.microsoft ? '11111111-0000-4000-8000-000000000001' : null, email: 'person@example.com' }] };
     }
     if (text.includes('SELECT email FROM person_directory WHERE id = $1')) {
       return { rows: params?.[0] === MANAGER ? [{ email: 'boss@example.com' }] : [] };
     }
     if (text.includes('SELECT microsoft_365_id FROM person_directory WHERE id = $1')) {
-      return { rows: params?.[0] === MANAGER ? [{ microsoft_365_id: 'ms-boss' }] : [] };
+      return { rows: params?.[0] === MANAGER ? [{ microsoft_365_id: '11111111-0000-4000-8000-000000000002' }] : [] };
     }
     return { rows: [], rowCount: 0 };
   });
@@ -117,27 +117,27 @@ describe('PUT /users/:id with reports_to_id', () => {
     const res = await put({ reports_to_id: MANAGER });
     expect(res.status).toBe(200);
     expect(storedManager()).toEqual({ value: MANAGER, provided: true });
-    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-1', expect.objectContaining({ managerEmail: 'boss@example.com' }));
+    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, '100001', expect.objectContaining({ managerEmail: 'boss@example.com' }));
   });
 
   it('clears the manager in Helios and in Google when sent null', async () => {
     const res = await put({ reports_to_id: null });
     expect(res.status).toBe(200);
     expect(storedManager()).toEqual({ value: null, provided: true });
-    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-1', expect.objectContaining({ managerEmail: null }));
+    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, '100001', expect.objectContaining({ managerEmail: null }));
   });
 
   it('tells Microsoft 365 as well, for a person linked there', async () => {
     primeDb({ microsoft: true });
     const res = await put({ reports_to_id: MANAGER });
     expect(res.status).toBe(200);
-    expect(graph.setUserManager).toHaveBeenCalledWith('ms-1', 'ms-boss');
+    expect(graph.setUserManager).toHaveBeenCalledWith('11111111-0000-4000-8000-000000000001', '11111111-0000-4000-8000-000000000002');
   });
 
   it('removes the Microsoft 365 manager when sent null', async () => {
     primeDb({ microsoft: true });
     await put({ reports_to_id: null });
-    expect(graph.removeUserManager).toHaveBeenCalledWith('ms-1');
+    expect(graph.removeUserManager).toHaveBeenCalledWith('11111111-0000-4000-8000-000000000001');
   });
 });
 
@@ -146,7 +146,7 @@ describe('PUT /users/:id without a manager in the request', () => {
     const res = await put({ job_title_name: 'Analyst' });
     expect(res.status).toBe(200);
     expect(storedManager()).toEqual({ value: null, provided: false });
-    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-1', expect.objectContaining({ managerEmail: undefined }));
+    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, '100001', expect.objectContaining({ managerEmail: undefined }));
     expect(graph.setUserManager).not.toHaveBeenCalled();
     expect(graph.removeUserManager).not.toHaveBeenCalled();
   });

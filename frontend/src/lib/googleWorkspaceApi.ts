@@ -80,7 +80,7 @@ export const enableGoogleWorkspace = (organizationId?: string) =>
 export const disableGoogleWorkspace = (organizationId: string) =>
   api(googleDisablePath(organizationId), { method: 'POST' });
 
-/** A manual sync: `{ message, stats }`; a failed sync throws (502 `sync_failed`). */
+/** A manual sync: `{ message, stats, not_linked }` (`not_linked`: accounts whose addresses belong to more than one person); a failed sync throws (502 `sync_failed`). */
 export const syncGoogleNow = <T = any>(organizationId?: string): Promise<T> =>
   api<T>(`${GW}/sync-now`, { method: 'POST', json: organizationId ? { organization_id: organizationId } : {} });
 

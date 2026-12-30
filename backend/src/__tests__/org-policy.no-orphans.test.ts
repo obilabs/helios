@@ -50,11 +50,14 @@ jest.unstable_mockModule('../services/user-snapshot.service.js', () => ({
 const { orgPolicyService } = await import('../services/org-policy.service.js');
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
 
-const MANAGER = { id: 'mgr-1', email: 'manager@example.com', status: 'active', role: 'user', google_workspace_id: 'g-mgr', microsoft_365_id: null as string | null };
+const MANAGER = { id: 'mgr-1', email: 'manager@example.com', status: 'active', role: 'user', google_workspace_id: '100001', microsoft_365_id: null as string | null };
+const NEW_MANAGER = '40000000-0000-4000-8000-000000000002';
 const REPORTS = [
   { id: 'rep-1', email: 'rep1@example.com', first_name: 'Rep', last_name: 'One' },
   { id: 'rep-2', email: 'rep2@example.com', first_name: 'Rep', last_name: 'Two' },
 ];
+
+const GOOGLE_IDS: Record<string, string> = { 'mgr-1': '100001', 'rep-1': '100002', 'rep-2': '100003', [NEW_MANAGER]: '100004' };
 
 function primeDb(reports: any[]): void {
   let moved = false; // after the reassign UPDATE, nobody reports to the manager any more
@@ -68,11 +71,12 @@ function primeDb(reports: any[]): void {
       moved = true;
       return { rows: [], rowCount: 1 };
     }
-    if (text.includes('SELECT google_workspace_id FROM person_directory WHERE id = $1')) return { rows: [{ google_workspace_id: `g-${params?.[0]}` }] };
+    if (text.includes('SELECT google_workspace_id FROM person_directory WHERE id = $1')) return { rows: [{ google_workspace_id: GOOGLE_IDS[String(params?.[0])] }] };
     if (text.includes('SELECT email FROM person_directory WHERE id = $1')) return { rows: [{ email: 'newboss@example.com' }] };
     if (text.includes('FROM person_directory WHERE id = $1 AND organization_id = $2 AND status != \'deleted\'')) return { rows: [MANAGER] };
     if (text.includes("SELECT id, email, role, status FROM person_directory WHERE id = $1")) return { rows: [MANAGER] };
-    if (text.includes('SELECT google_workspace_id FROM person_directory WHERE id = $1') ) return { rows: [{ google_workspace_id: 'g-mgr' }] };
+    if (text.includes('SELECT google_workspace_id FROM person_directory WHERE id = $1') ) return { rows: [{ google_workspace_id: '100001' }] };
+    if (text.startsWith('SELECT 1 FROM people WHERE id = $1')) return { rows: params?.[0] === NEW_MANAGER ? [{}] : [] };
     if (text.includes('COUNT(*)')) return { rows: [{ count: '1', cnt: '1' }] };
     return { rows: [], rowCount: 0 };
   });
@@ -104,10 +108,10 @@ describe('service', () => {
 
   it('reassigning all to one pushes the manager relation to Google for every report', async () => {
     primeDb(REPORTS);
-    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: 'mgr-2' });
+    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: NEW_MANAGER });
     expect(r.reassigned_count).toBe(2);
     expect(gws.updateUser).toHaveBeenCalledTimes(2);
-    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-rep-1', { managerEmail: 'newboss@example.com' });
+    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, GOOGLE_IDS['rep-1'], { managerEmail: 'newboss@example.com' });
   });
 
   it('all-to-one leaves out the new manager when they are one of the reports and says so', async () => {
@@ -128,7 +132,7 @@ describe('service', () => {
   it('a Google rejection marks that report failed instead of hiding it', async () => {
     primeDb(REPORTS);
     gws.updateUser.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ success: false, error: 'Invalid manager' });
-    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: 'mgr-2' });
+    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: NEW_MANAGER });
     expect(r.reassigned_count).toBe(1);
     expect(r.results.find((x) => x.report_id === 'rep-2')?.error).toMatch(/Google Workspace rejected/);
     // The Helios row is put back so Helios and Google never disagree.
@@ -152,7 +156,7 @@ describe('PATCH /users/:id/status suspend', () => {
     primeDb(REPORTS);
     const res = await request(app())
       .patch('/api/v1/organization/users/mgr-1/status')
-      .send({ status: 'suspended', reassign_reports: { mode: 'all_to_one', target_manager_id: 'mgr-2' } });
+      .send({ status: 'suspended', reassign_reports: { mode: 'all_to_one', target_manager_id: NEW_MANAGER } });
     expect(res.status).toBe(200);
     expect(gws.updateUser).toHaveBeenCalledTimes(2);
     expect(gws.suspendUser).toHaveBeenCalledTimes(1);

@@ -289,7 +289,7 @@ const actions: Record<RequiredSecurityEvent, () => Promise<unknown>> = {
     return api().patch(`/api/v1/organization/users/${PERSON_ID}/status`).send({ status: 'active' }).expect(200);
   },
   'user.deleted': () => {
-    person = { ...person, google_workspace_id: 'g-1' };
+    person = { ...person, google_workspace_id: '100001' };
     return api().delete(`/api/v1/organization/users/${PERSON_ID}`).send({ google_action: 'delete' }).expect(200);
   },
   'user.onboarded': () =>
@@ -361,14 +361,14 @@ describe('the Security Events page records every action on the pinned list', () 
 describe('what each new event says', () => {
   it('a person deleted in Google: names the person and what happened to the Google account', async () => {
     const event = await eventFrom('user.deleted');
-    expect(google.deleteUser).toHaveBeenCalledWith(ORG_ID, 'g-1');
+    expect(google.deleteUser).toHaveBeenCalledWith(ORG_ID, '100001');
     expect(event).toMatchObject({ userId: PERSON_ID, severity: 'warning', title: 'User deleted' });
     expect(event.description).toBe(`User was deleted by ${ADMIN_EMAIL}. Their Google account was deleted`);
     expect(event.metadata).toMatchObject({ userEmail: 'pat@corp.test', googleAction: 'delete' });
   });
 
   it('a person deleted but kept in Google says so', async () => {
-    person = { ...person, google_workspace_id: 'g-1' };
+    person = { ...person, google_workspace_id: '100001' };
     await api().delete(`/api/v1/organization/users/${PERSON_ID}`).send({ google_action: 'keep' }).expect(200);
     expect(events.map((e) => e.description)).toEqual([`User was deleted by ${ADMIN_EMAIL}. Their Google account was kept`]);
   });
@@ -458,7 +458,7 @@ describe('no event for a change that did not happen', () => {
   });
 
   it('a delete Google refuses', async () => {
-    person = { ...person, google_workspace_id: 'g-1' };
+    person = { ...person, google_workspace_id: '100001' };
     google.deleteUser.mockImplementationOnce(async () => ({ success: false, error: 'Not Authorized' }));
     await api().delete(`/api/v1/organization/users/${PERSON_ID}`).send({ google_action: 'delete' }).expect(502);
     expect(events).toEqual([]);

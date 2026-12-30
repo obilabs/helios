@@ -106,7 +106,7 @@ const graph = (method: string, answer: (id: string) => unknown = () => undefined
 jest.unstable_mockModule('../../services/microsoft-graph.service.js', () => ({
   microsoftGraphService: {
     initialize: async () => microsoftConnected,
-    getUser: graph('getUser', (id) => (microsoft.has(id) ? { id } : null)),
+    readAccount: graph('readAccount', (id) => (microsoft.has(id) ? { id, sign_in_name: `${id}@${domain}`, proxy_addresses: [] } : null)),
     disableUser: graph('disableUser'),
     getUserLicenses: graph('getUserLicenses', () => [{ skuId: 'sku-1' }]),
     removeLicense: graph('removeLicense'),
@@ -189,7 +189,7 @@ run('The account an offboarding acts on (real database)', () => {
       WHERE organization_id = $1 AND user_id = $2 ORDER BY executed_at, step_order`, [org, p.id])).rows;
 
   const READS = new Set([
-    'users.get', 'getUser', 'groups.list', 'tokens.list', 'events.list', 'transfers.get', 'domains.list',
+    'users.get', 'readAccount', 'groups.list', 'tokens.list', 'events.list', 'transfers.get', 'domains.list',
     // The snapshot.
     'licenseAssignments.listForProduct', 'users.settings.getAutoForwarding', 'users.settings.getVacation', 'users.settings.delegates.list', 'users.settings.sendAs.list',
   ]);
@@ -519,7 +519,7 @@ run('The account an offboarding acts on (real database)', () => {
       const res = await offboard(admin, { config: { person_email: leaver.email, person_id: leaver.id, license_action: 'remove_immediately' } });
       expect([res.status, res.body.data?.steps_failed, res.body.data?.errors]).toEqual([200, [], []]);
       expect(graphCalls()).toEqual([
-        ['getUser', leaver.microsoftId], ['disableUser', leaver.microsoftId],
+        ['readAccount', leaver.microsoftId], ['disableUser', leaver.microsoftId],
         ['getUserLicenses', leaver.microsoftId], ['removeLicense', leaver.microsoftId],
       ]);
       expect(calls.filter((c) => c.vendor === 'google')).toEqual([]);
@@ -579,7 +579,7 @@ run('The account an offboarding acts on (real database)', () => {
       const leaver = await person('leaver', { microsoft: true });
       microsoft.delete(leaver.microsoftId);
       const res = await offboard(admin, { person_id: leaver.id, template_id: templateId });
-      expect(graphCalls()).toEqual([['getUser', leaver.microsoftId]]);
+      expect(graphCalls()).toEqual([['readAccount', leaver.microsoftId]]);
       expect([res.status, res.body.data?.steps_failed]).toEqual([207, ['m365_offboard']]);
       expect(res.body.data.errors).toEqual([expect.stringMatching(/no longer exists in Microsoft/)]);
       expect(res.body.data.steps_completed).toContain('suspend_account');

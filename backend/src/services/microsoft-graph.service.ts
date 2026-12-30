@@ -8,19 +8,23 @@ import { TokenCredentialAuthenticationProvider } from '@microsoft/microsoft-grap
 import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
 import { encryptionService } from './encryption.service.js';
+import type { MicrosoftAccountId } from '../lib/vendor-account.js';
 // Fetch-level record/replay seam for the Graph SDK path. INERT in production
 // (OFF mode is a straight passthrough); tests opt in via useGraphReplay() and
 // HELIOS_GRAPH_RECORD=1 captures sanitized fixtures. See testing/graph-replay.ts.
 import { GraphRecordReplayHandler } from '../testing/graph-replay.js';
 // Graph's own field names for a user, a group and a licence live in the mapper only.
 import {
+  GRAPH_ACCOUNT_NAMES_SELECT,
   GRAPH_GROUP_SELECT,
   GRAPH_USER_SELECT,
+  fromGraphAccountNames,
   fromGraphOrganization,
   toGraphGroupChanges,
   toGraphNewGroup,
   toGraphNewUser,
   toGraphUserChanges,
+  type MicrosoftAccountNames,
   type GraphGroup,
   type GraphLicense,
   type GraphUser,
@@ -369,22 +373,20 @@ export class MicrosoftGraphService {
   }
 
   /**
-   * Get a single user by ID
+   * The names of the account with this id: its sign-in name, mail and proxy
+   * addresses. Null when Microsoft has no such account.
    */
-  async getUser(userId: string): Promise<GraphUser | null> {
+  async readAccount(id: MicrosoftAccountId): Promise<MicrosoftAccountNames | null> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
-
     try {
-      return await this.graphClient
-        .api(`/users/${userId}`)
-        .select(GRAPH_USER_SELECT)
-        .get();
+      return fromGraphAccountNames(await this.graphClient
+        .api(`/users/${id}`)
+        .select(GRAPH_ACCOUNT_NAMES_SELECT)
+        .get());
     } catch (error: any) {
-      if (error.statusCode === 404) {
-        return null;
-      }
+      if (error.statusCode === 404) return null;
       throw error;
     }
   }

@@ -22,7 +22,8 @@ import { asGoogleAccountId, type GoogleAccountReader } from '../lib/vendor-accou
 export class ProtectedAdminError extends Error {
   /** Stable code so routes can map this to a 409/friendly message rather than a 500. */
   readonly code = 'PROTECTED_ADMIN'
-  constructor(message: string) {
+  /** `unverified`: Helios could not tell whether this is the account it connects with. */
+  constructor(message: string, readonly unverified = false) {
     super(message)
     this.name = 'ProtectedAdminError'
   }
@@ -60,6 +61,7 @@ export async function assertNotProtectedAdmin(
     `Refusing to ${action} "${named}": Helios could not verify whether it is the ` +
       `Google Workspace admin it connects with (${why}). ` +
       `Retry, or make this change directly in the Google Admin console.`,
+    true,
   )
 
   // The same address needs no lookup.

@@ -11,6 +11,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { updatePerson, PersonWriteError } from '../lib/person-store.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
+import { asGoogleAccountId, NOT_AN_ACCOUNT_ID } from '../lib/vendor-account.js';
 
 export interface DirectReport {
   id: string;
@@ -147,7 +148,10 @@ export class OrgPolicyService {
         const mgr = await db.query('SELECT email FROM person_directory WHERE id = $1 AND organization_id = $2', [r.new_manager_id, organizationId]);
         const managerEmail = mgr.rows[0]?.email;
         if (!managerEmail) continue;
-        const gw = await googleWorkspaceService.updateUser(organizationId, gwId, { managerEmail });
+        const googleId = asGoogleAccountId(gwId);
+        const gw = googleId
+          ? await googleWorkspaceService.updateUser(organizationId, googleId, { managerEmail })
+          : { success: false, error: NOT_AN_ACCOUNT_ID };
         if (!gw.success) {
           await this.revertLocalManager(organizationId, r.report_id, userId);
           r.success = false;
