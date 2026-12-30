@@ -168,7 +168,9 @@ it('a route added later is answered too, and its failure is logged once', async 
   const answer = await send('get', '/added-later');
   expect(answer.status).toBe(500);
   expect(answer.body).toBe('{"error":{"code":"internal_error","message":"Something went wrong."}}');
-  expect(logged).toHaveBeenCalledTimes(1);
+  // Only this failure: the Redis clients log to the same place when there is none.
+  const failures = logged.mock.calls.filter(([message]) => message === 'A request failed in the error handler');
+  expect(failures).toHaveLength(1);
 });
 
 describe('the sign-in paths answer', () => {
