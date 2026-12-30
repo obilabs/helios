@@ -687,8 +687,10 @@ run('An offboarding that deletes the account (real database)', () => {
 
     it('the status change does not go through: the offboarding is not cancelled either', async () => {
       const { p, id } = await halfDone({}, {});
+      await db.query(`UPDATE platform_accounts SET platform_state = 'active' WHERE person_id = $1`, [p.id]);
       const { reinstateAccount } = await import('../../lib/accounts.js');
-      await expect(db.inTransaction(async () => { await reinstateAccount(p.id, { wasAway: true }); throw new Error('stand-in'); })).rejects.toThrow('stand-in');
+      const change = db.inTransaction(async () => { expect(await reinstateAccount(p.id, { wasAway: true })).toBe(true); throw new Error('stand-in'); });
+      await expect(change).rejects.toThrow('stand-in');
       expect([(await whole(id)).status, await statusOf(p)]).toEqual(['pending', 'suspended']);
     });
 
