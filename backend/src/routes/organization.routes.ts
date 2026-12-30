@@ -2998,6 +2998,7 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
     }
     if (isActive) {
       await reinstateAccount(userId, { unblock });
+      await userSnapshotService.endDeparture(organizationId, userId);
       forgetRequestAccess(userId);
     } else {
       await suspendAccount(
@@ -3174,15 +3175,18 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
           'Google has no deleted account to restore for this person, and Helios could not check whether the account still exists in Google. Nothing was changed. Try again in a few minutes.',
           { days_since_deleted: daysSinceDeleted, past_window: false });
       } else if (!gw.success && gw.pastWindow) {
-        // Google has neither a deleted nor a live account: re-create from the
-        // snapshot taken before the account was suspended, offboarded or deleted.
-        const snapshot = lastSnapshot;
-        if (!snapshot) {
+        // Google has neither a deleted nor a live account: re-create it from a snapshot.
+        if (!lastSnapshot) {
           return fail(res, 409, 'past_restore_window',
             `Google no longer has this account, deleted or active (Helios marked this person deleted ${daysSinceDeleted} day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.`,
             { days_since_deleted: daysSinceDeleted, past_window: true, snapshot: false });
         }
-        const rc = await userSnapshotService.recreate(organizationId, snapshot.id, { actorId: req.user?.userId });
+        // The one from before they were offboarded has the groups and licences;
+        // the address is the last one the account had.
+        const snapshot = await userSnapshotService.beforeDeparture(organizationId, lastSnapshot);
+        const rc = await userSnapshotService.recreate(organizationId, snapshot.id, {
+          actorId: req.user?.userId, primaryEmailOverride: lastSnapshot.primary_email,
+        });
         if (!rc.success) {
           logger.warn('Re-creating a Google account from its snapshot failed', { userId, snapshotId: snapshot.id, error: rc.error });
           return fail(res, 409, 'recreate_failed',
@@ -3232,6 +3236,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
         platform_state: restoredStatus,
       });
     }
+    if (restoredStatus === 'active') await userSnapshotService.endDeparture(organizationId, userId);
     forgetRequestAccess(userId);
 
     await audit.done('success', {

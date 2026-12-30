@@ -725,6 +725,7 @@ class ScheduledActionService {
         actionId: action.id,
         triggeredBy: 'system',
         configOverrides: action.config_overrides as Partial<OffboardingConfig>,
+        recurredAt: action.last_recurrence_at,
       }
     );
 

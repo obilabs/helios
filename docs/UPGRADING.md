@@ -143,6 +143,36 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **An offboarding with "delete now" deletes the account only when everything it
+  was asked to keep is confirmed**, at Google and at Microsoft 365.
+  - The steps that keep something: the Drive transfer (or a stored setting to
+    archive the files or keep them for a number of days), the calendar transfer,
+    archiving the mailbox, the group on a released address, and a Vault hold.
+    One that failed, was skipped or is not confirmed (a transfer Google has not
+    reported as finished, for example) leaves the account in place.
+  - The account is then suspended, whatever `account_action` says.
+    `delete_account` and `m365_offboard` are failed steps, and the reply, the log
+    and the scheduled action name the step that held them back. Delete the
+    account yourself once it is safe.
+  - Someone with only a Microsoft 365 account has no Google files to transfer, so
+    an offboarding that asks for a transfer does not delete their account.
+  - With nothing asked to be kept, "delete now" deletes as before. Deleting a
+    person outside an offboarding has not changed.
+- **`preserve_with_vault` and "delete now" cannot be combined** (400
+  `invalid_request`). Google does not delete an account that is on hold, and a
+  hold keeps nothing of a deleted account. Hold and suspend, or transfer and
+  delete. A stored action that has both can be read, corrected and run; the run
+  places the hold and does not delete.
+- **A scheduled offboarding that is tried again does not repeat what is done.**
+  Steps an earlier try did are skipped, and the log says so. Everything is done
+  again when the settings or the person's linked account changed in between.
+- **The new owner of the Drive files is found by their linked account.** Someone
+  Helios has no linked account for is looked up by address, as before.
+- **Restoring someone whose Google account is gone for good uses the snapshot
+  from before they were offboarded**, so they get back the groups, licences and
+  org unit they had then. If they came back in between and were offboarded
+  again, it is the snapshot from before the second offboarding. The address is
+  the last one the account had.
 - **Offboarding settings that are not carried out can no longer be turned on**,
   and a run that has one says it was not done. They are: archiving or timed
   deletion of Drive files, archiving the mailbox, stopping forwarding after a
@@ -159,7 +189,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     "Suspend immediately" and schedule the offboarding for the last day.
   - A template made through the API without these fields starts with all of them
     off, and with `account_action` `suspend_immediately`.
-  - `delete_account` with `delete_immediately` works as before.
+  - `delete_account` with `delete_immediately` is carried out.
   - "To a specific person" with nobody chosen, for Drive files or mail, stops the
     run before its first step. Meetings are transferred only to the person who
     gets the Drive files; with another choice they stay in the account and the

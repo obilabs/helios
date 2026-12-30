@@ -155,6 +155,58 @@ export class UserSnapshotService {
     return (r.rows[0] as UserSnapshotRow) || null;
   }
 
+  /**
+   * The snapshot to re-create someone from: `newest`, or the one taken when the
+   * offboarding they never came back from began. Every run and the deletion
+   * take a snapshot, and the later ones no longer hold what the first one took
+   * away. Goes back over the snapshots of the same Google account and stops
+   * where the account was in use again:
+   *   - it was made active in Helios (`endDeparture`);
+   *   - or it had been suspended, and the later snapshot shows it active;
+   *   - or it was never suspended, and the later snapshot has a group more
+   *     (the group offboarded people are put in does not count).
+   */
+  async beforeDeparture(organizationId: string, newest: UserSnapshotRow): Promise<UserSnapshotRow> {
+    if (newest.restored_at || !newest.google_workspace_id) return newest;
+    const older = (await db.query(
+      `SELECT * FROM user_google_snapshots
+        WHERE organization_id = $1 AND google_workspace_id = $2 AND user_id IS NOT DISTINCT FROM $3 AND taken_at < $4
+        ORDER BY taken_at DESC`,
+      [organizationId, newest.google_workspace_id, newest.user_id, newest.taken_at],
+    )).rows as UserSnapshotRow[];
+    if (!older.some((row) => row.reason === 'offboard')) return newest;
+    const done = (await db.query(
+      `SELECT action_step, details->>'group' AS group_email, executed_at FROM user_lifecycle_logs
+        WHERE organization_id = $1 AND user_id = $2 AND action_type = 'offboard' AND status = 'success'
+          AND action_step IN ('suspend_account', 'add_to_offboarded_group')`,
+      [organizationId, newest.user_id],
+    )).rows as Array<{ action_step: string; group_email: string | null; executed_at: Date }>;
+
+    let first = newest;
+    let later = newest;
+    for (const row of older) {
+      if (row.restored_at) break;
+      const between = done.filter((d) => new Date(d.executed_at) >= new Date(row.taken_at) && new Date(d.executed_at) <= new Date(later.taken_at));
+      const suspended = row.snapshot.profile.suspended === true || between.some((d) => d.action_step === 'suspend_account');
+      const had = new Set([...row.snapshot.groups.map((g) => g.email), ...between.map((d) => d.group_email)]);
+      const inUseAgain = suspended
+        ? later.snapshot.profile.suspended !== true
+        : later.snapshot.groups.some((g) => !had.has(g.email));
+      if (inUseAgain) break;
+      if (row.reason === 'offboard') first = row;
+      later = row;
+    }
+    return first;
+  }
+
+  /** The person is back (active again): what was recorded before belongs to a departure that is over. */
+  async endDeparture(organizationId: string, userId: string): Promise<void> {
+    await db.query(
+      'UPDATE user_google_snapshots SET restored_at = NOW() WHERE organization_id = $1 AND user_id = $2 AND restored_at IS NULL',
+      [organizationId, userId],
+    );
+  }
+
   async list(organizationId: string, userId: string): Promise<UserSnapshotRow[]> {
     const r = await db.query(
       `SELECT id, organization_id, user_id, google_workspace_id, primary_email, reason, taken_at, taken_by,
@@ -201,7 +253,11 @@ export class UserSnapshotService {
     }
     const newId = created.userId;
     const email = (options.primaryEmailOverride || body.profile.primaryEmail) as string;
-    const failures: string[] = [];
+    // What the snapshot could not read is not put back, and is said.
+    const failures: string[] = [
+      ...(body.partial?.includes('groups') ? ['the groups: the snapshot does not have them'] : []),
+      ...(body.partial?.includes('licenses') ? ['licences: the snapshot does not have all of them'] : []),
+    ];
 
     let groupsRestored = 0;
     for (const g of body.groups || []) {

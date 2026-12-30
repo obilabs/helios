@@ -391,13 +391,13 @@ export class GoogleWorkspaceService {
   }
 
   /**
-   * Preserve a (departing) user's Mail + Drive with Google Vault BEFORE deletion.
+   * Keep a (departing) user's Mail + Drive with Google Vault.
    * Vault is a Business Plus+ entitlement, so this is GATED: if the org holds no
    * Vault-eligible SKU we return skipped=true with a reason rather than surface a
    * raw Google 403. Creates a matter, then a MAIL hold and a DRIVE hold (Vault
-   * allows one corpus per hold) covering the account. A hold survives account
-   * deletion — that is the point: the data is retained even after the user is
-   * removed. Callers should record the returned matterId/holdIds.
+   * allows one corpus per hold) covering the account. Google documents that a
+   * hold keeps the data only while the account exists, so an offboarding with a
+   * hold deletes nothing. Callers should record the returned matterId/holdIds.
    */
   async preserveUserWithVault(
     organizationId: string,
@@ -1954,9 +1954,9 @@ export class GoogleWorkspaceService {
       if (!requestBody.primaryEmail || !requestBody.name) {
         return { success: false, error: 'Snapshot has no primaryEmail or name' };
       }
-      // Alternate emails that equal the primary confuse users.insert.
+      // Alternate emails that equal the primary, or the one the record had, confuse users.insert.
       if (Array.isArray(requestBody.emails)) {
-        requestBody.emails = requestBody.emails.filter((e: any) => e?.address && e.address !== requestBody.primaryEmail);
+        requestBody.emails = requestBody.emails.filter((e: any) => e?.address && ![requestBody.primaryEmail, record.primaryEmail].includes(e.address));
         if (requestBody.emails.length === 0) delete requestBody.emails;
       }
       requestBody.password = options.password;

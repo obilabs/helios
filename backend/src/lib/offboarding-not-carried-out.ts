@@ -10,6 +10,7 @@
  * When one of these is built, take its line out here and in
  * frontend/src/lib/offboardingNotCarriedOut.ts.
  */
+import { HOLD_OR_DELETE, holdsAndDeletes } from './offboarding-keeps-data.js';
 
 type Settings = Record<string, any>;
 
@@ -161,6 +162,7 @@ export function settingsProblem(settings: unknown, stored: object = {}): Offboar
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null;
   const unknown = unknownValues(settings);
   if (unknown.length) return new OffboardingSettingError('invalid_request', unknown.join(' '));
+  if (holdsAndDeletes(settings) && !holdsAndDeletes(stored)) return new OffboardingSettingError('invalid_request', HOLD_OR_DELETE);
 
   const after = settings as Settings;
   const before = stored as Settings;

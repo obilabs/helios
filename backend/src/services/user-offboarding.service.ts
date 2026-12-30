@@ -5,6 +5,7 @@
  * Transfers data, revokes access, suspends/deletes accounts, etc.
  */
 
+import { createHash } from 'node:crypto';
 import { google } from 'googleapis';
 import { JWT } from 'google-auth-library';
 import { userClient } from '../lib/google-delegation-subject.js';
@@ -56,14 +57,30 @@ import {
   CreateOffboardingTemplateDTO,
   UpdateOffboardingTemplateDTO,
   TriggeredBy,
+  UserLifecycleLog,
 } from '../types/user-lifecycle.js';
 import { trimTrailing } from '../utils/strings.js';
 import { OFFBOARDING_POLICY_NAMES, retiredStoredName } from '../lib/lifecycle-names.js';
-import { notCarriedOut, settingsProblem, unknownValues } from '../lib/offboarding-not-carried-out.js';
+import { notCarriedOut, OffboardingSettingError, settingsProblem, unknownValues } from '../lib/offboarding-not-carried-out.js';
+import { deletesNow, HOLD_OR_DELETE, HOLD_STEP, holdsAndDeletes, stepsThatKeepData } from '../lib/offboarding-keeps-data.js';
 import { readAllPages } from '../lib/list-paging.js';
 
 /** A step that did part of what was asked: failed, and not worth running everything again for. */
-class PartlyDoneError extends Error {}
+class PartlyDoneError extends Error {
+  /** `details`: for the step's log row. */
+  constructor(message: string, readonly details?: Record<string, unknown>) {
+    super(message);
+  }
+}
+
+/** On the row of a step that must not be done a second time, though it failed. */
+const NOT_AGAIN = { repeat: false };
+
+/** What earlier tries of one scheduled run did, by step, and the Google account they did it on. */
+interface EarlierTries {
+  steps: Map<string, UserLifecycleLog>;
+  googleAccountId?: string;
+}
 
 interface OffboardingResult {
   success: boolean;
@@ -100,6 +117,8 @@ const NO_MICROSOFT_ACCOUNT =
   'No Microsoft 365 account is linked to this person in Helios, so nothing was done in Microsoft. Run a sync and try again if they have one.';
 const NO_MICROSOFT_CONNECTION =
   'This person has a linked Microsoft 365 account, but Helios has no working connection to Microsoft 365, so nothing was done in Microsoft.';
+const DONE_EARLIER = 'Done by an earlier try of this scheduled offboarding, so it was not repeated.';
+const DELETED_EARLIER = 'The Google Workspace account was deleted by an earlier try of this scheduled offboarding.';
 const KEPT_IN_HELIOS =
   'The person was not deleted in Helios: Helios deletes a person together with their Google Workspace account. Delete them in Helios once you know no account is left.';
 /** The Licences permission is optional: a snapshot without it is complete for this install, and says what it lacks. */
@@ -139,6 +158,13 @@ interface ServiceAccountCredentials {
 }
 
 class UserOffboardingService {
+  /**
+   * Whether "delete now" for someone whose only account is a Microsoft 365 one
+   * also deletes the person in Helios, as it does with a Google Workspace
+   * account. The one place this is decided.
+   */
+  deletesPersonWithOnlyMicrosoft = false;
+
   // ==========================================
   // TEMPLATE CRUD OPERATIONS
   // ==========================================
@@ -419,6 +445,7 @@ class UserOffboardingService {
 
   /** Throws when a template write turns on a setting Helios does not carry out. */
   private assertTemplateSettings(dto: UpdateOffboardingTemplateDTO, stored?: OffboardingTemplate): void {
+    if (holdsAndDeletes(dto)) throw new OffboardingSettingError('invalid_request', HOLD_OR_DELETE);
     // A template has no "delete at once": that is asked for per run.
     const problem = settingsProblem({ ...stored, ...dto, delete_immediately: undefined }, stored);
     if (problem) throw problem;
@@ -456,6 +483,8 @@ class UserOffboardingService {
        * disturbs the step-by-step audit sequence.
        */
       policy?: OffboardingPolicy;
+      /** When the scheduled action last recurred: what it did before that is another run's. */
+      recurredAt?: Date | null;
     } = {}
   ): Promise<OffboardingResult> {
     // Apply org-policy defaults before anything else touches the config, so every
@@ -511,8 +540,15 @@ class UserOffboardingService {
       // person's link and read from Google by its id. A run that will not start
       // (orphans) asks Google nothing.
       let googleSide: GoogleSide = { account: null, reason: NO_GOOGLE_ACCOUNT };
+      const settings = this.settingsKey(config, options.recurredAt);
+      const earlier: EarlierTries = options.actionId
+        ? await this.earlierTries(organizationId, options.actionId, settings) : { steps: new Map() };
       if (!orphans || orphans.ok) {
-        googleSide = await this.resolveGoogleSide(organizationId, config.person_id);
+        googleSide = earlier.steps.has('delete_account')
+          ? { account: null, reason: DELETED_EARLIER }
+          : await this.resolveGoogleSide(organizationId, config.person_id);
+        // Linked to another account since: nothing is done on that one yet.
+        if (googleSide.account && googleSide.account.id !== earlier.googleAccountId) earlier.steps.clear();
         if (googleSide.stop) {
           result.success = false;
           result.errors.push(googleSide.reason);
@@ -532,7 +568,11 @@ class UserOffboardingService {
         organizationId,
         'offboard',
         'validate_config',
-        { ...logOptions, stepOrder, durationMs: Date.now() - validateStart }
+        {
+          ...logOptions, stepOrder, durationMs: Date.now() - validateStart,
+          // For a later try of this action: `earlierTries`.
+          ...(options.actionId ? { details: { settings, google_account_id: googleSide.account?.id ?? earlier.googleAccountId } } : {}),
+        }
       );
       result.stepsCompleted.push('validate_config');
 
@@ -566,8 +606,13 @@ class UserOffboardingService {
       // steps nobody asked for.
       const googleReason = googleSide.reason ?? '';
       const googleNotDone: string[] = [];
+      /** Why a step was not done, or not confirmed, by step: for `keptBack`. */
+      const why = new Map<string, string>();
+      /** The steps that keep data and are confirmed. */
+      const kept = new Set<string>();
       const skipWithReason = async (step: string, reason: string) => {
         stepOrder++;
+        why.set(step, reason);
         await lifecycleLogService.logSkipped(organizationId, 'offboard', step, reason, { ...logOptions, stepOrder });
         result.stepsSkipped.push(step);
       };
@@ -588,6 +633,26 @@ class UserOffboardingService {
         googleNotDone.push(step);
         result.notDone = true;
       };
+      // A step an earlier try of this scheduled run did: reported, not repeated.
+      // One that must not be repeated though it failed fails again, with the same words.
+      const doneEarlier = async (step: string): Promise<boolean> => {
+        const row = earlier.steps.get(step);
+        if (!row) return false;
+        if (row.status === 'success') {
+          await skipWithReason(step, DONE_EARLIER);
+          return true;
+        }
+        const message = row.error_message || DONE_EARLIER;
+        stepOrder++;
+        await lifecycleLogService.logFailure(organizationId, 'offboard', step, message, {
+          ...logOptions, stepOrder, stepDescription: DONE_EARLIER, details: row.details,
+        });
+        result.errors.push(message);
+        why.set(step, message);
+        result.stepsFailed.push(step);
+        partlyDone.add(step);
+        return true;
+      };
       // Suspend and delete: for a Microsoft 365 only person, m365_offboard does them.
       const accountStepWithoutGoogle = (step: string) =>
         (microsoftOnly && !googleSide.failed ? skipWithReason(step, MICROSOFT_ONLY) : googleStepNotDone(step));
@@ -604,7 +669,9 @@ class UserOffboardingService {
       // Step 1b: Snapshot the Google account BEFORE anything changes, so a
       // Restore after Google's 20-day undelete window can re-create it.
       // A failed snapshot is recorded but does not block the offboarding.
-      if (google) {
+      if (await doneEarlier('snapshot_account')) {
+        // A second one would read an account already changed.
+      } else if (google) {
         stepOrder++;
         const snapStart = Date.now();
         try {
@@ -625,7 +692,7 @@ class UserOffboardingService {
             result.errors.push(`Snapshot not complete: ${message}`);
             await lifecycleLogService.logFailure(organizationId, 'offboard', 'snapshot_account', message, {
               ...logOptions, stepOrder, durationMs: Date.now() - snapStart,
-              details: { snapshot_id: snap.snapshot?.id, partial: snap.snapshot?.snapshot?.partial || [] },
+              details: { snapshot_id: snap.snapshot?.id, partial: snap.snapshot?.snapshot?.partial || [], ...NOT_AGAIN },
             });
             result.stepsFailed.push('snapshot_account');
             partlyDone.add('snapshot_account');
@@ -661,15 +728,18 @@ class UserOffboardingService {
       // person; `calendarReason` is why it does not.
       const transfersDrive = config.drive_action === 'transfer_manager' || config.drive_action === 'transfer_user';
       const calendarReason = await this.calendarNotTransferredReason(organizationId, config);
+      let transfer: Record<string, unknown> | undefined;
       if (await recordedAsNotCarriedOut('drive_action')) {
         // Archive and timed deletion: recorded above.
+      } else if (await doneEarlier('transfer_drive_files')) {
+        transfer = earlier.steps.get('transfer_drive_files')!.details;
       } else if (transfersDrive && !google) {
         await googleStepNotDone('transfer_drive_files');
       } else if (transfersDrive) {
         stepOrder++;
         const driveStart = Date.now();
         try {
-          const driveDetails = await this.handleDriveTransfer(organizationId, config, google, !calendarReason);
+          transfer = await this.handleDriveTransfer(organizationId, config, google, !calendarReason);
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -678,7 +748,7 @@ class UserOffboardingService {
               ...logOptions,
               stepOrder,
               durationMs: Date.now() - driveStart,
-              details: driveDetails,
+              details: transfer,
             }
           );
           result.stepsCompleted.push('transfer_drive_files');
@@ -689,17 +759,29 @@ class UserOffboardingService {
             'offboard',
             'transfer_drive_files',
             error,
-            { ...logOptions, stepOrder, durationMs: Date.now() - driveStart }
+            { ...logOptions, stepOrder, durationMs: Date.now() - driveStart, details: error.details }
           );
-          result.stepsFailed.push('transfer_drive_files');
+          why.set('transfer_drive_files', error.message);
+          failedStep('transfer_drive_files', error);
         }
       } else {
         result.stepsSkipped.push('transfer_drive_files');
       }
+      if (transfer?.transfer_confirmed === true) {
+        kept.add('transfer_drive_files');
+        if (!calendarReason) kept.add('transfer_calendar_events');
+      } else if (transfer?.transferred) {
+        why.set('transfer_drive_files', transfer.transfer_id
+          ? `Google has not reported the transfer (${transfer.transfer_id}) as finished yet. Follow it in the Google Admin console.`
+          : 'Google gave no number for the transfer, so Helios cannot tell whether it finished. Check it in the Google Admin console.');
+      }
+      if (!calendarReason && !kept.has('transfer_calendar_events')) why.set('transfer_calendar_events', 'the calendar goes with the Drive files');
 
       // Step 3: Setup email forwarding
       const forwardingWanted = config.email_action === 'forward_manager' || config.email_action === 'forward_user';
-      if (forwardingWanted && !google) {
+      if (await doneEarlier('setup_email_forwarding')) {
+        // Reported, not repeated.
+      } else if (forwardingWanted && !google) {
         await googleStepNotDone('setup_email_forwarding');
       } else if (forwardingWanted) {
         stepOrder++;
@@ -749,7 +831,9 @@ class UserOffboardingService {
       // Independent of forwarding: its own try/catch so a delegation failure
       // never rolls back the forwarding that already succeeded, and vice-versa.
       const delegateWanted = forwardingWanted && (config.email_delegate_enabled ?? true);
-      if (delegateWanted && !google) {
+      if (await doneEarlier('setup_mailbox_delegation')) {
+        // Reported, not repeated.
+      } else if (delegateWanted && !google) {
         await googleStepNotDone('setup_mailbox_delegation');
       } else if (delegateWanted) {
         stepOrder++;
@@ -796,7 +880,9 @@ class UserOffboardingService {
       // Step 3b: Clear the Gmail signature. The template flag existed and was
       // mapped to 'remove_signature' but no step ever ran (2026-09-08: the
       // departed mailbox kept its signature).
-      if (config.remove_signature && !google) {
+      if (await doneEarlier('remove_signature')) {
+        // Reported, not repeated.
+      } else if (config.remove_signature && !google) {
         await googleStepNotDone('remove_signature');
       } else if (config.remove_signature) {
         stepOrder++;
@@ -831,6 +917,8 @@ class UserOffboardingService {
       const autoReplyWanted = config.email_action === 'auto_reply' || config.email_auto_reply_enabled;
       if (autoReplyWanted && !config.email_auto_reply_message) {
         await skipWithNote('set_auto_reply', 'Auto-reply', 'It has no message, so no auto-reply was turned on. Write one in the template or the offboarding policy.');
+      } else if (await doneEarlier('set_auto_reply')) {
+        // Reported, not repeated.
       } else if (autoReplyWanted && !google) {
         await googleStepNotDone('set_auto_reply');
       } else if (autoReplyWanted) {
@@ -865,7 +953,9 @@ class UserOffboardingService {
       // one genuinely-missing offboarding primitive. Activated by the explicit
       // `cancel_future_events` flag OR the pre-existing (previously inert)
       // `calendar_decline_future_meetings` template flag.
-      if ((config.cancel_future_events || config.calendar_decline_future_meetings) && !google) {
+      if (await doneEarlier('cancel_future_events')) {
+        // Reported, not repeated.
+      } else if ((config.cancel_future_events || config.calendar_decline_future_meetings) && !google) {
         await googleStepNotDone('cancel_future_events');
       } else if (config.cancel_future_events || config.calendar_decline_future_meetings) {
         stepOrder++;
@@ -938,7 +1028,9 @@ class UserOffboardingService {
       }
 
       // Step 5: Remove from groups
-      if (config.remove_from_all_groups && !google) {
+      if (await doneEarlier('remove_from_groups')) {
+        // Reported, not repeated.
+      } else if (config.remove_from_all_groups && !google) {
         await googleStepNotDone('remove_from_groups');
       } else if (config.remove_from_all_groups) {
         stepOrder++;
@@ -973,7 +1065,9 @@ class UserOffboardingService {
       // Step 5b: Add the departing user to a designated "offboarded" group (in
       // ADDITION to remove_from_all_groups). Common pattern for applying a
       // restricted group policy / retaining the mailbox under group control.
-      if (config.offboarded_group_email && !google) {
+      if (await doneEarlier('add_to_offboarded_group')) {
+        // Reported, not repeated.
+      } else if (config.offboarded_group_email && !google) {
         await googleStepNotDone('add_to_offboarded_group');
       } else if (config.offboarded_group_email) {
         stepOrder++;
@@ -1016,7 +1110,9 @@ class UserOffboardingService {
       }
 
       // Step 6: Revoke OAuth tokens
-      if (config.revoke_oauth_tokens && !google) {
+      if (await doneEarlier('revoke_oauth_tokens')) {
+        // Reported, not repeated.
+      } else if (config.revoke_oauth_tokens && !google) {
         await googleStepNotDone('revoke_oauth_tokens');
       } else if (config.revoke_oauth_tokens) {
         stepOrder++;
@@ -1047,7 +1143,9 @@ class UserOffboardingService {
       await recordedAsNotCarriedOut('revoke_app_passwords');
 
       // Step 7: Sign out all devices
-      if (config.sign_out_all_devices && !google) {
+      if (await doneEarlier('sign_out_devices')) {
+        // Reported, not repeated.
+      } else if (config.sign_out_all_devices && !google) {
         await googleStepNotDone('sign_out_devices');
       } else if (config.sign_out_all_devices) {
         stepOrder++;
@@ -1078,7 +1176,9 @@ class UserOffboardingService {
       await recordedAsNotCarriedOut('wipe_mobile_devices');
 
       // Step 8: Reset password
-      if (config.reset_password && !google) {
+      if (await doneEarlier('reset_password')) {
+        // Reported, not repeated.
+      } else if (config.reset_password && !google) {
         await googleStepNotDone('reset_password');
       } else if (config.reset_password) {
         stepOrder++;
@@ -1111,7 +1211,9 @@ class UserOffboardingService {
       // Step 8b: Move the departing user into an offboarding org unit (e.g.
       // "/Offboarded") so OU-scoped policies apply. Runs BEFORE suspension so the
       // OU move still succeeds on an active account.
-      if (config.org_unit_path && !google) {
+      if (await doneEarlier('move_to_org_unit')) {
+        // Reported, not repeated.
+      } else if (config.org_unit_path && !google) {
         await googleStepNotDone('move_to_org_unit');
       } else if (config.org_unit_path) {
         stepOrder++;
@@ -1155,7 +1257,9 @@ class UserOffboardingService {
       // Step 8b: Release the address (rename, drop alias, group on the old
       // address). Runs after every mailbox setting and before the suspend, so
       // the old address keeps delivering even once the account is gone.
-      if (config.email_release_address && !google) {
+      if (await doneEarlier('release_address')) {
+        kept.add('release_address');
+      } else if (config.email_release_address && !google) {
         await googleStepNotDone('release_address');
       } else if (config.email_release_address) {
         stepOrder++;
@@ -1197,12 +1301,15 @@ class UserOffboardingService {
             // action (scheduled-action.service recordOutcome).
             await settle('warning', notDone.join('\n'));
             result.stepsCompleted.push('release_address');
+            kept.add('release_address');
           } else if (rel.success) {
             await settle('success');
             result.stepsCompleted.push('release_address');
+            kept.add('release_address');
           } else {
             result.errors.push(`Release address failed: ${rel.error}`);
             await settle('failed', rel.error || 'unknown');
+            why.set('release_address', rel.error || 'unknown');
             result.stepsFailed.push('release_address');
           }
         } catch (error: any) {
@@ -1210,14 +1317,92 @@ class UserOffboardingService {
           await lifecycleLogService.logFailure(organizationId, 'offboard', 'release_address', error, {
             ...logOptions, stepOrder, durationMs: Date.now() - relStart,
           });
+          why.set('release_address', error.message);
           result.stepsFailed.push('release_address');
         }
       } else {
         result.stepsSkipped.push('release_address');
       }
 
+      // Step 8c: Vault hold (opt-in). It keeps the person's mail and files for as
+      // long as the account exists, so a run with one deletes nothing. Editions
+      // without Vault are skipped with a reason rather than failing the offboard.
+      if (await doneEarlier('preserve_vault')) {
+        // Reported, not repeated.
+      } else if (config.preserve_with_vault && !google) {
+        await googleStepNotDone('preserve_vault');
+      } else if (config.preserve_with_vault) {
+        stepOrder++;
+        const preserveStart = Date.now();
+        try {
+          const vaultRes = await googleWorkspaceService.preserveUserWithVault(
+            organizationId,
+            google.primaryEmail,
+            { matterName: config.vault_matter_name }
+          );
+          if (vaultRes.success) {
+            await lifecycleLogService.logSuccess(
+              organizationId,
+              'offboard',
+              'preserve_vault',
+              {
+                ...logOptions,
+                stepOrder,
+                durationMs: Date.now() - preserveStart,
+                details: { matter_id: vaultRes.matterId, hold_ids: vaultRes.holdIds },
+              }
+            );
+            result.stepsCompleted.push('preserve_vault');
+            why.set(HOLD_STEP, 'the account is on a Vault hold, which keeps its data only while the account exists.');
+          } else if (vaultRes.skipped) {
+            // Not an error — the org isn't on a Vault-eligible edition.
+            const reason = `Nothing was preserved. ${vaultRes.reason || 'This Google Workspace edition has no Vault.'}`;
+            await lifecycleLogService.logSkipped(organizationId, 'offboard', 'preserve_vault', reason, { ...logOptions, stepOrder });
+            result.errors.push(`Vault: ${reason}`);
+            why.set(HOLD_STEP, reason);
+            result.stepsSkipped.push('preserve_vault');
+          } else {
+            throw new Error(vaultRes.error || 'Vault preservation failed');
+          }
+        } catch (error: any) {
+          result.errors.push(`Failed to preserve with Vault: ${error.message}`);
+          await lifecycleLogService.logFailure(
+            organizationId,
+            'offboard',
+            'preserve_vault',
+            error,
+            { ...logOptions, stepOrder, durationMs: Date.now() - preserveStart }
+          );
+          why.set(HOLD_STEP, error.message);
+          result.stepsFailed.push('preserve_vault');
+        }
+      } else {
+        result.stepsSkipped.push('preserve_vault');
+      }
+
+      // Everything this run keeps is behind it now: may it delete the account?
+      // Only when each step that keeps data is confirmed. A hold never is: see
+      // lib/offboarding-keeps-data.ts.
+      const deletes = deletesNow(config);
+      const unconfirmed = deletes && (google || microsoftId)
+        ? stepsThatKeepData(config).filter((step) => step === HOLD_STEP || !kept.has(step)) : [];
+      const keptBack = unconfirmed.length > 0;
+      const notDeleted = (provider: string) => new PartlyDoneError(
+        `The ${provider} account was not deleted, because what this offboarding was to keep first is not confirmed: `
+        + `${unconfirmed.map((step) => `${step} (${(why.get(step) ?? 'not done').replace(/\.$/, '')})`).join('; ')}. `
+        + 'Once it is safe, delete the account yourself.',
+        { deleted: false, unconfirmed_steps: unconfirmed },
+      );
+      // The run was to end with nobody able to sign in. Suspending does that and
+      // can be undone, so it takes the place of a deletion that is kept back.
+      const suspends = config.account_action === 'suspend_immediately' || keptBack;
+      const suspendNote = config.account_action !== 'suspend_immediately' && keptBack
+        ? { stepDescription: 'Suspended because the account was not deleted.' } : {};
+
       // Step 9: Suspend account (if immediate)
-      if (config.account_action === 'suspend_immediately' && !google) {
+      if (await doneEarlier('suspend_account')) {
+        // Reported, not repeated.
+      } else if (suspends && !google) {
         await accountStepWithoutGoogle('suspend_account');
         // The Helios account does not depend on the Google one.
         stepOrder++;
@@ -1225,7 +1410,7 @@ class UserOffboardingService {
         try {
           await this.suspendHeliosAccount(config.person_id, options.triggeredByUserId || null);
           await lifecycleLogService.logSuccess(organizationId, 'offboard', 'suspend_helios_account', {
-            ...logOptions, stepOrder, durationMs: Date.now() - heliosStart,
+            ...logOptions, stepOrder, durationMs: Date.now() - heliosStart, ...suspendNote,
           });
           result.stepsCompleted.push('suspend_helios_account');
         } catch (error: any) {
@@ -1235,7 +1420,7 @@ class UserOffboardingService {
           });
           result.stepsFailed.push('suspend_helios_account');
         }
-      } else if (config.account_action === 'suspend_immediately') {
+      } else if (suspends) {
         stepOrder++;
         const suspendStart = Date.now();
         try {
@@ -1244,7 +1429,7 @@ class UserOffboardingService {
             organizationId,
             'offboard',
             'suspend_account',
-            { ...logOptions, stepOrder, durationMs: Date.now() - suspendStart }
+            { ...logOptions, stepOrder, durationMs: Date.now() - suspendStart, ...suspendNote }
           );
           result.stepsCompleted.push('suspend_account');
 
@@ -1270,14 +1455,14 @@ class UserOffboardingService {
       // of config.licenseAction. Skips cleanly when the user has no M365 link or
       // M365 isn't configured; its own try/catch so an M365 failure never rolls
       // back completed Google steps.
-      {
+      if (!(await doneEarlier('m365_offboard'))) {
         stepOrder++;
         const msStart = Date.now();
         try {
-          const willDelete = config.delete_account && !!config.delete_immediately;
-          const removesLicense = !willDelete && (config.license_action === 'remove_immediately' ||
+          // Kept back: the licences stay too, for Microsoft deletes a mailbox some time after its licence goes.
+          const removesLicense = !deletes && (config.license_action === 'remove_immediately' ||
               (config.license_action === 'remove_on_suspension' && config.account_action === 'suspend_immediately'));
-          const microsoftWanted = willDelete || removesLicense || config.account_action === 'suspend_immediately';
+          const microsoftWanted = deletes || removesLicense || suspends;
           const skipMicrosoft = async (reason: string) => {
             await lifecycleLogService.logSkipped(organizationId, 'offboard', 'm365_offboard', reason, { ...logOptions, stepOrder });
             result.stepsSkipped.push('m365_offboard');
@@ -1302,7 +1487,7 @@ class UserOffboardingService {
             // (e.g. a group-inherited SKU Graph refuses to strip) must NOT block
             // the requested account delete, which is the operation of record.
             const subErrors: string[] = [];
-            if (config.account_action === 'suspend_immediately') {
+            if (suspends) {
               try { await microsoftGraphService.disableUser(microsoftId); }
               catch (e: any) { subErrors.push(`disable: ${e.message}`); }
             }
@@ -1316,9 +1501,14 @@ class UserOffboardingService {
                 if (skuIds.length) await microsoftGraphService.removeLicense(microsoftId, skuIds);
               } catch (e: any) { subErrors.push(`removeLicense: ${e.message}`); }
             }
-            if (willDelete) {
+            if (deletes && !keptBack) {
               try { await microsoftGraphService.deleteUser(microsoftId); }
               catch (e: any) { subErrors.push(`delete: ${e.message}`); }
+            }
+            if (keptBack) {
+              const { message, details } = notDeleted('Microsoft 365');
+              if (!subErrors.length) throw new PartlyDoneError(message, details);
+              subErrors.push(message);
             }
             if (subErrors.length) {
               throw new Error(subErrors.join('; '));
@@ -1333,63 +1523,10 @@ class UserOffboardingService {
           result.errors.push(`Failed M365 offboard: ${error.message}`);
           await lifecycleLogService.logFailure(
             organizationId, 'offboard', 'm365_offboard', error,
-            { ...logOptions, stepOrder, durationMs: Date.now() - msStart }
+            { ...logOptions, stepOrder, durationMs: Date.now() - msStart, details: error.details }
           );
-          result.stepsFailed.push('m365_offboard');
+          failedStep('m365_offboard', error);
         }
-      }
-
-      // Step 9a2: Vault preservation — OPT-IN (config.preserveWithVault). Runs
-      // BEFORE any deletion so the departing user's Mail + Drive survive account
-      // removal (a Vault hold is retained even after the account is deleted).
-      // GATED to Vault-eligible editions (Business Plus+); on lower tiers it is
-      // SKIPPED with a reason rather than failing the offboard.
-      if (config.preserve_with_vault && !google) {
-        await googleStepNotDone('preserve_vault');
-      } else if (config.preserve_with_vault) {
-        stepOrder++;
-        const preserveStart = Date.now();
-        try {
-          const vaultRes = await googleWorkspaceService.preserveUserWithVault(
-            organizationId,
-            google.primaryEmail,
-            { matterName: config.vault_matter_name }
-          );
-          if (vaultRes.success) {
-            await lifecycleLogService.logSuccess(
-              organizationId,
-              'offboard',
-              'preserve_vault',
-              {
-                ...logOptions,
-                stepOrder,
-                durationMs: Date.now() - preserveStart,
-                details: { matter_id: vaultRes.matterId, hold_ids: vaultRes.holdIds },
-              }
-            );
-            result.stepsCompleted.push('preserve_vault');
-          } else if (vaultRes.skipped) {
-            // Not an error — the org isn't on a Vault-eligible edition.
-            const reason = `Nothing was preserved. ${vaultRes.reason || 'This Google Workspace edition has no Vault.'}`;
-            await lifecycleLogService.logSkipped(organizationId, 'offboard', 'preserve_vault', reason, { ...logOptions, stepOrder });
-            result.errors.push(`Vault: ${reason}`);
-            result.stepsSkipped.push('preserve_vault');
-          } else {
-            throw new Error(vaultRes.error || 'Vault preservation failed');
-          }
-        } catch (error: any) {
-          result.errors.push(`Failed to preserve with Vault: ${error.message}`);
-          await lifecycleLogService.logFailure(
-            organizationId,
-            'offboard',
-            'preserve_vault',
-            error,
-            { ...logOptions, stepOrder, durationMs: Date.now() - preserveStart }
-          );
-          result.stepsFailed.push('preserve_vault');
-        }
-      } else {
-        result.stepsSkipped.push('preserve_vault');
       }
 
       // Step 9b: Account deletion — OPT-IN and GUARDED: delete_account together
@@ -1398,15 +1535,26 @@ class UserOffboardingService {
       // asks for a deletion after delete_after_days, which nothing carries out.
       if (await recordedAsNotCarriedOut('delete_account')) {
         // Deletion after a number of days: recorded above.
-      } else if (config.delete_account && config.delete_immediately && !google) {
+      } else if (await doneEarlier('delete_account')) {
+        // Reported, not repeated.
+      } else if (deletes && !google) {
         await accountStepWithoutGoogle('delete_account');
-        await skipWithReason('delete_helios_account', KEPT_IN_HELIOS);
-        result.errors.push(KEPT_IN_HELIOS);
-        result.notDone = true;
+        const onlyMicrosoft = microsoftOnly && result.stepsCompleted.includes('m365_offboard');
+        if (onlyMicrosoft && this.deletesPersonWithOnlyMicrosoft) {
+          await this.updateHeliosUserStatus(config.person_id, 'deleted', options.triggeredByUserId || null);
+          stepOrder++;
+          await lifecycleLogService.logSuccess(organizationId, 'offboard', 'delete_helios_account', { ...logOptions, stepOrder });
+          result.stepsCompleted.push('delete_helios_account');
+        } else {
+          await skipWithReason('delete_helios_account', KEPT_IN_HELIOS);
+          result.errors.push(KEPT_IN_HELIOS);
+          result.notDone = true;
+        }
       } else if (config.delete_account) {
         stepOrder++;
         const deleteStart = Date.now();
         try {
+          if (keptBack) throw notDeleted('Google Workspace');
           const deleteResult = await googleWorkspaceService.deleteUser(
             organizationId,
             google.id
@@ -1434,9 +1582,9 @@ class UserOffboardingService {
             'offboard',
             'delete_account',
             error,
-            { ...logOptions, stepOrder, durationMs: Date.now() - deleteStart }
+            { ...logOptions, stepOrder, durationMs: Date.now() - deleteStart, details: error.details }
           );
-          result.stepsFailed.push('delete_account');
+          failedStep('delete_account', error);
         }
       } else {
         result.stepsSkipped.push('delete_account');
@@ -1470,6 +1618,8 @@ class UserOffboardingService {
 
       result.success = result.stepsFailed.length === 0 && !result.notDone;
       result.final = partlyDone.size > 0 && result.stepsFailed.every((s) => partlyDone.has(s) || s === 'resolve_account');
+      // The Google account is gone: another try could only do something at Microsoft.
+      if (result.stepsCompleted.includes('delete_account') && !result.stepsFailed.includes('m365_offboard')) result.final = true;
 
     } catch (error: any) {
       logger.error('Offboarding failed', {
@@ -1516,6 +1666,7 @@ class UserOffboardingService {
       configOverrides?: Partial<OffboardingConfig>;
       /** Pre-resolved org policy; resolved from the DB when omitted. */
       policy?: OffboardingPolicy;
+      recurredAt?: Date | null;
     } = {}
   ): Promise<OffboardingResult> {
     const template = await this.getTemplate(templateId);
@@ -1635,7 +1786,7 @@ class UserOffboardingService {
   private async runWithPolicy(
     organizationId: string,
     config: OffboardingConfig,
-    options: { actionId?: string; triggeredBy?: string; triggeredByUserId?: string; policy?: OffboardingPolicy },
+    options: { actionId?: string; triggeredBy?: string; triggeredByUserId?: string; policy?: OffboardingPolicy; recurredAt?: Date | null },
   ): Promise<OffboardingResult> {
     let policy = options.policy;
     if (!policy) {
@@ -1650,6 +1801,7 @@ class UserOffboardingService {
       triggeredBy: options.triggeredBy,
       triggeredByUserId: options.triggeredByUserId,
       policy,
+      recurredAt: options.recurredAt,
     });
   }
 
@@ -1930,8 +2082,8 @@ class UserOffboardingService {
    *
    * Correctness notes:
    *  - The Data Transfer API keys owners by the user's IMMUTABLE numeric ID, not
-   *    their email. The old owner is the run's linked account; the new owner's
-   *    address is first resolved via directory `users.get`.
+   *    their email. The old owner is the run's linked account; the new owner is
+   *    their linked account, or whoever has the address at Google.
    *  - Application IDs come from the shared single source of truth
    *    (config/google-application-ids.ts): Drive = 55656082996,
    *    Calendar = 435070579839. These were historically swapped in
@@ -1960,13 +2112,22 @@ class UserOffboardingService {
 
     const { directory, datatransfer } = this.createDataTransferClients(credentials, adminEmail);
 
-    // Data Transfer needs the immutable numeric user IDs, not emails.
-    const toUser = await directory.users.get({ userKey: newOwnerEmail });
+    // Data Transfer needs the immutable numeric user IDs, not emails. Someone in
+    // Helios with a linked account is that account, whatever its address is now;
+    // for anyone else Google looks the address up.
+    const recipient = config.drive_action === 'transfer_user'
+      ? config.drive_transfer_to_person_id!
+      : await this.personIdOf(organizationId, config.manager_email);
+    const linked = recipient ? await googleAccountIdOf(organizationId, recipient) : null;
+    const toUser = await directory.users.get({ userKey: linked ?? newOwnerEmail });
 
     const oldOwnerUserId = account.id;
     const newOwnerUserId = toUser.data.id;
     if (!newOwnerUserId) {
       throw new Error('Could not resolve the new owner\'s Google user ID for Drive transfer');
+    }
+    if (newOwnerUserId === oldOwnerUserId) {
+      throw new Error('The files were to go to the account of the person who is leaving. Choose someone else.');
     }
 
     const applicationDataTransfers: Array<{
@@ -2013,7 +2174,13 @@ class UserOffboardingService {
     // honest state; it is not reported as completed.
     const transferId = transferResponse.data.id ?? null;
     const confirmation = transferId
-      ? await this.awaitTransferCompletion(datatransfer, transferId)
+      ? await this.awaitTransferCompletion(datatransfer, transferId).catch((error: any) => {
+        // Google has the transfer: a second one is not asked for.
+        throw new PartlyDoneError(
+          `Google accepted the transfer (${transferId}), but Helios could not read whether it finished: ${error.message}. Follow it in the Google Admin console.`,
+          { transfer_id: transferId, ...NOT_AGAIN },
+        );
+      })
       : { status: 'unknown', confirmed: false, applications: [] as Array<{ applicationId: string; status: string }> };
     if (confirmation.status === 'failed') {
       throw new Error(
@@ -2059,10 +2226,10 @@ class UserOffboardingService {
         applicationId: String(a.applicationId),
         status: String(a.applicationTransferStatus || 'unknown'),
       }));
-      if (status === 'completed') return { status, confirmed: true, applications };
       if (status === 'failed' || applications.some((a) => a.status === 'failed')) {
         return { status: 'failed', confirmed: false, applications };
       }
+      if (status === 'completed') return { status, confirmed: true, applications };
       if (Date.now() >= deadline) return { status, confirmed: false, applications };
       await new Promise((r) => setTimeout(r, intervalMs));
     }
@@ -2907,6 +3074,36 @@ class UserOffboardingService {
   private async checkMicrosoftAccount(microsoftId: MicrosoftAccountId): Promise<void> {
     if (await microsoftGraphService.getUser(microsoftId)) return;
     throw new Error('The Microsoft 365 account Helios has on record for this person no longer exists in Microsoft, so nothing was done in Microsoft. Run a sync.');
+  }
+
+  /** What a run was asked to do, as one short text: the same for the next try unless something changed. */
+  private settingsKey(config: OffboardingConfig, recurredAt?: Date | null): string {
+    // The address changes in a run that releases it.
+    const { person_email: _address, ...asked } = config;
+    return createHash('sha256').update(JSON.stringify({ ...asked, recurredAt })).digest('hex').slice(0, 32);
+  }
+
+  /**
+   * What earlier tries of this scheduled run did, from its own log: the steps
+   * that succeeded, and those that failed but must not be done again. Only tries
+   * with the same settings count.
+   */
+  private async earlierTries(organizationId: string, actionId: string, settings: string): Promise<EarlierTries> {
+    const found: EarlierTries = { steps: new Map() };
+    const rows = await lifecycleLogService.getLogsForAction(actionId, organizationId);
+    let same = false;
+    for (const row of [...rows].sort((a, b) => a.executed_at.getTime() - b.executed_at.getTime())) {
+      if (row.action_step === 'validate_config') {
+        same = row.status === 'success' && row.details?.settings === settings;
+        if (!same) found.steps.clear();
+        else found.googleAccountId = (row.details?.google_account_id as string | undefined) ?? undefined;
+      } else if (same && (row.status === 'success' || row.details?.repeat === false)) {
+        found.steps.set(row.action_step, row);
+      } else if (same && row.status !== 'skipped') {
+        found.steps.delete(row.action_step);
+      }
+    }
+    return found;
   }
 
   /**

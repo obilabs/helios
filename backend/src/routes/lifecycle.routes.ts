@@ -29,6 +29,7 @@ import { UPDATABLE_REQUEST_FIELDS, unknownRequestFields } from '../lib/lifecycle
 import { TemplateTimelineError } from '../lib/template-timeline.js';
 import { ReleaseGroupNameError } from '../lib/released-address-group-name.js';
 import { OffboardingSettingError, settingsProblem } from '../lib/offboarding-not-carried-out.js';
+import { HOLD_OR_DELETE, holdsAndDeletes } from '../lib/offboarding-keeps-data.js';
 import { isBeforeToday } from '../lib/date-only.js';
 import {
   badRequest,
@@ -75,6 +76,17 @@ function templateWriteFailure(res: Response, error: any, logLine: string, messag
   if (error instanceof ReleaseGroupNameError) return fail(res, 400, 'invalid_release_group_name', error.message);
   if (error instanceof OffboardingSettingError) return fail(res, 400, error.code, error.message);
   return serverError(res, message);
+}
+
+/**
+ * A Vault hold with "delete now", when the template says to delete and these
+ * per-run settings bring the rest. `settingsProblem` sees the settings alone.
+ */
+async function holdProblem(templateId: unknown, overrides: any, stored: object = {}): Promise<OffboardingSettingError | null> {
+  if (typeof templateId !== 'string' || !holdsAndDeletes({ delete_account: true, ...overrides })) return null;
+  const template = await userOffboardingService.getTemplate(templateId);
+  const asked = holdsAndDeletes({ ...template, ...overrides }) && !holdsAndDeletes({ ...template, ...stored });
+  return asked ? new OffboardingSettingError('invalid_request', HOLD_OR_DELETE) : null;
 }
 
 /**
@@ -734,6 +746,16 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
  *       `notify_hr` and `notification_email_addresses`.
  *       A template or a scheduled action that already has one runs, and the
  *       reply says that it was not done.
+ *       `delete_account` with `delete_immediately` deletes the account at the
+ *       end of the run, at Google and at Microsoft, only when every step that
+ *       keeps data is confirmed: `drive_action` other than keep, the calendar
+ *       transfer, `email_action` archive, and the group on a released address.
+ *       Otherwise the account is suspended instead, and `delete_account` and
+ *       `m365_offboard` are in `steps_failed` with the step that held them back.
+ *       It cannot be combined with `preserve_with_vault` (400
+ *       `invalid_request`): Google does not delete an account on a Vault hold.
+ *       A scheduled offboarding that is tried again does not repeat the steps
+ *       that are done: they are skipped, and their log rows say so.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -761,7 +783,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
  *       207:
  *         description: Partial success
  *       400:
- *         description: Missing or invalid fields, or a `config` sent with `scheduled_for`, or a setting Helios does not carry out
+ *         description: Missing or invalid fields, or a `config` sent with `scheduled_for`, or a setting Helios does not carry out, or a Vault hold with "delete now"
  */
 router.post('/offboard', requirePermission('people:offboard'), refuseRetiredNames(OFFBOARD_NAMES), async (req: Request, res: Response) => {
   try {
@@ -785,7 +807,7 @@ router.post('/offboard', requirePermission('people:offboard'), refuseRetiredName
     const target = await resolveOffboardingTarget(req.user!.userId, personId, { config, config_overrides: configOverrides });
     if (!target.ok) return refuseTarget(res, target);
     if (refusedOldOffboardingConfig(res, [config, configOverrides])) return;
-    const problem = settingsProblem(config) ?? settingsProblem(configOverrides);
+    const problem = settingsProblem(config) ?? settingsProblem(configOverrides) ?? await holdProblem(templateId, configOverrides);
     if (problem) return fail(res, 400, problem.code, problem.message);
 
     // Raw-config path (developer console `gw offboard`): a config assembled from
@@ -1023,7 +1045,9 @@ router.put('/scheduled-actions/:id', requirePermission('admin:full'), refuseReti
         action_config: { ...current.action_config, ...overrides },
       });
       if (!d.ok) return refuseTarget(res, d);
-      const problem = current.action_type === 'offboard' ? settingsProblem(overrides, current.config_overrides ?? {}) : null;
+      const stored = current.config_overrides ?? {};
+      const problem = current.action_type === 'offboard'
+        ? settingsProblem(overrides, stored) ?? await holdProblem(current.offboarding_template_id, overrides, stored) : null;
       if (problem) return fail(res, 400, problem.code, problem.message);
     }
     const action = await scheduledActionService.updateAction(req.params.id, req.body, organizationId);
