@@ -47,17 +47,17 @@ describe('bulk operations and Google Workspace', () => {
     });
 
   it('update: pushes the same fields to Google for a linked account, then updates Helios', async () => {
-    linked('g-123');
+    linked('100123');
     updateUser.mockResolvedValue({ success: true });
     const out = await run('user_update', { email: 'a@corp.test', job_title_name: 'Lead', department: 'Ops' });
 
-    expect(updateUser).toHaveBeenCalledWith('org-1', 'g-123', expect.objectContaining({ job_title_name: 'Lead', department: 'Ops' }));
+    expect(updateUser).toHaveBeenCalledWith('org-1', '100123', expect.objectContaining({ job_title_name: 'Lead', department: 'Ops' }));
     expect(wrote('UPDATE people SET')).toBe(true);
     expect(out.google_workspace).toBe('updated');
   });
 
   it('update: when Google refuses, the row fails and Helios is not changed', async () => {
-    linked('g-123');
+    linked('100123');
     updateUser.mockResolvedValue({ success: false, error: 'Invalid Input' });
 
     await expect(run('user_update', { email: 'a@corp.test', job_title_name: 'Lead' })).rejects.toThrow(/^Google Workspace refused the change for a@corp\.test\. Nothing was changed\. The server log has the reason\.$/);
@@ -72,7 +72,7 @@ describe('bulk operations and Google Workspace', () => {
   });
 
   it('update and create: the retired job title field is refused, not ignored', async () => {
-    linked('g-123');
+    linked('100123');
     await expect(run('user_update', { email: 'a@corp.test', jobTitle: 'Lead' })).rejects.toThrow(/jobTitle is no longer accepted; use job_title_name/); // vocabulary-allow: the retired name, sent to be refused
     await expect(run('user_create', { email: 'b@corp.test', first_name: 'B', last_name: 'C', job_title: 'Lead' })).rejects.toThrow(/job_title is no longer accepted/); // vocabulary-allow: the retired name, sent to be refused
     expect(updateUser).not.toHaveBeenCalled();
@@ -87,10 +87,10 @@ describe('bulk operations and Google Workspace', () => {
   });
 
   it('suspend: suspends in Google first for a linked account', async () => {
-    linked('g-123');
+    linked('100123');
     suspendUser.mockResolvedValue({ success: true });
     const out = await run('user_suspend', { email: 'a@corp.test' });
-    expect(suspendUser).toHaveBeenCalledWith('org-1', 'g-123');
+    expect(suspendUser).toHaveBeenCalledWith('org-1', '100123');
     expect(out.google_workspace).toBe('suspended');
   });
 
@@ -105,7 +105,7 @@ describe('bulk operations and Google Workspace', () => {
     ['user_update', { email: 'a@corp.test', department: 'Ops' }, 'UPDATE people SET'],
     ['user_suspend', { email: 'a@corp.test' }, 'helios_suspend_account'],
   ])('%s: when Google took the change and Helios cannot save it, the row says so and the log keeps the error', async (type, item, write) => {
-    linked('g-123');
+    linked('100123');
     updateUser.mockResolvedValue({ success: true });
     suspendUser.mockResolvedValue({ success: true });
     const answer = query.getMockImplementation()!;
@@ -117,8 +117,18 @@ describe('bulk operations and Google Workspace', () => {
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('not saved in Helios'), { personId: 'u1', code: '53100', error: 'disk full' });
   });
 
+  it.each([
+    ['user_update', { email: 'a@corp.test', department: 'Ops' }],
+    ['user_suspend', { email: 'a@corp.test' }],
+  ])('%s: a link on record that is not an account id is not sent to Google, and the row fails', async (type, item) => {
+    linked('b@corp.test');
+    await expect(run(type, item)).rejects.toThrow(/is not an account id\. Link the account again\. Nothing was changed\.$/);
+    expect([updateUser.mock.calls, suspendUser.mock.calls]).toEqual([[], []]);
+    expect([wrote('UPDATE people SET'), wrote('helios_suspend_account')]).toEqual([false, false]);
+  });
+
   it('suspend: when Google refuses, the user is not marked suspended in Helios', async () => {
-    linked('g-123');
+    linked('100123');
     suspendUser.mockResolvedValue({ success: false, error: 'Not Authorized' });
     await expect(run('user_suspend', { email: 'a@corp.test' })).rejects.toThrow(/^Google Workspace refused to suspend a@corp\.test\. Nothing was changed\. The server log has the reason\.$/);
     expect(wrote('helios_suspend_account')).toBe(false);

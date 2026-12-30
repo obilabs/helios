@@ -63,7 +63,7 @@ class MicrosoftSyncService {
       // them into the directory (link-by-email = dual source; unmatched =
       // migration candidate). Non-fatal: the primary sync already succeeded, so
       // a reconcile failure logs loudly but does not fail the sync.
-      let reconcile = { linked: 0, created: 0 };
+      let reconcile = { linked: 0, created: 0, not_linked: [] as string[] };
       try {
         reconcile = await userSyncService.reconcileMicrosoftUsersToOrgUsers(organizationId);
       } catch (err: any) {

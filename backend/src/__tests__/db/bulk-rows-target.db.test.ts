@@ -28,9 +28,12 @@ const workspaceAdmin = `workspace-admin@${domain}`;
 const WORKSPACE_ADMIN_ID = '900000000000000000001';
 let workspaceAdminId: string | null = WORKSPACE_ADMIN_ID;
 
+/** The primary address of each linked account, by its id. */
+const primaryOf = new Map<string, string>();
+
 /** What Google answers for one account: its id is digits, whichever key it is asked for by. */
 function account(userKey: string): Record<string, unknown> {
-  if (/^\d+$/.test(userKey)) return { id: userKey };
+  if (/^\d+$/.test(userKey)) return { id: userKey, primaryEmail: primaryOf.get(userKey) ?? `other@${domain}` };
   if (userKey !== workspaceAdmin) throw Object.assign(new Error('Resource Not Found: userKey'), { code: 404 });
   if (!workspaceAdminId) throw new Error('Backend Error');
   return { id: workspaceAdminId, primaryEmail: workspaceAdmin };
@@ -91,6 +94,7 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
         [org, id, google, email],
       );
     }
+    primaryOf.set(google, email);
     return { id, email, google };
   }
 
@@ -355,19 +359,20 @@ run('Bulk changes ask the target rule of each row (real database)', () => {
       );
       const items = [owner, ordinary].map(({ email }) => ({ person_email: email, group_id: group.rows[0].id }));
       const members = async () => (await db.query('SELECT person_id FROM group_members WHERE group_id = $1', [group.rows[0].id])).rows.map((r: { person_id: string }) => r.person_id);
-      const change = async (type: string) => {
+      const change = async (type: string, names: string[]) => {
         calls = [];
         const rows = await runQueued(type, items);
         expect(rows.map((r) => r.success)).toEqual([false, true]);
         expect(rows[0].error).toContain('Only an owner can change an owner.');
-        expect(named()).toEqual([ordinary.email]);
+        expect(named()).toEqual(names);
       };
-      await change('group_membership_add');
+      // Google takes an address to add a member, so the account's own is read by its id first.
+      await change('group_membership_add', [ordinary.google, ordinary.email]);
       expect(await members()).toEqual([ordinary.id]);
       // The owner is a member too, so taking them out would work if the row were allowed.
       const { addGroupMember } = await import('../../lib/group-members.js');
       await addGroupMember({ groupId: group.rows[0].id, personId: owner.id, actorId: owner.id, source: 'synced', role: 'member', context: { actorType: 'account', reason: 'test' } });
-      await change('group_membership_remove');
+      await change('group_membership_remove', [ordinary.google]);
       expect(await members()).toEqual([owner.id]);
     });
   });

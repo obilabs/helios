@@ -20,7 +20,6 @@ export const targetRuleAllowsAll = {
   checkTarget: async () => allowed,
   assertTarget: async (_actor: string, target: string) => target,
   guardTarget: () => (_req: Request, _res: Response, next: NextFunction) => next(),
-  checkPlatformRelink: async () => ({ ok: true }),
   checkKnownTarget: async () => ({ ok: true }),
   guardKnownTarget: () => (_req: Request, _res: Response, next: NextFunction) => next(),
   proxyActor: async (user?: { userId?: string }) => user?.userId ?? null,

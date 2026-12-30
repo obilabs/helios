@@ -143,7 +143,7 @@ beforeEach(() => {
     ["slug = 'google_workspace'", [{ id: MODULE_ID, is_enabled: true, is_configured: true, config: null, last_sync_at: AT, sync_status: 'completed', updated_at: AT }]],
     ['FROM organization_modules', [{ is_enabled: true, is_configured: true, config: null, last_sync_at: AT, sync_status: 'completed', updated_at: AT }]],
     ['COUNT(*) as count FROM gw_synced_users', [{ count: '7' }]],
-    ['FROM person_directory', [{ id: 'p1' }]],
+    ['FROM person_directory', [{ id: '40000000-0000-4000-8000-000000000001' }]],
     ["FROM modules WHERE slug", [{ id: MODULE_ID }]],
     ['FROM gw_credentials', [{ service_account_key: 'stored', admin_email: 'admin@corp.test', domain: 'corp.test', is_valid: true }]],
     ['FROM groups', [{ id: 'hg1', name: 'Team', email: 'team@corp.test', is_system: false }]],
@@ -163,7 +163,7 @@ afterEach(() => {
 });
 
 const SETUP = { organization_id: ORG, organization_name: 'Corp', domain: 'corp.test', admin_email: 'admin@corp.test', credentials: ACCOUNT_KEY };
-const PERSON = { person_id: 'p1', email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee', job_title_name: 'Analyst', department: 'Sales', org_unit_path: '/Sales' };
+const PERSON = { person_id: '40000000-0000-4000-8000-000000000001', email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee', job_title_name: 'Analyst', department: 'Sales', org_unit_path: '/Sales' };
 
 describe('Google Workspace: what is sent reaches the service', () => {
   it('POST /setup', async () => {
@@ -193,7 +193,7 @@ describe('Google Workspace: what is sent reaches the service', () => {
     expect(res.status).toBe(201);
     expect(res.body.data).toEqual({ google_workspace_id: 'gu1', email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee', linked_to_person: true });
     expect(gws.createUser).toHaveBeenCalledWith(ORG, expect.objectContaining({ email: 'pat@corp.test', firstName: 'Pat', lastName: 'Lee', orgUnitPath: '/Sales' }));
-    expect(upsertPlatformAccount.mock.calls[0].some((a: any) => a?.person_id === 'p1')).toBe(true);
+    expect(upsertPlatformAccount.mock.calls[0].some((a: any) => a?.person_id === PERSON.person_id)).toBe(true);
   });
 
   it('groups: create answers the group with helios_group_id; members are asked for by organization_id', async () => {

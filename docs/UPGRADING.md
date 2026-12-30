@@ -143,6 +143,68 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A linked Google Workspace or Microsoft 365 account is looked up before it
+  is saved.** Run a directory sync after the upgrade: Helios then also knows
+  each account by its aliases and proxy addresses.
+  - `google_workspace_id` and `microsoft_365_id` on `POST` and
+    `PUT /organization/users` take the platform's own id (a number at Google, an
+    object id at Microsoft); anything else is 400. Helios asks the platform for
+    that account: 404 `account_not_found` when it has none, 409
+    `not_configured` when it is not connected, 502 when it does not answer.
+    Nothing is saved then.
+  - An account that belongs to, or has an address of, someone you may not change
+    is refused (403), as is your own for someone else. So is the admin account
+    Helios connects to Google with (409 `protected_admin`).
+  - When the account's address is not the person's, or it also has an address of
+    another person in Helios, the reply is 409 `account_confirmation_required`
+    and names the account. Send the request again with that address in
+    `confirm_google_workspace_email` or `confirm_microsoft_365_email`.
+  - The same request corrects a link: it replaces the account a person has, and
+    moves an account from someone else, a deleted person included. The same rules
+    apply to that person and to everyone the replaced account names. It is always
+    409 `account_confirmation_required` first, with the account that is let go
+    (`replaces`) and the people it is taken from (`taken_from`). Send those back
+    as well: `confirm_link_changes`, as it is in the reply's `details`. The audit
+    log has the old and the new id (`person.linked_account.update`). When a link
+    changed in the meantime the reply is 409 (`account_linked_elsewhere` or
+    `already_linked`) and nothing is saved.
+  - `null`, or the id the person already has, changes nothing and asks nothing. A
+    link cannot be cleared.
+  - Both fields need `admin:full`, also when creating a person. One request cannot
+    both give an id and ask for a new account there.
+  - Administrators can link an account, or a different one, from a person's
+    Connections tab.
+- **These act on the linked account by its id**: block, status, delete, restore,
+  data transfer, Google licences and group members. Where Google takes only an
+  address, Helios reads the account's primary address first. The email settings and
+  mail delegation routes go by the address Helios has on file, as before.
+  - When what Helios has on record is not an account id, no change is sent to
+    Google or Microsoft: a suspend, restore or bulk row fails and says so, and a
+    delete is 409 `not_linked` unless `google_action` is `keep`. The same goes for
+    keeping Helios's value of a field that differs (409), and for a password
+    chosen from a setup link (409 `not_linked`; the link still works afterwards).
+    Link the right account from the person's Connections tab.
+  - `POST /organization/users/{id}/block` refuses the admin account Helios
+    connects with (409 `protected_admin`) and changes nothing. When Google does
+    not answer for the account, the person is blocked in Helios and the Google
+    steps are listed as failed.
+  - `to_person_id` of `POST /organization/users/{id}/transfer`, and
+    `data_transfer.transfer_to` of the block, name another person in the
+    organization, with a linked Google account; an outside address is 404. A
+    transfer from a person with no linked Google account is 400. The
+    new manager in `reassign-reports`, and in `reassign_reports` when suspending
+    or deleting, is a person in the organization. Either may be an owner.
+  - Each report that moves is someone you may change, in `reassign_reports` too:
+    otherwise the reply is 403, names the report, and nothing changes. An owner
+    has to move a report who is an owner.
+  - `POST /google-workspace/users` checks `person_id` before Google makes the
+    account: 404 when there is no such person, 409 `already_linked` when they
+    have an account.
+- **A directory sync leaves an account alone when its addresses belong to two
+  people.** The reply of `POST /google-workspace/sync-now` lists such accounts in
+  `not_linked`, and Settings shows them after "Sync Now". A scheduled sync and the
+  Microsoft 365 sync write them to the server log only. Link each one from the
+  person's Connections tab.
 - **A request that cannot be read or carried out says why in the usual error
   shape.**
   - A name in an address is read once. Encode it once
@@ -150,9 +212,6 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     404. A malformed value answers 400 or 404.
   - `PUT /organization/users/{person_id}` takes the person's Helios id. An
     address or another id answers 400 (`invalid_id`), not 500.
-  - The same route answers 409 (`conflict`), not 500, when
-    `google_workspace_id` or `microsoft_365_id` names a second account for
-    someone who has one linked on that platform. Nothing is changed.
   - The sign-in paths (`/api/auth/*` and `/api/v1/auth/*`) answer 400
     (`invalid_request`) to a method, `Host` or `X-Forwarded-Proto` header they
     cannot read.

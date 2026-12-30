@@ -11,6 +11,10 @@
  *      them, or the other platform's person for a dual-source directory);
  *   3. otherwise a new person.
  *
+ * An account whose addresses name more than one such person (its primary
+ * address is one's, an alias another's) is not filed under either: the result
+ * says so, and an administrator links it.
+ *
  * A deleted person is brought back only through step 1 (their platform id
  * matches) and only when the sync or a disconnect deleted them
  * (RESTORABLE_REASONS); never by email, never when an administrator did.
@@ -49,6 +53,8 @@ export interface DirectoryAccount {
   /** Google user id / Microsoft object id. */
   externalId: string;
   email: string;
+  /** Every other address the account answers to (aliases, sign-in name). */
+  otherAddresses?: Array<string | null | undefined>;
   /** The address recorded on the platform account, when not `email` (Microsoft's UPN). */
   platformEmail?: string | null;
   /** Whether a different address on the platform renames the person (default: yes). */
@@ -88,8 +94,8 @@ export interface LinkResult {
   created: boolean;
   restored: boolean;
   stateChanged: boolean;
-  /** Why nothing was written (personId null). */
-  skipped?: string;
+  /** Why nothing was written (personId null). `several_people`: its addresses name more than one person. */
+  skipped?: 'email_held' | 'several_people';
 }
 
 function isUniqueViolation(e: any): boolean {
@@ -132,16 +138,23 @@ export async function linkDirectoryAccount(input: DirectoryAccount, q: Queryable
   // 2. No person through the platform id: a live person with this email who
   //    has no live account on this platform.
   if (!person && email) {
+    const others = (input.otherAddresses ?? []).map((a) => String(a ?? '').trim().toLowerCase()).filter(Boolean);
     const byEmail = await q.query(
       `SELECT pd.id, pd.email, pd.deleted_at, pd.deleted_reason, (pd.google_workspace_id IS NOT NULL) AS has_google
          FROM person_directory pd
-        WHERE pd.organization_id = $1 AND lower(pd.email) = lower($2) AND pd.deleted_at IS NULL
+        WHERE pd.organization_id = $1 AND lower(pd.email) = ANY($2::text[]) AND pd.deleted_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM platform_accounts x
-                           WHERE x.person_id = pd.id AND x.source = $3 AND x.platform_state <> 'deleted')
-        LIMIT 1`,
-      [organizationId, email, source],
+                           WHERE x.person_id = pd.id AND x.source = $3 AND x.platform_state <> 'deleted')`,
+      [organizationId, [email.toLowerCase(), ...others], source],
     );
-    person = byEmail.rows[0] ?? null;
+    person = byEmail.rows.find((p: MatchedPerson) => String(p.email).toLowerCase() === email.toLowerCase()) ?? null;
+    if (person && byEmail.rows.length > 1) {
+      logger.warn('Platform account not linked: its addresses belong to more than one person', {
+        source, externalId, email, people: byEmail.rows.map((p: MatchedPerson) => p.id),
+      });
+      result.skipped = 'several_people';
+      return result;
+    }
   }
 
   const fields = input.fields ?? {};

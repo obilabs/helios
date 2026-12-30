@@ -426,7 +426,7 @@ describe('Google routes: core reply shapes', () => {
   });
 
   it('sync now: the stats, or 502 sync_failed naming the cause', async () => {
-    expect((await send('post', `${G}/sync-now`, 'admin', {})).body).toEqual({ data: { message: 'Sync completed successfully', stats: { total_users: 3 } } });
+    expect((await send('post', `${G}/sync-now`, 'admin', {})).body).toEqual({ data: { message: 'Sync completed successfully', stats: { total_users: 3 }, not_linked: [] } });
     sched.manualSync.mockResolvedValue({ success: false, message: 'invalid_grant' });
     expect((await send('post', `${G}/sync-now`, 'admin', {})).body).toEqual({ error: { code: 'sync_failed', message: 'invalid_grant' } });
   });

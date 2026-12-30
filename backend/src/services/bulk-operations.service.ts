@@ -7,6 +7,8 @@ import { logger } from '../utils/logger.js';
 import { queueService, BulkOperationJobData } from './queue.service.js';
 import { bulkOperationEvents, type BulkOperationProgressEvent } from '../websocket/bulk-operations.gateway.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
+import { googleGroupMember } from '../lib/google-group-member.js';
+import { asGoogleAccountId, NOT_AN_ACCOUNT_ID, type GoogleAccountId } from '../lib/vendor-account.js';
 import { endSessions } from '../lib/session-gate.js';
 import { createPerson, updatePerson, setPlatformState, type PersonFields } from '../lib/person-store.js';
 import { suspendAccount } from '../lib/accounts.js';
@@ -65,6 +67,14 @@ function googleRefused(what: string, answer: string | undefined): Error {
   return NOT_SET_UP.includes(answer ?? '')
     ? new Error(`${answer}. Nothing was changed.`)
     : new Error(`Google Workspace refused ${what}. Nothing was changed. The server log has the reason.`);
+}
+
+/** The person's linked Google Workspace account, or null; a row is not made while what is on record is no account id. */
+function linkedGoogleAccount(person: { google_workspace_id: string | null }): GoogleAccountId | null {
+  if (!person.google_workspace_id) return null;
+  const id = asGoogleAccountId(person.google_workspace_id);
+  if (!id) throw new Error(`${NOT_AN_ACCOUNT_ID} Nothing was changed.`);
+  return id;
 }
 
 /** What a failed row says. A database error is logged and answered with fixed text. */
@@ -446,7 +456,7 @@ export class BulkOperationsService {
 
     // A linked account is changed in Google Workspace first. If Google refuses,
     // nothing is changed in Helios either, so the two never disagree silently.
-    const googleWorkspaceId = google.send ? person.google_workspace_id || null : null;
+    const googleWorkspaceId = google.send ? linkedGoogleAccount(person) : null;
     if (google.accountId !== undefined && google.accountId !== person.google_workspace_id) {
       throw new Error(`${item.email}: google_workspace_id is not this person's Google Workspace account. Nothing was changed.`);
     }
@@ -567,7 +577,7 @@ export class BulkOperationsService {
 
     // Google Workspace first for a linked account: a user shown as suspended in
     // Helios must not still be able to sign in to Google.
-    const googleWorkspaceId = target.google_workspace_id || null;
+    const googleWorkspaceId = linkedGoogleAccount(target);
     if (googleWorkspaceId) {
       const pushed = await googleWorkspaceService.suspendUser(organizationId, googleWorkspaceId);
       if (pushed.protected_admin) {
@@ -661,8 +671,10 @@ export class BulkOperationsService {
     const googleGroup = group.external_source === 'google_workspace' && !!group.external_id;
     let googleWorkspace = 'not linked';
     if (googleGroup) {
+      const member = await googleGroupMember(organizationId, user, actor!, 'add');
+      if (member.ok === false) throw new Error(`${user.email}: ${member.error} Nothing was changed.`);
       const pushed = await googleWorkspaceService.addUserToGroup(
-        organizationId, user.email, group.external_id!, role.toUpperCase() as 'OWNER' | 'MANAGER' | 'MEMBER');
+        organizationId, member.name, group.external_id!, role.toUpperCase() as 'OWNER' | 'MANAGER' | 'MEMBER');
       if (!pushed.success) {
         throw googleRefused(`the change for ${user.email}`, pushed.error);
       }
@@ -706,7 +718,9 @@ export class BulkOperationsService {
 
     let googleWorkspace = 'not linked';
     if (group.external_source === 'google_workspace' && group.external_id && member.rows[0].membership_source === 'synced') {
-      const pushed = await googleWorkspaceService.removeUserFromGroup(organizationId, user.email, group.external_id);
+      const named = await googleGroupMember(organizationId, user, actor!, 'remove');
+      if (named.ok === false) throw new Error(`${user.email}: ${named.error} Nothing was changed.`);
+      const pushed = await googleWorkspaceService.removeUserFromGroup(organizationId, named.name, group.external_id);
       if (!pushed.success) {
         throw googleRefused(`the change for ${user.email}`, pushed.error);
       }
