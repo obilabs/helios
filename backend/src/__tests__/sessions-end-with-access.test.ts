@@ -17,7 +17,7 @@ type QueryResult = { rows: any[]; rowCount?: number };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
 // The target rule is tested on its own (helpers/target-rule.ts).
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery, inTransaction: (work: () => unknown) => work() } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
