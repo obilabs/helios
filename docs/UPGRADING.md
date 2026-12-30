@@ -143,6 +143,47 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The Google and Microsoft relays read an address in one way, and send what
+  they read.** Applies to `/api/v1/google/*` and `/api/v1/microsoft/graph/*`.
+  Ordinary calls from GAM, PSGSuite, scripts and the Developer Console need no
+  change.
+  - An address needs one plain reading. These answer 400 `refused_shape`: a
+    backslash, a dot segment, a doubled slash, an encoded slash or control
+    character, an encoded letter in a fixed word, `X-HTTP-Method-Override` and
+    similar, and a body that is a list.
+  - Google: write the path as Google documents it, letter case included.
+    Microsoft: letter case does not matter, and the path is sent as Microsoft
+    writes it.
+  - A change goes on when its path is on the list in
+    `backend/src/middleware/relay-families.ts`; others answer 400
+    `refused_shape`. Reads are not limited to the list. Not passed on:
+    Google Vault, Cloud Identity and batches, and in Microsoft Graph
+    `$batch`, Conditional Access and the rest of `identity`, `identityGovernance`,
+    `security`, `education`, and Intune beyond devices, configurations and
+    compliance policies. Use the vendor's admin center for those.
+  - Something that does not say whose it is cannot be removed by its own id.
+    Take a role away with `DELETE /directoryRoles/{id}/members/{user}/$ref`, an
+    app with `DELETE /users/{id}/appRoleAssignments/{id}`, and a Google admin
+    role in the Google Admin console. Remove a group member with
+    `DELETE /groups/{id}/members/{member}/$ref`.
+  - The rule for whom an administrator may act on (only an owner acts on an
+    owner) covers every account a call names, in the path or the body: data
+    transfers, licences, group members, roles, devices, Teams members and
+    notifications too. It covers reads of backup codes, app passwords,
+    connected apps and sign-in methods.
+  - A Gmail call for `me`, and a change in Calendar or Drive, without
+    `X-Impersonate-User` acts as the account Helios connects to Google with.
+    When that account belongs to an owner, only an owner can make it.
+  - An account Helios has not synced is read from Google or Microsoft before it
+    is changed, and the change is sent to its id. The audit entry has the
+    address you wrote and, in `sent_path` and `account_ids`, what was sent. When
+    that read fails the answer is 502 `lookup_failed` and nothing was changed.
+  - Suspending, archiving or deleting the account Helios connects to Google with
+    answers 409 `protected_admin`; the last owner or administrator 409
+    `last_owner` or `last_admin`, as on Helios's own screens.
+  - A relayed Microsoft read of a few fields (`$select=id`) no longer empties the
+    other fields in Helios's copy, and a list beneath a person (messages, groups)
+    is no longer kept as people.
 - **Mail delegates: smaller changes.**
   - A delegate whose Google Workspace account is suspended is refused, 409
     `delegate_suspended`, wherever one is added. Restore the account first.

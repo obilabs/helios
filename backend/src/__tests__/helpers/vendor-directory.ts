@@ -102,7 +102,8 @@ export function vendorDirectory() {
     if (named && !findGoogle(named)) {
       throw Object.assign(new Error('not found'), { response: { status: 404, data: { error: { message: 'not found' } } } });
     }
-    const data = path.endsWith('/asps') ? { items: [{ codeId: 7 }] }
+    const itself = config.method === 'GET' && /^admin\/directory\/v1\/users\/[^/]+$/.test(path);
+    const data = itself ? structuredClone(findGoogle(named)) : path.endsWith('/asps') ? { items: [{ codeId: 7 }] }
       : path.endsWith('/tokens') ? { items: [{ clientId: 'client-1' }] }
         : path.endsWith('/transfers') ? { id: 'transfer-1' }
           : path.endsWith('directory/v1/users') && config.method === 'POST'

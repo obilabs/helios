@@ -49,6 +49,7 @@ const GOOGLE: Row[] = [
   [`DELETE ${DIR}/users/ana@corp.test/asps/7`, ['ana@corp.test']],
   [`GET ${DIR}/users/ana@corp.test/tokens`, ['ana@corp.test']],
   [`DELETE ${DIR}/users/ana@corp.test/tokens/client.apps.googleusercontent.com`, ['ana@corp.test']],
+  [`GET ${DIR}/users/ana@corp.test/another`, ['ana@corp.test']],
   // groups and members
   [`POST ${DIR}/groups`, [], { email: 'team@corp.test' }],
   [`PUT ${DIR}/groups/team@corp.test`, [], {}],

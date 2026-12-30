@@ -52,6 +52,9 @@ export interface RelayFamily {
 const DIRECTORY = 'admin/directory/v1';
 const CUSTOMER = `${DIRECTORY}/customer/{any}`;
 
+/** Said for a change whose path is not on the list. */
+export const NOT_LISTED = 'The relay does not pass on this change, because it cannot tell whose account it is for. Check the path against the vendor\'s reference.';
+
 export const GOOGLE_FAMILIES: RelayFamily[] = [
   // Directory: people
   { path: `${DIRECTORY}/users` },
@@ -61,6 +64,7 @@ export const GOOGLE_FAMILIES: RelayFamily[] = [
   { path: `${DIRECTORY}/users/{user}/undelete`, mayBeGone: true },
   { path: `${DIRECTORY}/users/{user}/verificationCodes|asps|tokens/**`, secret: true },
   { path: `${DIRECTORY}/users/{user}/aliases|photos|makeAdmin|signOut|twoStepVerification/**` },
+  { path: `${DIRECTORY}/users/{user}/**`, secret: true, refused: NOT_LISTED },
   // Directory: groups
   { path: `${DIRECTORY}/groups` },
   { path: `${DIRECTORY}/groups/{group}` },
@@ -90,7 +94,7 @@ export const GOOGLE_FAMILIES: RelayFamily[] = [
   { path: 'calendar/v3/calendars', asSubject: true },
   { path: 'calendar/v3/calendars/{calendar}/**', asSubject: true },
   { path: 'calendar/v3/users/{user}/**', asSubject: true },
-  { path: 'calendar/v3/freeBusy', asSubject: true },
+  { path: 'calendar/v3/freeBusy' }, // a read, though it is a POST
   { path: 'calendar/v3/channels/stop', asSubject: true },
   { path: 'drive/v2|v3/**', asSubject: true },
   // Group settings, in both spellings the relay has been called with
@@ -230,9 +234,6 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
 ];
 
 export const FAMILIES: Record<RelayProvider, RelayFamily[]> = { google: GOOGLE_FAMILIES, microsoft: GRAPH_FAMILIES };
-
-/** Said for a change whose path is not on the list. */
-export const NOT_LISTED = 'The relay does not pass on this change, because it cannot tell whose account it is for. Check the path against the vendor\'s reference.';
 
 /**
  * In Graph, steps from one object to the people it belongs to. After them a

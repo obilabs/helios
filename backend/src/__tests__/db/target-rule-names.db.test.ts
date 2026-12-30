@@ -416,7 +416,7 @@ run('An identifier that names more than one person (real database)', () => {
 
   describe('through the routes, as an admin', () => {
     const google = (who: Person, address: string) =>
-      request(app).patch(`/api/v1/google/admin/directory/v1/users/${encodeURIComponent(address)}`).set(cookie(who)).send({ suspended: true });
+      request(app).patch(`/api/v1/google/admin/directory/v1/users/${encodeURIComponent(address)}`).set(cookie(who)).send({ orgUnitPath: '/' });
     const graph = (who: Person, key: string) =>
       request(app).patch(`/api/v1/microsoft/graph/v1.0/users/${encodeURIComponent(key)}`).set(cookie(who)).send({ accountEnabled: false });
 

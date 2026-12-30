@@ -147,6 +147,11 @@ run('Relayed calls and the target rule (real database)', () => {
       relay.vendors.instead.push({ when: /^GET .*else\.example/, answer: { status: 403, data: { error: { code: 403 } } } });
       const add = () => google(admin, `POST ${DIR}/groups/team@${relay.domain}/members`, { email: 'guest@else.example' });
       expect((await add()).status).toBe(200);
+      const { forgetAllowedImpersonationDomains } = await import('../../lib/google-delegation-subject.js');
+      relay.state.domains = null;
+      forgetAllowedImpersonationDomains(relay.org);
+      expect(answer(await add())).toEqual([502, 'lookup_failed']);
+      forgetAllowedImpersonationDomains(relay.org);
     });
   });
 
@@ -164,6 +169,7 @@ run('Relayed calls and the target rule (real database)', () => {
       expect((await google(admin, 'GET drive/v3/files')).status).toBe(200);
       expect((await google(admin, 'GET calendar/v3/calendars/primary/events')).status).toBe(200);
       expect((await google(admin, 'POST drive/v3/files', {}, member.email)).status).toBe(200);
+      expect((await google(admin, 'POST calendar/v3/freeBusy', { items: [] })).status).toBe(200);
     });
   });
 
@@ -251,6 +257,10 @@ run('Relayed calls and the target rule (real database)', () => {
       expect((await google(admin, `DELETE ${DIR}/users/${colleague}`)).status).toBe(204);
       const { rows } = await relay.db.query(`SELECT platform_state FROM platform_accounts WHERE organization_id = $1 AND source = 'google_workspace' AND external_id = $2`, [relay.org, member.google]);
       expect(rows).toEqual([{ platform_state: 'deleted' }]);
+    });
+    it('an address of an account on record as deleted is read again: someone else can have it now', async () => {
+      relay.vendors.google.find((u) => u.id === owner.google)!.aliases.push(member.email);
+      expect(answer(await google(admin, `PATCH ${DIR}/users/${member.email}`, { orgUnitPath: '/' }))).toEqual([403, 'owner_only']);
     });
   });
 

@@ -45,6 +45,7 @@ jest.unstable_mockModule('../../services/encryption.service.js', () => ({
   },
 }));
 /** Microsoft's answers to the relay. */
+const BEN = '5b0e7c1a-0000-4000-8000-00000000be17';
 const graphCall = jest.fn<(config: any) => Promise<any>>();
 const graphPost = jest.fn<(url: string, body: any) => Promise<any>>();
 jest.unstable_mockModule('axios', () => ({
@@ -224,19 +225,21 @@ run('the synced copies of Google and Microsoft users (real database)', () => {
     });
 
     it('the relay writes the copy when a user is made, changed and listed, signing in with the stored tenant ID', async () => {
-      graphCall.mockResolvedValueOnce({ status: 201, headers: {}, data: graphUser('ms-ben', 'ben', 'Engineer') });
+      graphCall.mockResolvedValueOnce({ status: 201, headers: {}, data: graphUser(BEN, 'ben', 'Engineer') });
       const made = await request(app).post(`${GRAPH}/users`).send({ displayName: 'ben Test' });
       expect([made.status, made.body.error]).toEqual([201, undefined]);
       expect(graphPost.mock.calls[0]?.[0]).toBe(`https://login.microsoftonline.com/tenant-${tag}/oauth2/v2.0/token`);
-      await expectSoon(() => msRow('ms-ben'), { job_title_name: 'Engineer', mobile_phone: '+1 555 0100' });
+      await expectSoon(() => msRow(BEN), { job_title_name: 'Engineer', mobile_phone: '+1 555 0100' });
 
-      graphCall.mockResolvedValueOnce({ status: 200, headers: {}, data: graphUser('ms-ben', 'ben', 'Staff Engineer') });
-      expect((await request(app).patch(`${GRAPH}/users/ms-ben`).send({ department: 'Operations' })).status).toBe(200);
-      await expectSoon(() => msRow('ms-ben'), { job_title_name: 'Staff Engineer' });
+      // The account is not linked to anyone, so it is read before it is changed.
+      graphCall.mockResolvedValueOnce({ status: 200, headers: {}, data: graphUser(BEN, 'ben', 'Engineer') });
+      graphCall.mockResolvedValueOnce({ status: 200, headers: {}, data: graphUser(BEN, 'ben', 'Staff Engineer') });
+      expect((await request(app).patch(`${GRAPH}/users/${BEN}`).send({ department: 'Operations' })).status).toBe(200);
+      await expectSoon(() => msRow(BEN), { job_title_name: 'Staff Engineer' });
 
-      graphCall.mockResolvedValueOnce({ status: 200, headers: {}, data: { value: [graphUser('ms-ben', 'ben', 'Principal Engineer')] } });
+      graphCall.mockResolvedValueOnce({ status: 200, headers: {}, data: { value: [graphUser(BEN, 'ben', 'Principal Engineer')] } });
       expect((await request(app).get(`${GRAPH}/users`)).status).toBe(200);
-      await expectSoon(() => msRow('ms-ben'), { job_title_name: 'Principal Engineer' });
+      await expectSoon(() => msRow(BEN), { job_title_name: 'Principal Engineer' });
     });
 
     it("the assistant's Microsoft user query reads the copy", async () => {

@@ -57,6 +57,10 @@ type Lookup =
 const GONE = 404;
 const CALENDARS = /@(?:[a-z0-9.-]+\.)?calendar\.google\.com$/i;
 
+/** The vendor's own answer, on record as when the call itself had got it. */
+const notThere = (answer: VendorAnswer): RelayDecision =>
+  ({ ok: false, status: answer.status, answer: answer.data, reason: `Request failed with status code ${answer.status}` });
+
 export async function decideRelayed(
   reading: RelayReading, call: { actor: string | null; organizationId: string | undefined; body: unknown; vendor: RelayVendor },
 ): Promise<RelayDecision> {
@@ -95,7 +99,7 @@ export async function decideRelayed(
     const { path, holds } = reading.entity;
     let answer: VendorAnswer;
     try { answer = await vendor.read(path); } catch { return unread(`Helios could not read whose this is from ${vendorName}, so nothing was done. Try again.`); }
-    if (answer.status === GONE) return { ok: false, status: GONE, answer: answer.data, reason: 'not-found' };
+    if (answer.status === GONE) return notThere(answer);
     const data = answer.data as Record<string, unknown> | null;
     if (answer.status >= 400 || !data || typeof data !== 'object' || !holds.some((field) => field in data)) {
       return unread(`Helios could not read whose this is from ${vendorName}, so nothing was done. Try again.`);
@@ -132,7 +136,7 @@ export async function decideRelayed(
       // Someone elsewhere, a group or a device can be a member; an account the call is about has to be there.
       if (account.kind === 'member' || account.kind === 'calendar' || reading.family?.mayBeGone) continue;
       if (!read.answer) continue;
-      return { ok: false, status: read.answer.status, answer: read.answer.data, reason: 'not-found' };
+      return notThere(read.answer);
     }
     const no = await refused([read.id, ...read.addresses], removesAccess)
       ?? (mustRead ? theAdmin(read.id, read.addresses, google!.adminEmail) : null);

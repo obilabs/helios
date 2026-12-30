@@ -35,7 +35,7 @@ import { logger } from '../utils/logger.js';
  * (`forgetAllowedImpersonationDomains`). On a live-lookup failure only the
  * primary is allowed: fail-CLOSED, never fail-open.
  */
-const impersonationDomainCache = new Map<string, { domains: Set<string>; live: boolean; expires: number }>();
+const impersonationDomainCache = new Map<string, WorkspaceDomains & { expires: number }>();
 const IMPERSONATION_DOMAIN_TTL_MS = 10 * 60 * 1000;
 /** A failed live lookup is kept only briefly, so one Google error does not refuse secondary domains for long. */
 const IMPERSONATION_DOMAIN_FAILURE_TTL_MS = 30 * 1000;
@@ -52,8 +52,14 @@ export async function getAllowedImpersonationDomains(
   return (await workspaceDomains(organizationId, primaryDomain)).domains;
 }
 
-/** The allow-list, and whether Google gave it (`live`) or only the stored primary is on it. */
-async function workspaceDomains(organizationId: string, primaryDomain: string): Promise<{ domains: Set<string>; live: boolean }> {
+interface WorkspaceDomains {
+  /** The allow-list: the stored primary and the verified domains. */
+  domains: Set<string>;
+  /** Every domain Google lists for the workspace, unverified ones and domain aliases too; null when it did not answer. */
+  listed: Set<string> | null;
+}
+
+async function workspaceDomains(organizationId: string, primaryDomain: string): Promise<WorkspaceDomains> {
   const primary = (primaryDomain || '').toLowerCase();
   const cacheKey = `${organizationId}::${primary}`;
   const now = Date.now();
@@ -70,6 +76,7 @@ async function workspaceDomains(organizationId: string, primaryDomain: string): 
   // customer's tenant. Google marks a domain that is added but not yet
   // verified with verified:false; only verified ones count.
   let liveOk = false;
+  const listed = new Set<string>();
   try {
     // Loaded here, not at the top: the Google service builds its per-person
     // clients with `userClient` below, so a top-level import would be a cycle.
@@ -77,9 +84,10 @@ async function workspaceDomains(organizationId: string, primaryDomain: string): 
     const live = await googleWorkspaceService.listGoogleWorkspaceDomains(organizationId);
     if (live?.success && Array.isArray(live.domains)) {
       liveOk = true;
-      for (const d of live.domains as Array<{ domainName?: string; verified?: boolean }>) {
+      for (const d of live.domains as Array<{ domainName?: string; verified?: boolean; domainAliases?: Array<{ domainAliasName?: string }> }>) {
         const name = (d?.domainName || '').toLowerCase();
         if (name && d?.verified === true) domains.add(name);
+        for (const each of [name, ...(d?.domainAliases ?? []).map((alias) => (alias?.domainAliasName || '').toLowerCase())]) if (each) listed.add(each);
       }
     }
   } catch {
@@ -91,9 +99,9 @@ async function workspaceDomains(organizationId: string, primaryDomain: string): 
 
   if ((bindingGeneration.get(organizationId) ?? 0) === generation) {
     const ttl = liveOk ? IMPERSONATION_DOMAIN_TTL_MS : IMPERSONATION_DOMAIN_FAILURE_TTL_MS;
-    impersonationDomainCache.set(cacheKey, { domains, live: liveOk, expires: now + ttl });
+    impersonationDomainCache.set(cacheKey, { domains, listed: liveOk ? listed : null, expires: now + ttl });
   }
-  return { domains, live: liveOk };
+  return { domains, listed: liveOk ? listed : null };
 }
 
 /** Drop an organization's cached allow-list (its Google binding was saved or removed). */
@@ -143,8 +151,8 @@ export async function inWorkspaceDomains(
 export async function isOutsideWorkspace(organizationId: string | undefined, primaryDomain: string, address: string): Promise<boolean> {
   const domain = addressDomain(address);
   if (!domain || !organizationId || domain.endsWith('.test-google-a.com')) return false;
-  const { domains, live } = await workspaceDomains(organizationId, primaryDomain || '');
-  return live && !domains.has(domain);
+  const { domains, listed } = await workspaceDomains(organizationId, primaryDomain || '');
+  return listed !== null && !listed.has(domain) && !domains.has(domain);
 }
 
 /** The admin email and domain saved with the organization's service account. */

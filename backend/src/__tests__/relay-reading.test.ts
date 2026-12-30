@@ -163,6 +163,10 @@ describe('what counts as an action', () => {
   ])('such a read of %s has to use the plain path', (path) => {
     expect(read(graph('GET', `v1.0/${path}`)).refused).toContain('/users/{id}/authentication');
   });
+  it('Google: whatever else is beneath a person counts as theirs, and is not changed', () => {
+    expect(read(google('GET', `${USER}/ana@corp.test/another`))).toMatchObject({ acts: true, refused: null, accounts: [{ key: 'ana@corp.test' }] });
+    expect(read(google('POST', `${USER}/ana@corp.test/another`)).refused).toContain('cannot tell');
+  });
   it('and one for everybody at once is not passed on', () => {
     expect(read(graph('GET', 'v1.0/users', { query: { $expand: 'authentication($expand=methods)' } })).refused).toContain('one person at a time');
     expect(read(graph('GET', 'v1.0/users', { query: { expand: ['oauth2PermissionGrants'] } })).refused).toContain('one person at a time');

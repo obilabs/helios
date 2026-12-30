@@ -372,6 +372,7 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
         status: 'failure',
         statusCode: decision.status,
         error: decision.reason,
+        ...('answer' in decision ? { responseBody: decision.answer } : {}),
         duration: Date.now() - startTime
       });
       if ('answer' in decision) return res.status(decision.status).json(decision.answer);
