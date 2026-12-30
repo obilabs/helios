@@ -285,7 +285,10 @@ router.post('/users/:user_id', requirePermission('signatures:write'), guardKnown
  * @openapi
  * /api/v1/signatures/sync/retry:
  *   post:
- *     summary: Retry failed syncs
+ *     summary: Retry failed signature syncs and deploy everyone waiting
+ *     description: >-
+ *       Queues everyone whose last signature sync failed, then deploys to all who are waiting,
+ *       not only to those. When no sync has failed it does nothing.
  *     tags: [Signature Sync]
  *     security:
  *       - SessionCookie: []

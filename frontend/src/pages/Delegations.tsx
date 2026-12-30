@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, UserPlus, X, Mail, AlertTriangle } from 'lucide-react';
 import { authFetch, apiPath, messageOf } from '../config/api';
 import { loadDelegations, type DelegationChange, type DelegationList } from '../lib/organizationSettings';
@@ -12,11 +12,22 @@ import { errorText } from '../lib/errorText';
  * grants mailbox access WITHOUT sharing the password — the safe way to let
  * someone cover an inbox (e.g. read a migrated user's mail).
  */
-interface Delegate { email: string; verification_status: string; }
+/** `verification_status` is Gmail's, so a delegate added here has none until the list is read again. */
+interface Delegate { email: string; verification_status?: string; }
 interface MailboxDelegation { mailbox: string; delegates: Delegate[]; }
+
+/** What an empty list means: only the mailboxes that were read are known to have no delegates. */
+function nothingListed(checked: number, notChecked: number): string {
+  if (checked > 0) return `No delegates on the ${checked} ${checked === 1 ? 'mailbox' : 'mailboxes'} that could be checked. Add one above.`;
+  return notChecked > 0
+    ? 'No mailbox could be checked, so it is not known which have delegates.'
+    : 'There is no mailbox to check: nobody in Helios is linked to a Google Workspace account.';
+}
 
 export default function Delegations() {
   const [rows, setRows] = useState<MailboxDelegation[]>([]);
+  /** The list has been read at least once. */
+  const [listed, setListed] = useState(false);
   const [checked, setChecked] = useState(0);
   const [notChecked, setNotChecked] = useState<NonNullable<DelegationList['errors']>>([]);
   const [loading, setLoading] = useState(true);
@@ -26,11 +37,20 @@ export default function Delegations() {
   const [busy, setBusy] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<{ mailbox: string; delegate: string } | null>(null);
 
+  /** Changes made here so far: a list that was being read meanwhile may not have them. */
+  const changes = useRef(0);
+
   const load = async () => {
     setLoading(true);
     setError(null);
     try {
-      const list = await loadDelegations();
+      let list: DelegationList;
+      let before: number;
+      do {
+        before = changes.current;
+        list = await loadDelegations();
+      } while (changes.current !== before);
+      setListed(true);
       setRows(list.delegations || []);
       setChecked(list.mailboxes_checked || 0);
       setNotChecked(list.errors || []);
@@ -42,6 +62,16 @@ export default function Delegations() {
   };
 
   useEffect(() => { load(); }, []);
+
+  /** Shows a change that was made. Reading every mailbox again takes long, so only Refresh does that. */
+  const show = (mb: string, change: (delegates: Delegate[]) => Delegate[]) => {
+    changes.current++;
+    setRows((now) => {
+      const current = now.find((r) => r.mailbox === mb);
+      const next = { mailbox: mb, delegates: change(current?.delegates ?? []) };
+      return (current ? now.map((r) => (r === current ? next : r)) : [...now, next]).filter((r) => r.delegates.length > 0);
+    });
+  };
 
   const add = async () => {
     if (!mailbox.trim() || !delegateEmail.trim()) return;
@@ -57,7 +87,8 @@ export default function Delegations() {
       if (!res.ok) throw new Error(errorText(json.error, 'Failed to add delegate'));
       setMailbox('');
       setDelegateEmail('');
-      await load();
+      const added = json.data as DelegationChange;
+      show(added.mailbox, (delegates) => [...delegates.filter((d) => d.email !== added.delegate_email), { email: added.delegate_email }]);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -83,7 +114,7 @@ export default function Delegations() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(errorText(json.error, 'Failed to remove delegate'));
-      await load();
+      show(mb, (delegates) => delegates.filter((d) => d.email !== del));
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -115,11 +146,11 @@ export default function Delegations() {
 
       {loading ? (
         <div className="deleg-loading">Checking mailboxes…</div>
-      ) : error && checked === 0 ? null : rows.length === 0 ? (
-        <div className="deleg-empty"><Mail size={20} /> No mailboxes have delegates{checked ? ` (checked ${checked})` : ''}. Add one above.</div>
+      ) : !listed ? null : rows.length === 0 ? (
+        <div className="deleg-empty"><Mail size={20} /> {nothingListed(checked, notChecked.length)}</div>
       ) : (
         <div className="deleg-list">
-          <div className="deleg-count">{rows.length} mailbox{rows.length === 1 ? '' : 'es'} with delegates, of {checked} checked</div>
+          <div className="deleg-count">{rows.length} mailbox{rows.length === 1 ? '' : 'es'} with delegates{rows.length <= checked ? `, of ${checked} checked` : ''}</div>
           {rows.map((r) => (
             <div className="deleg-row" key={r.mailbox}>
               <div className="deleg-mailbox">{r.mailbox}</div>
@@ -127,7 +158,7 @@ export default function Delegations() {
                 {r.delegates.map((d) => (
                   <span className="deleg-chip" key={d.email}>
                     {d.email}
-                    <span className={`deleg-status ${d.verification_status === 'accepted' ? 'ok' : ''}`}>{d.verification_status}</span>
+                    {d.verification_status && <span className={`deleg-status ${d.verification_status === 'accepted' ? 'ok' : ''}`}>{d.verification_status}</span>}
                     <button className="deleg-remove" title="Remove delegate" onClick={() => remove(r.mailbox, d.email)} disabled={busy}><X size={12} /></button>
                   </span>
                 ))}
