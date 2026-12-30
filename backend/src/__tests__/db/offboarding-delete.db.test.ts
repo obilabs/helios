@@ -120,7 +120,7 @@ jest.unstable_mockModule('google-auth-library', () => ({ JWT: class { async auth
 const { microsoftGraphService } = await import('../../services/microsoft-graph.service.js');
 const graph = (method: string) => async (id: string) => call(`microsoft.${method}`, { id });
 Object.assign(google, {
-  'microsoft.readAccount': ({ id }: any) => (microsoft.has(id) ? { id, sign_in_name: `${id}@${domain}`, proxy_addresses: [] } : null),
+  'microsoft.readAccount': ({ id }: any): unknown => (microsoft.has(id) ? { id, sign_in_name: `${id}@${domain}`, proxy_addresses: [] } : null),
   'microsoft.getUserLicenses': () => [{ skuId: 'sku-1' }],
   'microsoft.deleteUser': ({ id }: any) => { microsoft.delete(id); },
 });
