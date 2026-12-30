@@ -607,6 +607,18 @@ type Fields = Record<string, any>;
       const same = await refuses(p, { email: at('new') }, [409, 'account_confirmation_required']);
       expect(same.body.error.message).toContain('They go on signing in to Helios with Google.');
     });
+
+    it('a domain whose sign-in rules do not allow their role: refused before a vendor is asked', async () => {
+      const p = await world.person('role-holder', { google: true, role: 'technician' });
+      await world.db.query(
+        `INSERT INTO sign_in_domains (organization_id, domain, audience, default_role_id, maximum_role_id, updated_by)
+         VALUES ($1, $2, 'external', core_member_role($1), core_member_role($1), $3)`, [org, second, world.owner.id]);
+      try {
+        await refuses(p, { email: at('new', second) }, [409, 'sign_in_rule']);
+      } finally {
+        await world.db.query('DELETE FROM sign_in_domains WHERE organization_id = $1 AND domain = $2', [org, second]);
+      }
+    });
   });
 
   describe('two at once', () => {
