@@ -50,14 +50,14 @@ jest.unstable_mockModule('../services/user-snapshot.service.js', () => ({
 const { orgPolicyService } = await import('../services/org-policy.service.js');
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
 
-const MANAGER = { id: 'mgr-1', email: 'manager@example.com', status: 'active', role: 'user', google_workspace_id: '100001', microsoft_365_id: null as string | null };
+const MANAGER = { id: 'b0000000-0000-4000-8000-000000000001', email: 'manager@example.com', status: 'active', role: 'user', google_workspace_id: '100001', microsoft_365_id: null as string | null };
 const NEW_MANAGER = '40000000-0000-4000-8000-000000000002';
 const REPORTS = [
   { id: 'rep-1', email: 'rep1@example.com', first_name: 'Rep', last_name: 'One' },
   { id: 'rep-2', email: 'rep2@example.com', first_name: 'Rep', last_name: 'Two' },
 ];
 
-const GOOGLE_IDS: Record<string, string> = { 'mgr-1': '100001', 'rep-1': '100002', 'rep-2': '100003', [NEW_MANAGER]: '100004' };
+const GOOGLE_IDS: Record<string, string> = { 'b0000000-0000-4000-8000-000000000001': '100001', 'rep-1': '100002', 'rep-2': '100003', [NEW_MANAGER]: '100004' };
 
 function primeDb(reports: any[]): void {
   let moved = false; // after the reassign UPDATE, nobody reports to the manager any more
@@ -65,7 +65,7 @@ function primeDb(reports: any[]): void {
     if (/reports_to_id = \$2\s+AND is_active = true/.test(text)) return { rows: moved ? [] : reports };
     if (text.startsWith('SELECT id, email, first_name, last_name FROM person_directory WHERE reports_to_id')) return { rows: reports };
     // The person store (updatePerson): read the person, check the line does not loop, write.
-    if (text.startsWith('SELECT * FROM people WHERE id = $1')) return { rows: [{ id: params?.[0], organization_id: ORG_ID, reports_to_id: 'mgr-1' }] };
+    if (text.startsWith('SELECT * FROM people WHERE id = $1')) return { rows: [{ id: params?.[0], organization_id: ORG_ID, reports_to_id: 'b0000000-0000-4000-8000-000000000001' }] };
     if (text.includes('helios_reports_to_loops')) return { rows: [{ loops: false }] };
     if (text.startsWith('UPDATE people SET reports_to_id = $2 WHERE id = $1')) {
       moved = true;
@@ -96,19 +96,19 @@ beforeEach(() => {
 describe('service', () => {
   it('flags a user with active reports and names them', async () => {
     primeDb(REPORTS);
-    const c = await orgPolicyService.checkNoOrphans(ORG_ID, 'mgr-1');
+    const c = await orgPolicyService.checkNoOrphans(ORG_ID, 'b0000000-0000-4000-8000-000000000001');
     expect(c.ok).toBe(false);
     expect(orgPolicyService.describeOrphans('suspend', c.reports)).toMatch(/Cannot suspend this user: 2 people report to them \(Rep One, Rep Two\)/);
   });
 
   it('passes a user with no active reports', async () => {
     primeDb([]);
-    expect((await orgPolicyService.checkNoOrphans(ORG_ID, 'mgr-1')).ok).toBe(true);
+    expect((await orgPolicyService.checkNoOrphans(ORG_ID, 'b0000000-0000-4000-8000-000000000001')).ok).toBe(true);
   });
 
   it('reassigning all to one pushes the manager relation to Google for every report', async () => {
     primeDb(REPORTS);
-    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: NEW_MANAGER });
+    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'b0000000-0000-4000-8000-000000000001', { mode: 'all_to_one', target_manager_id: NEW_MANAGER });
     expect(r.reassigned_count).toBe(2);
     expect(gws.updateUser).toHaveBeenCalledTimes(2);
     expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, GOOGLE_IDS['rep-1'], { managerEmail: 'newboss@example.com' });
@@ -116,7 +116,7 @@ describe('service', () => {
 
   it('all-to-one leaves out the new manager when they are one of the reports and says so', async () => {
     primeDb(REPORTS);
-    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: 'rep-1' });
+    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'b0000000-0000-4000-8000-000000000001', { mode: 'all_to_one', target_manager_id: 'rep-1' });
     const moves = mockQuery.mock.calls.filter((c) => String(c[0]).startsWith('UPDATE people SET reports_to_id'));
     expect(moves.map((c) => (c[1] as any[])[0])).toEqual(['rep-2']);
     const self = r.results.find((x) => x.report_id === 'rep-1');
@@ -126,26 +126,26 @@ describe('service', () => {
 
   it('refuses to reassign reports to the departing manager', async () => {
     primeDb(REPORTS);
-    await expect(orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: 'mgr-1' })).rejects.toThrow(/own manager/);
+    await expect(orgPolicyService.reassignDirectReports(ORG_ID, 'b0000000-0000-4000-8000-000000000001', { mode: 'all_to_one', target_manager_id: 'b0000000-0000-4000-8000-000000000001' })).rejects.toThrow(/own manager/);
   });
 
   it('a Google rejection marks that report failed instead of hiding it', async () => {
     primeDb(REPORTS);
     gws.updateUser.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ success: false, error: 'Invalid manager' });
-    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: NEW_MANAGER });
+    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'b0000000-0000-4000-8000-000000000001', { mode: 'all_to_one', target_manager_id: NEW_MANAGER });
     expect(r.reassigned_count).toBe(1);
     expect(r.results.find((x) => x.report_id === 'rep-2')?.error).toMatch(/Google Workspace rejected/);
     // The Helios row is put back so Helios and Google never disagree.
-    const revert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE people SET reports_to_id') && (c[1] as any[])[1] === 'mgr-1');
+    const revert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE people SET reports_to_id') && (c[1] as any[])[1] === 'b0000000-0000-4000-8000-000000000001');
     expect(revert).toBeDefined();
-    expect((revert![1] as any[]).slice(0, 2)).toEqual(['rep-2', 'mgr-1']);
+    expect((revert![1] as any[]).slice(0, 2)).toEqual(['rep-2', 'b0000000-0000-4000-8000-000000000001']);
   });
 });
 
 describe('PATCH /users/:id/status suspend', () => {
   it('is refused with 409 and the orphan list while people report to the user; Google is not touched', async () => {
     primeDb(REPORTS);
-    const res = await request(app()).patch('/api/v1/organization/users/mgr-1/status').send({ status: 'suspended' });
+    const res = await request(app()).patch('/api/v1/organization/users/b0000000-0000-4000-8000-000000000001/status').send({ status: 'suspended' });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('has_direct_reports');
     expect(res.body.error.details.orphans.map((o: any) => o.email)).toEqual(['rep1@example.com', 'rep2@example.com']);
@@ -155,7 +155,7 @@ describe('PATCH /users/:id/status suspend', () => {
   it('proceeds when reassign_reports is supplied in the same request', async () => {
     primeDb(REPORTS);
     const res = await request(app())
-      .patch('/api/v1/organization/users/mgr-1/status')
+      .patch('/api/v1/organization/users/b0000000-0000-4000-8000-000000000001/status')
       .send({ status: 'suspended', reassign_reports: { mode: 'all_to_one', target_manager_id: NEW_MANAGER } });
     expect(res.status).toBe(200);
     expect(gws.updateUser).toHaveBeenCalledTimes(2);
@@ -165,7 +165,7 @@ describe('PATCH /users/:id/status suspend', () => {
 
   it('activating is never blocked by reports', async () => {
     primeDb(REPORTS);
-    const res = await request(app()).patch('/api/v1/organization/users/mgr-1/status').send({ status: 'active' });
+    const res = await request(app()).patch('/api/v1/organization/users/b0000000-0000-4000-8000-000000000001/status').send({ status: 'active' });
     expect(res.status).toBe(200);
   });
 });
@@ -173,7 +173,7 @@ describe('PATCH /users/:id/status suspend', () => {
 describe('DELETE /users/:id', () => {
   it('is refused with 409 while people report to the user', async () => {
     primeDb(REPORTS);
-    const res = await request(app()).delete('/api/v1/organization/users/mgr-1').send({});
+    const res = await request(app()).delete('/api/v1/organization/users/b0000000-0000-4000-8000-000000000001').send({});
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('has_direct_reports');
     expect(res.body.error.details.orphans).toHaveLength(2);

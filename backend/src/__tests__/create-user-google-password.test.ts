@@ -162,13 +162,13 @@ describe('POST /users/:id/reset-password', () => {
   it('records the admin who asked for the reset as the sender of the link', async () => {
     mockQuery.mockImplementation(async (text: string) => {
       if (text.includes('FROM person_directory WHERE id = $1 AND organization_id = $2')) {
-        return { rows: [{ id: 'u-1', email: BASE.email, status: 'active', alternate_email: 'personal@example.net', google_workspace_id: null }] };
+        return { rows: [{ id: '10000000-0000-4000-8000-000000000001', email: BASE.email, status: 'active', alternate_email: 'personal@example.net', google_workspace_id: null }] };
       }
       return { rows: [], rowCount: 0 };
     });
-    const res = await request(app()).post('/api/v1/organization/users/u-1/reset-password').send({});
+    const res = await request(app()).post('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/reset-password').send({});
     expect(res.status).toBe(200);
-    expect(sendPasswordSetupEmail).toHaveBeenCalledWith('u-1', ORG_ID, 'personal@example.net', 24, 'admin-1');
+    expect(sendPasswordSetupEmail).toHaveBeenCalledWith('10000000-0000-4000-8000-000000000001', ORG_ID, 'personal@example.net', 24, 'admin-1');
   });
 });
 
@@ -253,7 +253,7 @@ describe('a new person is never listed without their Google link (2026-12-05)', 
 });
 
 describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => {
-  const PERSON = { id: 'u-1', email: 'new.hire@example.com', status: 'suspended', role: 'user', google_workspace_id: '100001', microsoft_365_id: null as string | null, reports_to_id: null as string | null };
+  const PERSON = { id: '10000000-0000-4000-8000-000000000001', email: 'new.hire@example.com', status: 'suspended', role: 'user', google_workspace_id: '100001', microsoft_365_id: null as string | null, reports_to_id: null as string | null };
   beforeEach(() => {
     mockQuery.mockImplementation(async (text: string) => {
       if (text.includes('FROM person_directory WHERE id = $1')) return { rows: [PERSON], rowCount: 1 };
@@ -264,30 +264,30 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
   it('a blocked account is not made active without an explicit unblock', async () => {
     isBlocked.mockResolvedValue(true);
     try {
-      const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
+      const res = await request(app()).patch('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/status').send({ status: 'active' });
       expect(res.status).toBe(409);
       expect(res.body.error.code).toBe('account_blocked');
       expect(restoreUser).not.toHaveBeenCalled();
       expect(reinstateAccount).not.toHaveBeenCalled();
 
-      const unblocked = await request(app()).patch('/api/v1/organization/users/u-1/status')
+      const unblocked = await request(app()).patch('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/status')
         .send({ status: 'active', unblock: true });
       expect(unblocked.status).toBe(200);
-      expect(reinstateAccount).toHaveBeenCalledWith('u-1', { unblock: true, by: 'admin-1', asked: true });
+      expect(reinstateAccount).toHaveBeenCalledWith('10000000-0000-4000-8000-000000000001', { unblock: true, by: 'admin-1', asked: true });
     } finally {
       isBlocked.mockResolvedValue(false);
     }
   });
 
   it('set active lifts the deactivation only', async () => {
-    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
+    const res = await request(app()).patch('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/status').send({ status: 'active' });
     expect(res.status).toBe(200);
-    expect(reinstateAccount).toHaveBeenCalledWith('u-1', { unblock: false, by: 'admin-1', asked: true });
+    expect(reinstateAccount).toHaveBeenCalledWith('10000000-0000-4000-8000-000000000001', { unblock: false, by: 'admin-1', asked: true });
   });
 
   it('a restore Google refuses changes nothing and says to try again', async () => {
     restoreUser.mockResolvedValueOnce({ success: false, error: 'User creation is not complete.' });
-    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
+    const res = await request(app()).patch('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/status').send({ status: 'active' });
     expect(res.status).toBe(502);
     expect(res.body.error.message).toMatch(/User creation is not complete/);
     expect(res.body.error.message).toMatch(/still setting up this new account\. Nothing was changed; try again in a minute\./);
@@ -297,7 +297,7 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
 
   it('any other refusal gets no such hint', async () => {
     restoreUser.mockResolvedValueOnce({ success: false, error: 'Not Authorized to access this resource/api' });
-    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
+    const res = await request(app()).patch('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/status').send({ status: 'active' });
     expect(res.status).toBe(502);
     expect(res.body.error.message).not.toMatch(/try again in a minute/);
   });

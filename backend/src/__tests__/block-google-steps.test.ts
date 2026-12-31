@@ -50,7 +50,7 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
 
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
 
-const LEAVER = { id: 'u-1', email: 'leaver@example.com', role: 'user', status: 'active', google_workspace_id: '113344', first_name: 'Lee', last_name: 'Ver' };
+const LEAVER = { id: '10000000-0000-4000-8000-000000000001', email: 'leaver@example.com', role: 'user', status: 'active', google_workspace_id: '113344', first_name: 'Lee', last_name: 'Ver' };
 const SUCCESSOR = 'successor@example.com';
 
 interface GoogleCallSeen { method: string; path: string; body: unknown; authorization?: string }
@@ -93,7 +93,7 @@ beforeEach(() => {
   mockQuery.mockImplementation(async (text: string) => {
     if (text.includes('SELECT * FROM person_directory WHERE id = $1')) return { rows: [LEAVER] };
     if (text.includes('SELECT id, email, google_workspace_id FROM person_directory')) {
-      return { rows: [{ id: 'u-2', email: SUCCESSOR, google_workspace_id: '556677' }] };
+      return { rows: [{ id: '10000000-0000-4000-8000-000000000002', email: SUCCESSOR, google_workspace_id: '556677' }] };
     }
     if (text.includes('SELECT email FROM person_directory')) return { rows: [{ email: SUCCESSOR }] };
     if (text.includes('helios_upsert_external_group')) return { rows: [{ id: 'forward-group' }] };
@@ -107,7 +107,7 @@ afterEach(() => {
 
 describe('POST /organization/users/:id/block', () => {
   const block = (body: object = {}) =>
-    request(app()).post('/api/v1/organization/users/u-1/block').set('Cookie', 'session=admin').send({ reason: 'test', ...body });
+    request(app()).post('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/block').set('Cookie', 'session=admin').send({ reason: 'test', ...body });
 
   it('runs every Google step, as the administrator, in this process', async () => {
     const res = await block({
@@ -188,7 +188,7 @@ describe('POST /organization/users/:id/block', () => {
     await block();
     // A block is a suspension of the Helios account, with the reason kept on it.
     const suspend = mockQuery.mock.calls.find(([text]) => String(text).includes('helios_suspend_account'));
-    expect(suspend?.[1]).toEqual(['u-1', 'blocked', 'test', 'admin-1']);
+    expect(suspend?.[1]).toEqual(['10000000-0000-4000-8000-000000000001', 'blocked', 'test', 'admin-1']);
     expect(mockQuery.mock.calls.some(([text]) => String(text).includes('core_end_sessions'))).toBe(true);
   });
 });
@@ -196,7 +196,7 @@ describe('POST /organization/users/:id/block', () => {
 describe('POST /organization/users/:id/transfer', () => {
   it('starts the transfer in Google in this process', async () => {
     const res = await request(app())
-      .post('/api/v1/organization/users/u-1/transfer')
+      .post('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/transfer')
       .set('Cookie', 'session=admin')
       .send({ to_person_id: SUCCESSOR, applications: ['drive'] });
     expect(res.status).toBe(200);

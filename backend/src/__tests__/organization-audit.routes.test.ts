@@ -97,8 +97,8 @@ function auditFor(action: string): any {
 }
 
 const UPDATED_ROW = {
-  id: 'user-2',
-  email: 'user-2@corp.test',
+  id: '10000000-0000-4000-8000-000000000002',
+  email: '10000000-0000-4000-8000-000000000002@corp.test',
   first_name: 'U',
   last_name: 'Two',
   role: 'user',
@@ -137,9 +137,9 @@ beforeEach(() => {
       }] };
     }
     if (text.includes('SELECT id, email, first_name, last_name, role FROM person_directory WHERE id = $1')) {
-      return params?.[0] === 'user-2'
-        ? { rows: [{ ...UPDATED_ROW, id: 'user-2', email: 'user-2@corp.test', role: 'admin' }] }
-        : { rows: [{ ...UPDATED_ROW, id: 'admin-2', email: 'admin-2@corp.test', role: 'user' }] };
+      return params?.[0] === '10000000-0000-4000-8000-000000000002'
+        ? { rows: [{ ...UPDATED_ROW, id: '10000000-0000-4000-8000-000000000002', email: '10000000-0000-4000-8000-000000000002@corp.test', role: 'admin' }] }
+        : { rows: [{ ...UPDATED_ROW, id: 'a0000000-0000-4000-8000-000000000002', email: 'a0000000-0000-4000-8000-000000000002@corp.test', role: 'user' }] };
     }
     if (text.includes('is_external_admin, updated_at') && text.includes('FROM person_directory')) {
       return { rows: [UPDATED_ROW] };
@@ -153,16 +153,16 @@ beforeEach(() => {
       return { rows: [{ id: params?.[0] }] };
     }
     if (text.includes('SELECT google_workspace_id, microsoft_365_id, email FROM person_directory')) {
-      return { rows: [{ google_workspace_id: null, microsoft_365_id: null, email: 'user-2@corp.test' }] };
+      return { rows: [{ google_workspace_id: null, microsoft_365_id: null, email: '10000000-0000-4000-8000-000000000002@corp.test' }] };
     }
     // PATCH status target lookup
     if (text.includes('SELECT id, email, status, role, google_workspace_id, microsoft_365_id')) {
       // No platform ids: the route must not call Google / Microsoft for this user.
-      return { rows: [{ id: 'user-2', email: 'user-2@corp.test', status: 'active', role: 'user', google_workspace_id: null, microsoft_365_id: null }] };
+      return { rows: [{ id: '10000000-0000-4000-8000-000000000002', email: '10000000-0000-4000-8000-000000000002@corp.test', status: 'active', role: 'user', google_workspace_id: null, microsoft_365_id: null }] };
     }
     // PUT target lookup
     if (text.includes('SELECT id, role, email, google_workspace_id, microsoft_365_id FROM person_directory')) {
-      return { rows: [{ id: 'user-2', role: 'user', google_workspace_id: null, microsoft_365_id: null }] };
+      return { rows: [{ id: '10000000-0000-4000-8000-000000000002', role: 'user', google_workspace_id: null, microsoft_365_id: null }] };
     }
     // role grants, account changes, audit rows, log_activity, security_events, etc.
     return { rows: [], rowCount: 1 };
@@ -186,31 +186,31 @@ describe('organization user REST mutations write the audit trail', () => {
 
   it('PUT /organization/users/:id audits a profile update', async () => {
     const res = await request(buildApp())
-      .put('/organization/users/user-2')
+      .put('/organization/users/10000000-0000-4000-8000-000000000002')
       .send({ first_name: 'Changed' });
 
     expect(res.status).toBe(200);
     const entry = auditFor('person.update');
     expect(entry).toBeTruthy();
-    expect(entry.targetId).toBe('user-2');
+    expect(entry.targetId).toBe('10000000-0000-4000-8000-000000000002');
     expect(entry.organizationId).toBe(ORG_ID);
   });
 
   it('PATCH /organization/users/:id/status audits a suspend', async () => {
     const res = await request(buildApp())
-      .patch('/organization/users/user-2/status')
+      .patch('/organization/users/10000000-0000-4000-8000-000000000002/status')
       .send({ status: 'suspended' });
 
     expect(res.status).toBe(200);
     const entry = auditFor('account.suspend');
     expect(entry).toBeTruthy();
-    expect(entry.targetId).toBe('user-2');
+    expect(entry.targetId).toBe('10000000-0000-4000-8000-000000000002');
     expect(entry.changesAfter?.status).toBe('suspended');
   });
 
   it('PATCH /organization/users/:id/status audits an activate', async () => {
     const res = await request(buildApp())
-      .patch('/organization/users/user-2/status')
+      .patch('/organization/users/10000000-0000-4000-8000-000000000002/status')
       .send({ status: 'active' });
 
     expect(res.status).toBe(200);
@@ -219,26 +219,26 @@ describe('organization user REST mutations write the audit trail', () => {
 
   it('POST /organization/admins/promote/:id audits the role elevation', async () => {
     const res = await request(buildApp())
-      .post('/organization/admins/promote/user-2')
+      .post('/organization/admins/promote/10000000-0000-4000-8000-000000000002')
       .send({});
 
     expect(res.status).toBe(200);
     const entry = auditFor('account.role.change');
     expect(entry).toBeTruthy();
     expect(entry.changesAfter?.role).toBe('admin');
-    expect(entry.targetId).toBe('user-2');
+    expect(entry.targetId).toBe('10000000-0000-4000-8000-000000000002');
   });
 
   it('POST /organization/admins/demote/:id audits the role demotion', async () => {
     const res = await request(buildApp())
-      .post('/organization/admins/demote/admin-2')
+      .post('/organization/admins/demote/a0000000-0000-4000-8000-000000000002')
       .send({});
 
     expect(res.status).toBe(200);
     const entry = auditFor('account.role.change');
     expect(entry).toBeTruthy();
     expect(entry.changesAfter?.role).toBe('user');
-    expect(entry.targetId).toBe('admin-2');
+    expect(entry.targetId).toBe('a0000000-0000-4000-8000-000000000002');
   });
 });
 
@@ -255,8 +255,8 @@ describe('a failed role change is logged without the database message', () => {
   });
 
   it.each([
-    ['promote', '/organization/admins/promote/user-2', 'Failed to promote user'],
-    ['demote', '/organization/admins/demote/admin-2', 'Failed to demote admin'],
+    ['promote', '/organization/admins/promote/10000000-0000-4000-8000-000000000002', 'Failed to promote user'],
+    ['demote', '/organization/admins/demote/a0000000-0000-4000-8000-000000000002', 'Failed to demote admin'],
   ])('%s', async (_name, path, message) => {
     const res = await request(buildApp()).post(path).send({});
     expect(res.status).toBe(500);
