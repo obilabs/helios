@@ -6337,6 +6337,531 @@
    ]
   },
   {
+   "call": "microsoft/graph GET v1.0/drives/library",
+   "status": 200,
+   "body": {
+    "id": "library",
+    "driveType": "documentLibrary",
+    "owner": {
+     "group": {
+      "id": "g1",
+      "displayName": "Sales"
+     }
+    }
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/library"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/drives/library",
+     "target_name": "GET v1.0/drives/library",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/drives/library",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/drives/library",
+     "target_name": "GET v1.0/drives/library",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 98
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/drives/library/root/children",
+   "status": 200,
+   "body": {
+    "asked": "GET drives/library/root/children"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/library/root/children"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/drives/library/root/children",
+     "target_name": "GET v1.0/drives/library/root/children",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/drives/library/root/children",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/drives/library/root/children",
+     "target_name": "GET v1.0/drives/library/root/children",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 44
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph PUT v1.0/drives/library/root:/Members/list.json:/content",
+   "status": 204,
+   "body": {},
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/library"
+    },
+    {
+     "method": "PUT",
+     "url": "https://graph.microsoft.com/v1.0/drives/library/root:/Members/list.json:/content",
+     "body": {
+      "rows": 1
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.put.requested",
+     "target_id": "v1.0/drives/library/root:/Members/list.json:/content",
+     "target_name": "PUT v1.0/drives/library/root:/Members/list.json:/content",
+     "outcome": "success",
+     "body": {
+      "rows": 1
+     },
+     "path": "v1.0/drives/library/root:/Members/list.json:/content",
+     "query": {},
+     "method": "PUT"
+    },
+    {
+     "action": "microsoft_graph.put",
+     "target_id": "v1.0/drives/library/root:/Members/list.json:/content",
+     "target_name": "PUT v1.0/drives/library/root:/Members/list.json:/content",
+     "outcome": "success",
+     "status_code": 204,
+     "response_bytes": 0
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph PATCH v1.0/drives/library/items/item-1",
+   "status": 204,
+   "body": {},
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/library"
+    },
+    {
+     "method": "PATCH",
+     "url": "https://graph.microsoft.com/v1.0/drives/library/items/item-1",
+     "body": {
+      "name": "Plan.docx"
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.patch.requested",
+     "target_id": "v1.0/drives/library/items/item-1",
+     "target_name": "PATCH v1.0/drives/library/items/item-1",
+     "outcome": "success",
+     "body": {
+      "name": "Plan.docx"
+     },
+     "path": "v1.0/drives/library/items/item-1",
+     "query": {},
+     "method": "PATCH"
+    },
+    {
+     "action": "microsoft_graph.patch",
+     "target_id": "v1.0/drives/library/items/item-1",
+     "target_name": "PATCH v1.0/drives/library/items/item-1",
+     "outcome": "success",
+     "status_code": 204,
+     "response_bytes": 0
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph POST v1.0/drives/library/items/item-1/invite",
+   "status": 200,
+   "body": {
+    "asked": "POST drives/library/items/item-1/invite"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/library"
+    },
+    {
+     "method": "POST",
+     "url": "https://graph.microsoft.com/v1.0/drives/library/items/item-1/invite",
+     "body": {
+      "requireSignIn": true,
+      "roles": [
+       "read"
+      ],
+      "recipients": [
+       {
+        "email": "member@relay-TAG.example"
+       }
+      ]
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.post.requested",
+     "target_id": "v1.0/drives/library/items/item-1/invite",
+     "target_name": "POST v1.0/drives/library/items/item-1/invite",
+     "outcome": "success",
+     "body": {
+      "roles": [
+       "read"
+      ],
+      "recipients": [
+       {
+        "email": "member@relay-TAG.example"
+       }
+      ],
+      "requireSignIn": true
+     },
+     "path": "v1.0/drives/library/items/item-1/invite",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "microsoft_graph.post",
+     "target_id": "v1.0/drives/library/items/item-1/invite",
+     "target_name": "POST v1.0/drives/library/items/item-1/invite",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 51
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph PATCH v1.0/drives/member-onedrive/items/item-2",
+   "status": 204,
+   "body": {},
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/member-onedrive"
+    },
+    {
+     "method": "PATCH",
+     "url": "https://graph.microsoft.com/v1.0/drives/member-onedrive/items/item-2",
+     "body": {
+      "name": "Notes.docx"
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.patch.requested",
+     "target_id": "v1.0/drives/member-onedrive/items/item-2",
+     "target_name": "PATCH v1.0/drives/member-onedrive/items/item-2",
+     "outcome": "success",
+     "body": {
+      "name": "Notes.docx"
+     },
+     "path": "v1.0/drives/member-onedrive/items/item-2",
+     "query": {},
+     "method": "PATCH"
+    },
+    {
+     "action": "microsoft_graph.patch",
+     "target_id": "v1.0/drives/member-onedrive/items/item-2",
+     "target_name": "PATCH v1.0/drives/member-onedrive/items/item-2",
+     "outcome": "success",
+     "status_code": 204,
+     "response_bytes": 0
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph POST v1.0/users/{ms.member}/drive/root/children",
+   "status": 200,
+   "body": {
+    "asked": "POST users/member@relay-TAG.example/drive/root/children"
+   },
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://graph.microsoft.com/v1.0/users/member@relay-TAG.example/drive/root/children",
+     "body": {
+      "name": "Reports",
+      "folder": {}
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.post.requested",
+     "target_id": "v1.0/users/member@relay-TAG.example/drive/root/children",
+     "target_name": "POST v1.0/users/member@relay-TAG.example/drive/root/children",
+     "outcome": "success",
+     "body": {
+      "name": "Reports",
+      "folder": {}
+     },
+     "path": "v1.0/users/member@relay-TAG.example/drive/root/children",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "microsoft_graph.post",
+     "target_id": "v1.0/users/member@relay-TAG.example/drive/root/children",
+     "target_name": "POST v1.0/users/member@relay-TAG.example/drive/root/children",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 72
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph PUT v1.0/users/{ms.member}/drive/root:/Owners/list.json:/content",
+   "status": 204,
+   "body": {},
+   "sent": [
+    {
+     "method": "PUT",
+     "url": "https://graph.microsoft.com/v1.0/users/member@relay-TAG.example/drive/root:/Owners/list.json:/content",
+     "body": {
+      "rows": 1
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.put.requested",
+     "target_id": "v1.0/users/member@relay-TAG.example/drive/root:/Owners/list.json:/content",
+     "target_name": "PUT v1.0/users/member@relay-TAG.example/drive/root:/Owners/list.json:/content",
+     "outcome": "success",
+     "body": {
+      "rows": 1
+     },
+     "path": "v1.0/users/member@relay-TAG.example/drive/root:/Owners/list.json:/content",
+     "query": {},
+     "method": "PUT"
+    },
+    {
+     "action": "microsoft_graph.put",
+     "target_id": "v1.0/users/member@relay-TAG.example/drive/root:/Owners/list.json:/content",
+     "target_name": "PUT v1.0/users/member@relay-TAG.example/drive/root:/Owners/list.json:/content",
+     "outcome": "success",
+     "status_code": 204,
+     "response_bytes": 0
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/sites?search=sales",
+   "status": 200,
+   "body": {
+    "asked": "GET sites"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/sites?search=sales"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/sites",
+     "target_name": "GET v1.0/sites",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/sites",
+     "query": {
+      "search": "sales"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/sites",
+     "target_name": "GET v1.0/sites",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 21
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/sites/corp.example:/sites/sales",
+   "status": 404,
+   "body": {
+    "error": {
+     "code": "Request_ResourceNotFound",
+     "message": "Resource does not exist"
+    }
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/sites/corp.example:/sites/sales"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/sites/corp.example:/sites/sales",
+     "target_name": "GET v1.0/sites/corp.example:/sites/sales",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/sites/corp.example:/sites/sales",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/sites/corp.example:/sites/sales",
+     "target_name": "GET v1.0/sites/corp.example:/sites/sales",
+     "outcome": "failure",
+     "status_code": 404,
+     "response_bytes": 81,
+     "error": "Request failed with status code 404"
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph POST v1.0/sites/team-site/lists/list-1/items",
+   "status": 200,
+   "body": {
+    "asked": "POST sites/team-site/lists/list-1/items"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/sites/team-site"
+    },
+    {
+     "method": "POST",
+     "url": "https://graph.microsoft.com/v1.0/sites/team-site/lists/list-1/items",
+     "body": {
+      "fields": {
+       "Title": "One"
+      }
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.post.requested",
+     "target_id": "v1.0/sites/team-site/lists/list-1/items",
+     "target_name": "POST v1.0/sites/team-site/lists/list-1/items",
+     "outcome": "success",
+     "body": {
+      "fields": {
+       "Title": "One"
+      }
+     },
+     "path": "v1.0/sites/team-site/lists/list-1/items",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "microsoft_graph.post",
+     "target_id": "v1.0/sites/team-site/lists/list-1/items",
+     "target_name": "POST v1.0/sites/team-site/lists/list-1/items",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 51
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph PATCH v1.0/sites/team-site/lists/list-1/items/1/fields",
+   "status": 204,
+   "body": {},
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/sites/team-site"
+    },
+    {
+     "method": "PATCH",
+     "url": "https://graph.microsoft.com/v1.0/sites/team-site/lists/list-1/items/1/fields",
+     "body": {
+      "Title": "Two"
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.patch.requested",
+     "target_id": "v1.0/sites/team-site/lists/list-1/items/1/fields",
+     "target_name": "PATCH v1.0/sites/team-site/lists/list-1/items/1/fields",
+     "outcome": "success",
+     "body": {
+      "Title": "Two"
+     },
+     "path": "v1.0/sites/team-site/lists/list-1/items/1/fields",
+     "query": {},
+     "method": "PATCH"
+    },
+    {
+     "action": "microsoft_graph.patch",
+     "target_id": "v1.0/sites/team-site/lists/list-1/items/1/fields",
+     "target_name": "PATCH v1.0/sites/team-site/lists/list-1/items/1/fields",
+     "outcome": "success",
+     "status_code": 204,
+     "response_bytes": 0
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph POST v1.0/groups/{ms.group}/drive/root/children",
+   "status": 200,
+   "body": {
+    "asked": "POST groups/GROUP/drive/root/children"
+   },
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://graph.microsoft.com/v1.0/groups/GROUP/drive/root/children",
+     "body": {
+      "name": "Minutes",
+      "folder": {}
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.post.requested",
+     "target_id": "v1.0/groups/GROUP/drive/root/children",
+     "target_name": "POST v1.0/groups/GROUP/drive/root/children",
+     "outcome": "success",
+     "body": {
+      "name": "Minutes",
+      "folder": {}
+     },
+     "path": "v1.0/groups/GROUP/drive/root/children",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "microsoft_graph.post",
+     "target_id": "v1.0/groups/GROUP/drive/root/children",
+     "target_name": "POST v1.0/groups/GROUP/drive/root/children",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 80
+    }
+   ]
+  },
+  {
    "call": "google GET admin/directory/v1/users?customer=my_customer&maxResults=500",
    "status": 200,
    "body": {

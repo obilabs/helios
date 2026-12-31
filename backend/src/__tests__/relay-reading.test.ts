@@ -182,27 +182,27 @@ describe('what counts as an action', () => {
     expect(read(graph('GET', 'v1.0/users', { query: { expand: ['oauth2PermissionGrants'] } })).refused).toContain('one person at a time');
   });
 
-  it.each([
+  it.each<['google' | 'microsoft', string, string, unknown, boolean]>([
     ['google', 'DELETE', `${USER}/a`, undefined, true], ['google', 'PATCH', `${USER}/a`, { suspended: true }, true], ['google', 'PUT', `${USER}/a`, { archived: 'true' }, true],
     ['google', 'PATCH', `${USER}/a`, { Suspended: true }, true], ['google', 'PATCH', `${USER}/a`, { suspended: false }, false], ['google', 'PATCH', `${USER}/a`, { orgUnitPath: '/' }, false],
     ['google', 'DELETE', `${USER}/a/aliases/b`, undefined, false],
     ['microsoft', 'DELETE', 'v1.0/users/a', undefined, true], ['microsoft', 'DELETE', 'v1.0/directoryObjects/a', undefined, true],
     ['microsoft', 'PATCH', 'v1.0/users/a', { AccountEnabled: false }, true], ['microsoft', 'PATCH', 'v1.0/users/a', { accountEnabled: true }, false],
     ['microsoft', 'DELETE', 'v1.0/users/a/manager/$ref', undefined, false],
-  ] as const)('%s %s %s %j takes access away: %s', (provider, method, path, body, expected) => {
+  ])('%s %s %s %j takes access away: %s', (provider, method, path, body, expected) => {
     expect(read(readRelayed({ provider, method, path, body })).removesAccess).toBe(expected);
   });
 });
 
 describe('what Helios keeps a copy of', () => {
-  it.each([
+  it.each<['google' | 'microsoft', string, string | null]>([
     ['google', USER, 'users'], ['google', `${USER}/a`, 'user'], ['google', `${USER}/a/aliases/b`, null],
     ['google', 'admin/directory/v1/groups', 'groups'], ['google', 'admin/directory/v1/groups/g', 'group'], ['google', 'admin/directory/v1/groups/g/members', 'members'],
     ['google', 'admin/directory/v1/groups/g/members/a', 'member'], ['google', 'gmail/v1/users/a/messages', null],
     ['microsoft', 'v1.0/users', 'users'], ['microsoft', 'beta/users/delta', 'users'], ['microsoft', 'v1.0/users/a', 'user'], ['microsoft', 'v1.0/users/a/messages', null],
     ['microsoft', 'v1.0/users/a/memberOf', null], ['microsoft', 'v1.0/groups', 'groups'], ['microsoft', 'v1.0/groups/g', 'group'], ['microsoft', 'v1.0/groups/g/members', null],
     ['microsoft', 'v1.0/groups/g/members/a/$ref', 'member'], ['microsoft', 'v1.0/groups/g/members/$ref', 'members'], ['microsoft', 'v1.0/groups/g/owners/a/$ref', null],
-  ] as const)('%s %s is about %s', (provider, path, about) => {
+  ])('%s %s is about %s', (provider, path, about) => {
     expect(read(readRelayed({ provider, method: 'GET', path })).about).toBe(about);
   });
 });

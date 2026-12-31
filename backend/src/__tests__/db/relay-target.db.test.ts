@@ -155,11 +155,11 @@ run('Relayed calls and the target rule (real database)', () => {
       }
       expect((await google(admin, `DELETE ${DIR}/users/nobody@${relay.domain}`)).body.error.message).toBe('Resource Not Found: userKey');
     });
-    it.each([
+    it.each<[string, unknown]>([
       ['an error', { status: 500, data: { error: {} } }], ['a refusal', { status: 403, data: { error: {} } }], ['too many requests', { status: 429, data: {} }],
       ['no answer', 'no answer'], ['something else', { status: 200, data: '<html></html>' }],
       ['another account', { status: 200, data: { id: '999', primaryEmail: 'else@corp.test', userPrincipalName: 'else@corp.test' } }],
-    ] as const)('the vendor gives %s: 502, and nothing is changed', async (_what, given) => {
+    ])('the vendor gives %s: 502, and nothing is changed', async (_what, given) => {
       relay.vendors.instead.push({ when: /^GET .*\/users\//, answer: given as any });
       for (const r of [
         await google(admin, `PATCH ${DIR}/users/${colleague}`, { orgUnitPath: '/' }), await graph(admin, `PATCH v1.0/users/${colleague}`, {}),
