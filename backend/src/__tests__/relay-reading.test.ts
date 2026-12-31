@@ -218,7 +218,7 @@ describe('what counts as an action', () => {
     expect(search('site', 'message')).toContain('only an owner');
     expect(search()).toContain('only an owner');
     for (const path of ['Search/Query', 'search']) expect(read(graph('POST', `beta/${path}`, { body: {} })).ownersOnly).toContain('only an owner');
-    for (const path of ['chats', 'chats/getAllMessages', 'communications/onlineMeetings/m1/transcripts', 'admin/exchange/mailboxes/m1/folders', 'copilot/users/a1/interactionHistory/getAllEnterpriseInteractions', 'security/cases/ediscoveryCases', 'workbooks/w1', 'planner/rosters/r1', 'teamwork/deletedChats', 'anew/area']) expect(read(graph('GET', `v1.0/${path}`)).ownersOnly).toContain('only an owner');
+    for (const path of ['chats', 'chats/getAllMessages', 'communications/onlineMeetings/m1/transcripts', 'admin/exchange/mailboxes/m1/folders', 'copilot/users/a1/interactionHistory/getAllEnterpriseInteractions', 'security/cases/ediscoveryCases', 'workbooks/w1', 'planner/rosters/r1/plans', 'solutions/backupRestore/restoreSessions', 'teamwork/deletedChats', 'anew/area']) expect(read(graph('GET', `v1.0/${path}`)).ownersOnly).toContain('only an owner');
     for (const resource of ['chats', 'chats/getAllMessages', 'communications/onlineMeetings/getAllTranscripts']) expect(read(graph('POST', 'v1.0/subscriptions', { body: { resource } })).ownersOnly).toContain('only an owner');
     for (const resource of ['communications/presences/a1', 'teams/getAllMessages', 'groups']) expect(read(graph('POST', 'v1.0/subscriptions', { body: { resource } })).ownersOnly).toBeNull();
   });
@@ -229,6 +229,40 @@ describe('what counts as an action', () => {
     expect(read(graph('GET', 'beta/deviceManagement/managedDevices', chosen)).ownersOnly).toContain('only an owner');
     for (const [path, field] of [['directory/deviceLocalCredentials', 'credentials'], ['informationProtection/bitlocker/recoveryKeys', 'id,key']]) expect(read(graph('GET', `v1.0/${path}`, { query: { $select: field } })).ownersOnly).toContain('only an owner');
     expect(read(graph('GET', 'beta/deviceManagement/deviceShellScripts/s1/deviceRunStates/r1/managedDevice/getFileVaultKey')).ownersOnly).toContain('only an owner');
+  });
+  it.each<[string, string, string | null]>([
+    ['users/{}/messages', 'a1', null], ['users/{}/people', 'a1', null], ['directoryObjects/{}/messages', 'a1', null], ['drives/{}/root', 'b!1', 'drives/b!1'], ['chats/{}/messages', '19:0a1b@thread.v2', 'chats/19%3A0a1b%40thread.v2'], ['planner/plans/{}/tasks', 'p1', 'planner/plans/p1'],
+    ['deviceManagement/managedDevices/{}/getFileVaultKey', 'd1', 'deviceManagement/managedDevices/d1'], ['sites/{}/lists', 'h,1,2', 'sites/h%2C1%2C2'], ['directory/deviceLocalCredentials/{}', 'd1', 'directory/deviceLocalCredentials/d1'],
+  ])('Microsoft: %s is the same with the id in brackets, after the collection or a type name', (path, id, thing) => {
+    const [before, after] = path.split('/{}') as [string, string];
+    for (const written of [`${before}/graph.aType('${id}')`, `${before}/microsoft.graph.aType(id='${id}')`, `${before}/microsoft.graph.aType(%27${encodeURIComponent(id)}%27)`, `${before}('${id}')`, `${before}/microsoft.graph.aType/graph.other('${id}')`]) {
+      const r = read(graph('GET', `beta/${written}${after}`));
+      expect([written, r.acts, r.refused, r.accounts.map((a) => a.key), r.things.map((t) => decodeURIComponent(t.path))]).toEqual([written, true, null, thing ? [] : [id], thing ? [`v1.0/${decodeURIComponent(thing)}`] : []]);
+    }
+    for (const written of [`${before}('${id}','x')`, `${before}/graph.aType(%20'${id}'%20)`, `${before}('${id}')/graph.aType('other')`, `${before}/${id}/microsoft.graph.aType(id='other')`, `${before}/graph.aType('o''x')`, `${before}/graph.count('other')/graph.aType('${id}')`]) expect([written, graph('GET', `beta/${written}${after}`).ok]).toEqual([written, false]);
+  });
+  it('Microsoft: a person or a group with the id in brackets after a type name is changed by the id', () => {
+    const r = read(graph('POST', "v1.0/users/microsoft.graph.user('ana@corp.test')/sendMail", { body: {} }));
+    expect([r.path, r.refused, r.user, r.accounts]).toEqual(['v1.0/users/ana%40corp.test/sendMail', null, 'ana@corp.test', [{ key: 'ana@corp.test', kind: 'user', segment: 2 }]]);
+    expect(read(graph('DELETE', "v1.0/groups/graph.group('g1')/members/graph.user('a1')/$ref"))).toMatchObject({ path: 'v1.0/groups/g1/members/a1/$ref', group: 'g1', member: 'a1', refused: null });
+    for (const path of ["devices/graph.device('d1')", "planner/plans/graph.plannerPlan('p1')", "chats/graph.chat('c1')", "drives/graph.drive('b1')/items/i1", "subscriptions/graph.subscription('s1')", "users/a1/managedDevices/graph.managedDevice('d1')"]) expect([path, read(graph('DELETE', `v1.0/${path}`)).things.map((t) => t.id)]).toEqual([path, [/\('(\w+)/.exec(path)![1]]]);
+  });
+  it('Microsoft: a function after a collection is not an id', () => {
+    for (const path of ["users/microsoft.graph.delta(token='x')", "sites/graph.getAllSites(a='x')", "groups/graph.delta(token='x')"]) expect([path, read(graph('GET', `v1.0/${path}`))]).toEqual([path, expect.objectContaining({ acts: false, refused: null, ownersOnly: null, things: [] })]);
+    expect(read(graph('GET', "v1.0/chats/microsoft.graph.getAllMessages(model='A')")).ownersOnly).toContain('only an owner');
+  });
+  it.each(['solutions/backupRestore', 'solutions/backupRestore/protectionPolicies', 'solutions/backupRestore/exchangeProtectionPolicies/p1/mailboxProtectionUnits', 'solutions/backupRestore/driveProtectionUnits', 'solutions/backupRestore/restorePoints', 'solutions/migrations/crossTenantMigrationJobs',
+    'admin/cloudLicensing/allotments/a1/assignments', 'admin/appsAndServices/settings', 'copilot/admin/settings/limitedMode', "copilot/reports/getMicrosoft365CopilotUsageUserDetail(period='D7')", 'teamTemplates', 'planner/rosters/r1/members', 'governanceRoleAssignments', 'governanceResources/r1/roleDefinitions', 'programControlTypes',
+    'users/a1/cloudLicensing/usageRights'])('Microsoft: %s is nobody\'s mail, chats, files or keys', (path) => {
+    expect(read(graph('GET', `beta/${path}`))).toMatchObject({ acts: false, refused: null, ownersOnly: null, things: [] });
+  });
+  it('Microsoft: what is beneath those and names files, plans or messages is for an owner', () => {
+    for (const path of ['solutions/backupRestore/oneDriveForBusinessBrowseSessions', 'solutions/backupRestore/oneDriveForBusinessRestoreSessions/s1', 'solutions/approval/approvalItems', 'admin/exchange/tracing/messageTraces', 'messageTraces', 'privilegedApproval', 'security/subjectRightsRequests', 'copilot/admin/catalog/packages', 'planner']) expect([path, read(graph('GET', `beta/${path}`)).ownersOnly]).toEqual([path, expect.stringContaining('only an owner')]);
+    for (const [path, $expand] of [['solutions/backupRestore', 'restoreSessions'], ['teamwork', 'deletedChats'], ['planner/rosters/r1', 'plans($expand=tasks)']] as const) {
+      expect([path, read(graph('GET', `beta/${path}`, { query: { $expand } })).ownersOnly]).toEqual([path, expect.stringContaining('only an owner')]);
+      expect(read(graph('GET', `beta/${path}`)).ownersOnly).toBeNull();
+    }
+    for (const step of ['getCloudPcReviewStatus', 'getCloudPcRemoteActionResults']) expect(read(graph('GET', `beta/deviceManagement/managedDevices/d1/${step}`)).things).toEqual([]);
   });
   it('Microsoft: the name of a type before an id is not the id', () => {
     expect(read(graph('GET', 'v1.0/users/a1/todo/lists/l1/tasks/t1')).things).toEqual([]);

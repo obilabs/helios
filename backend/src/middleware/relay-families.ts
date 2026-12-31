@@ -421,6 +421,7 @@ export const SECRET_OF_A_DEVICE = /filevaultkey|localadminaccount|activationlock
 export const OPEN_OF_A_DEVICE = new Set([
   'devicecategory', 'devicecompliancepolicystates', 'deviceconfigurationstates', 'devicehealthscriptstates', 'windowsprotectionstate', 'users', 'detectedapps',
   'assignmentfilterevaluationstatusdetails', 'manageddevicemobileappconfigurationstates', 'securitybaselinestates', 'logcollectionrequests', 'cloudpcremoteactionresults',
+  'getcloudpcremoteactionresults', 'getcloudpcreviewstatus',
 ]);
 
 /**
@@ -430,7 +431,7 @@ export const OPEN_OF_A_DEVICE = new Set([
  */
 export const OPEN_OF_A_PERSON = new Set([
   'manager', 'directreports', 'transitivereports', 'sponsors', 'invitedby', 'memberof', 'transitivememberof', 'joinedteams', 'scopedrolememberof',
-  'owneddevices', 'registereddevices', 'devices', 'manageddevices', 'cloudpcs', 'ownedobjects', 'createdobjects', 'licensedetails', 'usagerights',
+  'owneddevices', 'registereddevices', 'devices', 'manageddevices', 'cloudpcs', 'ownedobjects', 'createdobjects', 'licensedetails', 'usagerights', 'cloudlicensing',
   'approleassignments', 'approleassignedresources', 'approleassignedto', 'getmembergroups', 'getmemberobjects', 'checkmembergroups', 'checkmemberobjects',
   'photo', 'photos', 'profile', 'extensions', 'presence', 'settings', 'followedsites', 'teamwork', 'employeeexperience', 'agreementacceptances',
   'manageddeviceappregistrations', 'managedappregistrations', 'mobileappintentandstates', 'mobileapptroubleshootingevents', 'devicemanagementtroubleshootingevents',
@@ -448,6 +449,7 @@ export const THEIR_OWN = new Set([
  * notes, tasks, files or recovery secrets: the directory, groups, teams,
  * SharePoint and the settings and reports of the organization. A read in an
  * area that is not here, and that does not name whose it is, is for an owner.
+ * An entry that ends with a slash is that address alone, without what is beneath it.
  */
 export const NOBODYS = new Set([
   // Directory
@@ -458,23 +460,30 @@ export const NOBODYS = new Set([
   'applications', 'applicationtemplates', 'serviceprincipals', 'oauth2permissiongrants', 'permissiongrants', 'approleassignments', 'policies', 'identity', 'identitygovernance',
   'identityprotection', 'identityproviders', 'riskdetections', 'riskyusers', 'authenticationmethodspolicy', 'authenticationmethodconfigurations', 'certificatebasedauthconfiguration',
   'agreements', 'agreementacceptances', 'auditlogs', 'reports', 'networkaccess', 'onpremisespublishingprofiles', 'privilegedaccess', 'privilegedroles', 'privilegedroleassignments',
-  'privilegedoperationevents', 'programs', 'programcontrols', 'accessreviews', 'accessreviewdecisions', 'businessflowtemplates', 'trustframework', 'tenantrelationships', 'monitoring',
+  'privilegedoperationevents', 'governanceresources', 'governanceroleassignments', 'governanceroleassignmentrequests', 'governanceroledefinitions', 'governancerolesettings', 'governancesubjects',
+  'programs', 'programcontrols', 'programcontroltypes', 'accessreviews', 'accessreviewdecisions', 'businessflowtemplates', 'trustframework', 'tenantrelationships', 'monitoring',
   'mobilitymanagementpolicies', 'datapolicyoperations', 'dataclassification', 'allowedvalues', 'functions', 'filteroperators',
   // Teams, SharePoint and what the organization shares
-  'teams', 'teamstemplates', 'teamtemplatedefinition', 'appcatalogs', 'sites', 'drive', 'termstore', 'storage', 'external', 'connections', 'places', 'print', 'education', 'employeeexperience',
+  'teams', 'teamstemplates', 'teamtemplates', 'teamtemplatedefinition', 'appcatalogs', 'sites', 'drive', 'termstore', 'storage', 'external', 'connections', 'places', 'print', 'education', 'employeeexperience',
   'search', 'bookingbusinesses', 'bookingcurrencies',
   // Devices
   'devicemanagement', 'deviceappmanagement',
   // Of these, only what is named
   'admin/sharepoint', 'admin/serviceannouncement', 'admin/people', 'admin/reportsettings', 'admin/edge', 'admin/microsoft365apps', 'admin/forms', 'admin/todo', 'admin/dynamics',
-  'admin/windows', 'admin/teams', 'admin/entra', 'admin/configurationmanagement',
+  'admin/windows', 'admin/teams', 'admin/entra', 'admin/configurationmanagement', 'admin/cloudlicensing', 'admin/appsandservices', 'copilot/admin/settings', 'copilot/reports',
   'communications/callrecords', 'communications/presences',
   'informationprotection/bitlocker', 'informationprotection/policy', 'informationprotection/sensitivitylabels', 'informationprotection/datalossprevention',
   'security/alerts', 'security/alerts_v2', 'security/incidents', 'security/securescores', 'security/securescorecontrolprofiles', 'security/identities', 'security/attacksimulation',
   'security/threatintelligence', 'security/labels', 'security/triggers', 'security/triggertypes', 'security/partner', 'security/rules', 'security/tiindicators', 'security/securityactions',
   'security/hostsecurityprofiles', 'security/usersecurityprofiles', 'security/domainsecurityprofiles', 'security/ipsecurityprofiles', 'security/filesecurityprofiles',
   'security/cloudappsecurityprofiles', 'security/informationprotection', 'security/datasecurityandgovernance', 'security/auditlog',
-  'solutions/bookingbusinesses', 'solutions/bookingcurrencies', 'solutions/businessscenarios',
+  'planner/rosters',
+  'solutions/bookingbusinesses', 'solutions/bookingcurrencies', 'solutions/businessscenarios', 'solutions/migrations',
+  // Backup: what is protected and until when. The sessions that browse or restore name files.
+  'solutions/backuprestore/', 'solutions/backuprestore/protectionpolicies', 'solutions/backuprestore/exchangeprotectionpolicies', 'solutions/backuprestore/onedriveforbusinessprotectionpolicies',
+  'solutions/backuprestore/sharepointprotectionpolicies', 'solutions/backuprestore/protectionunits', 'solutions/backuprestore/driveprotectionunits', 'solutions/backuprestore/mailboxprotectionunits',
+  'solutions/backuprestore/siteprotectionunits', 'solutions/backuprestore/driveinclusionrules', 'solutions/backuprestore/mailboxinclusionrules', 'solutions/backuprestore/siteinclusionrules',
+  'solutions/backuprestore/restorepoints', 'solutions/backuprestore/serviceapps', 'solutions/backuprestore/emailnotificationssetting',
   'teamwork/', 'teamwork/deletedteams', 'teamwork/teamsappsettings', 'teamwork/workforceintegrations', 'teamwork/devices', 'teamwork/teamtemplates',
 ]);
 

@@ -279,6 +279,7 @@ const GRAPH: Row[] = [
   ['DELETE planner/plans/p1', ['its owner']],
   ['POST users/ana@corp.test/calendar/getSchedule', ['ana@corp.test', 'bo@corp.test', 'room@corp.test'], { schedules: ['bo@corp.test', 'room@corp.test'] }],
   ['POST groups/g1/calendar/getSchedule', ['bo@corp.test'], { Schedules: ['bo@corp.test'] }],
+  ['POST groups/g1/calendar/getSchedule', ['bo@corp.test', 'cy@corp.test', 'di@corp.test'], { schedules: ['SMTP:bo@corp.test', 'Cy <cy@corp.test>', ' <smtp:di@corp.test> '] }],
   // Files and sites
   ['PATCH drives/b!1/items/i1', ['its owner'], { name: 'x' }],
   ['POST drives/b!1/items/i1/copy', ['its owner', 'its owner'], { parentReference: { driveId: 'b!2', id: 'f' } }],

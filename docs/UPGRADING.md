@@ -205,7 +205,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     eDiscovery, virtual events, and `POST /search/query` over mail or files), only
     an owner can make it. Profiles, groups, licences and sign-in activity, group
     and Teams content, shared mailboxes and SharePoint sites are read as before.
-  - `getSchedule` asks the rule about each person in `schedules`. A change
+    So are backup policies and restore points, cross-tenant migration jobs, cloud
+    licensing, Copilot settings and usage reports, Teams templates and Planner
+    rosters. Backup browse and restore sessions, approvals, message traces and the
+    Copilot package catalog are for an owner.
+  - Microsoft takes an id in brackets too, after a collection or a type name:
+    `/users('{id}')` and `/users/microsoft.graph.user('{id}')` are read as
+    `/users/{id}`. Brackets that do not hold one id answer 400 `refused_shape`.
+  - `getSchedule`, `getMailTips` and `findMeetingTimes` ask the rule about each
+    person they name, by any address the person has in Microsoft 365. A change
     notification (`/subscriptions`) is its resource's: the person's, the drive's
     or the chat's.
   - Devices: a change to a Microsoft Entra, Intune or ChromeOS device is held to
@@ -213,8 +221,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     are reads of local administrator passwords, BitLocker keys and FileVault keys;
     for a device of nobody, those are for an owner.
   - When Google or Microsoft asks to wait (429) while Helios reads an account, the
-    answer is that 429 with its `Retry-After`. A look-up that takes longer than ten
-    seconds answers 502 `lookup_failed`.
+    answer is that 429 with its `Retry-After`. The look-ups of one call share
+    fifteen seconds and end at the first that fails; after that the answer is 502
+    `lookup_failed`.
   - Suspending, archiving or deleting the account Helios connects to Google with,
     or taking its administrator role (`makeAdmin`), answers 409 `protected_admin`;
     the last owner or administrator 409

@@ -47,7 +47,7 @@ const THINGS: Record<string, string> = {
 };
 /** The areas of Graph that show many people's data at once. */
 const OF_EVERYONE = ['chats', 'chats/getAllMessages', 'chats/getAllRetainedMessages', 'communications/onlineMeetings', 'communications/onlineMeetings/getAllTranscripts', `communications/onlineMeetings/${SOME}/recordings`, 'admin/exchange/mailboxes', `admin/exchange/mailboxes/${SOME}/folders`,
-  'admin/exchange/tracing/messageTraces', `copilot/users/${SOME}/interactionHistory/getAllEnterpriseInteractions`, 'security/cases/ediscoveryCases', 'compliance/ediscovery/cases', 'privacy/subjectRightsRequests', 'teamwork/deletedChats', 'planner/buckets', `communications/calls/${SOME}/transcripts`, 'sites?$expand=drive', 'sites/getAllSites?$expand=drives($expand=root)', 'workbooks', 'somethingNew'];
+  'admin/exchange/tracing/messageTraces', 'solutions/backupRestore/oneDriveForBusinessRestoreSessions', 'solutions/backupRestore?$expand=browseSessions', 'solutions/approval/approvalItems', `copilot/users/${SOME}/interactionHistory/getAllEnterpriseInteractions`, 'security/cases/ediscoveryCases', 'compliance/ediscovery/cases', 'privacy/subjectRightsRequests', 'teamwork/deletedChats', 'planner/buckets', `communications/calls/${SOME}/transcripts`, 'sites?$expand=drive', 'sites/getAllSites?$expand=drives($expand=root)', 'workbooks', 'somethingNew'];
 /** What an administrator reads about anyone, an owner too: the directory. */
 const OPEN = ['', '?$select=id,displayName,assignedLicenses', '/manager', '/directReports', '/memberOf', '/transitiveMemberOf', '/licenseDetails', '/photo/$value', '/ownedDevices', '/registeredDevices', '/managedDevices', '/ownedObjects', '/joinedTeams', '/appRoleAssignments', '/presence', '/extensions'];
 
@@ -61,6 +61,7 @@ run('Every family, about an owner and about a colleague (real database)', () => 
     const { files, mobile } = relay.vendors;
     for (const whose of ['owner', 'member'] as const) {
       const { microsoft: id, email } = people[whose];
+      relay.vendors.microsoft.find((u) => u.id === id)!.proxyAddresses.push(`smtp:${whose}.other@${relay.domain}`);
       files.set(`drives/${whose}-onedrive`, { driveType: 'business', owner: { user: { id } } }).set(`sites/${whose}-site`, { id: `${whose}-site`, webUrl: `https://corp-my.sharepoint.example/personal/${whose}` })
         .set(`sites/${whose}-site/drive`, { driveType: 'business', owner: { user: { id } } }).set(`shares/${whose}-share/driveItem`, { id: 'plan-item', parentReference: { driveId: `${whose}-onedrive` } })
         .set(`chats/${whose}-chat/members`, { value: [{ userId: id }] }).set(`planner/plans/${whose}-plan`, { id: `${whose}-plan`, container: { type: 'user', containerId: id } }).set(`planner/tasks/${whose}-task`, { id: `${whose}-task`, planId: `${whose}-plan` }).set(`planner/buckets/${whose}-bucket`, { id: `${whose}-bucket`, planId: `${whose}-plan` })
@@ -105,7 +106,8 @@ run('Every family, about an owner and about a colleague (real database)', () => 
       await walk((whose) => {
         const { microsoft: id, upn } = people[whose];
         const persons = [`users/${id}`, `users/${upn}`, `users('${id}')`, `users(id='${id}')`, `users/microsoft.graph.user/${id}`, `users/graph.user/${id}`, `users/${id}/graph.user`, `users/${id}/microsoft.graph.user`, `directoryObjects/${id}/microsoft.graph.user`,
-          `directoryObjects/microsoft.graph.user/${id}`, `directoryObjects('${id}')/graph.user`];
+          `directoryObjects/microsoft.graph.user/${id}`, `directoryObjects('${id}')/graph.user`,
+          `users/microsoft.graph.user('${id}')`, `users/graph.user(id='${upn}')`, `directoryObjects/microsoft.graph.user('${id}')`, `users/graph.user('${id}')/graph.user`];
         return persons.flatMap((person, i) => OF_A_PERSON.filter((_own, j) => (whose === 'owner' ? i < 2 || (i + j) % 3 === 0 : j < 4)).map((own) => graph(`GET v1.0/${person}/${own}`)));
       });
     });
@@ -127,10 +129,10 @@ run('Every family, about an owner and about a colleague (real database)', () => 
         const id = `${whose}-${THINGS[area]}`, word = area.split('/').at(-1)!, before = area.slice(0, -word.length);
         const plain = BENEATH[area]!.map((more) => graph(`GET v1.0/${area}/${id}${more}`));
         const real = withRealIds(id);
-        const encoded = [`${area}/${encodeURIComponent(real)}`, `${area}('${real}')`, `${before}${word}/microsoft.graph.aType/${id}`, `${area}/${id}/graph.aType`];
-        const within = area === 'drives' ? [`groups/${GROUP}/drives/${id}`, `sites/team-site/drives/${id}`, `users/${relay.member.microsoft}/drives/${id}`, `sites/team-site/drives('${real}')`]
-          : area === 'sites' ? [`groups/${GROUP}/sites/${id}`, `sites/team-site/sites/${id}`] : area === 'chats' ? [`users/${relay.member.microsoft}/chats/${id}`]
-            : area === 'deviceManagement/managedDevices' ? [`users/${relay.member.microsoft}/managedDevices/${id}`] : area === 'planner/tasks' ? ['planner/buckets/member-bucket/tasks/', 'planner/plans/member-plan/tasks/'].map((at) => `${at}${id}`) : [];
+        const encoded = [`${area}/${encodeURIComponent(real)}`, `${area}('${real}')`, `${before}${word}/microsoft.graph.aType/${id}`, `${before}${word}/microsoft.graph.aType('${real}')`, `${before}${word}/graph.aType(id='${encodeURIComponent(real)}')`, `${area}/${id}/graph.aType`];
+        const within = area === 'drives' ? [`groups/${GROUP}/drives/${id}`, `sites/team-site/drives/${id}`, `users/${relay.member.microsoft}/drives/${id}`, `sites/team-site/drives('${real}')`, `sites/team-site/drives/microsoft.graph.drive('${real}')`]
+          : area === 'sites' ? [`groups/${GROUP}/sites/${id}`, `sites/team-site/sites/${id}`] : area === 'chats' ? [`users/${relay.member.microsoft}/chats/${id}`, `users/${relay.member.microsoft}/chats/microsoft.graph.chat('${real}')`]
+            : area === 'deviceManagement/managedDevices' ? [`users/${relay.member.microsoft}/managedDevices/${id}`, `users/${relay.member.microsoft}/managedDevices/microsoft.graph.managedDevice('${real}')`] : area === 'planner/tasks' ? ['planner/buckets/member-bucket/tasks/', 'planner/plans/member-plan/tasks/'].map((at) => `${at}${id}`) : [];
         const last = BENEATH[area]!.at(-1)!;
         return [...plain, ...[...encoded, ...within].flatMap((at) => [last, BENEATH[area]![2]!].map((more) => graph(`GET beta/${at}${more}`)))];
       });
@@ -152,12 +154,28 @@ run('Every family, about an owner and about a colleague (real database)', () => 
         graph(`POST v1.0/users/${relay.member.microsoft}/findMeetingTimes`, { attendees: [{ emailAddress: { address: people[whose].upn } }] }), graph(`POST v1.0/users/${relay.member.microsoft}/managedDevices/executeAction`, { actionName: 'wipe', deviceIds: [`${whose}-pc`] }),
         graph(`POST v1.0/users/${relay.member.microsoft}/getMailTips`, { EmailAddresses: [people[whose].upn], MailTipsOptions: 'automaticReplies' }),
         graph('POST v1.0/deviceManagement/managedDevices/microsoft.graph.executeAction', { actionName: 'wipe', deviceIds: [`${whose}-pc`] }), graph(`GET v1.0/users/${relay.member.microsoft}/followedSites/${whose}-site/drive/root/children`)]);
+      await walk((whose) => {
+        const real = (kind: string) => withRealIds(`${whose}-${kind}`);
+        return [graph(`DELETE v1.0/devices/microsoft.graph.device('${real('pc')}')`), graph(`PATCH v1.0/planner/plans/microsoft.graph.plannerPlan('${real('plan')}')`, { title: 'x' }), graph(`POST v1.0/chats/graph.chat('${real('chat')}')/messages`, {}), graph(`DELETE v1.0/drives/graph.drive('${real('onedrive')}')/items/plan-item`),
+          graph(`DELETE v1.0/subscriptions/graph.subscription('${real('event')}')`), graph(`POST v1.0/users/${relay.member.microsoft}/managedDevices/graph.managedDevice('${real('pc')}')/wipe`, {}), graph(`POST v1.0/users/graph.user('${people[whose].microsoft}')/sendMail`, {}), graph(`PATCH v1.0/users/graph.user('${people[whose].upn}')`, { department: 'x' })];
+      });
+    });
+    it('whose calendar or mail settings are asked for, by any of their addresses', async () => {
+      const at = relay.member.microsoft;
+      await walk((whose) => {
+        const other = `${whose}.other@${relay.domain}`;
+        return [...[other, other.toUpperCase(), `smtp:${other}`, `SMTP:${other}`, `<${other}>`, `Someone <${other}>`, people[whose].microsoft].map((name) => graph(`POST v1.0/users/${at}/calendar/getSchedule`, { schedules: [relay.member.upn, name] })),
+          graph(`POST v1.0/users/${at}/findMeetingTimes`, { attendees: [{ emailAddress: { address: other } }] }), graph(`POST v1.0/users/${at}/getMailTips`, { EmailAddresses: [`smtp:${other}`] })];
+      });
+      const outside = await sendAll([graph(`POST v1.0/users/${at}/calendar/getSchedule`, { schedules: ['someone@elsewhere.example', `team@${relay.domain}`] })]);
+      expect(outside.kept).toEqual([]);
+      expect((await sendAll([graph(`POST v1.0/users/${at}/calendar/getSchedule`, { schedules: ['two@corp.example three@corp.example'] })])).went).toEqual([]);
     });
     it('notifications about each of these', async () => {
       await walk((whose) => {
         const id = people[whose].microsoft;
-        const paths = [...['messages', "mailFolders('inbox')/messages", 'events', 'contacts', 'drive/root', 'chats/getAllMessages', 'onlineMeetings/getAllTranscripts'].flatMap((own) => [`users/${id}/${own}`, `/users('${id}')/${own}`, `users/graph.user/${id}/${own}`]),
-          `drives/${whose}-onedrive/root`, `/drives('${withRealIds(`${whose}-onedrive`)}')/root`, `users/${relay.member.microsoft}/drives/${whose}-onedrive/root`, `sites/${whose}-site/lists/${SOME}`, `chats/${whose}-chat/messages`, `chats('${withRealIds(`${whose}-chat`)}')/messages`, `chats/${whose}-chat/members`];
+        const paths = [...['messages', "mailFolders('inbox')/messages", 'events', 'contacts', 'drive/root', 'chats/getAllMessages', 'onlineMeetings/getAllTranscripts'].flatMap((own) => [`users/${id}/${own}`, `/users('${id}')/${own}`, `users/graph.user/${id}/${own}`, `users/graph.user('${id}')/${own}`]),
+          `drives/${whose}-onedrive/root`, `/drives('${withRealIds(`${whose}-onedrive`)}')/root`, `users/${relay.member.microsoft}/drives/${whose}-onedrive/root`, `sites/${whose}-site/lists/${SOME}`, `chats/${whose}-chat/messages`, `chats('${withRealIds(`${whose}-chat`)}')/messages`, `chats/graph.chat('${withRealIds(`${whose}-chat`)}')/messages`, `drives/graph.drive('${withRealIds(`${whose}-onedrive`)}')/root`, `chats/${whose}-chat/members`];
         return [...paths.map((resource) => graph('POST v1.0/subscriptions', { resource, changeType: 'updated' })), graph(`PATCH v1.0/subscriptions/${whose}-event`, { expirationDateTime: 'x' }), graph(`DELETE v1.0/subscriptions/${whose}-event`)];
       });
       expect((await sendAll(['chats/getAllMessages', 'communications/onlineMeetings/getAllRecordings', 'chats', 'somethingNew', `groups/${GROUP}/members/${relay.owner.microsoft}/messages`].map((resource) => graph('POST v1.0/subscriptions', { resource, changeType: 'updated' })))).went).toEqual([]);
@@ -166,7 +184,7 @@ run('Every family, about an owner and about a colleague (real database)', () => 
       expect((await sendAll(OF_EVERYONE.map((path) => graph(`GET beta/${path}`)))).went).toEqual([]);
       const { kept } = await sendAll([...OPEN.map((more) => graph(`GET v1.0/users/${relay.owner.microsoft}${more}`)), ...[`groups/${GROUP}/drive/root/children`, `groups/${GROUP}/threads`, `teams/${GROUP}/channels/sales-channel/messages`, 'drives/sales-library/root', 'sites/team-site/lists', 'sites?search=x',
         'places/microsoft.graph.room', 'reports/getOffice365ActiveUserDetail(period=\'D7\')', 'auditLogs/directoryAudits', 'identity/conditionalAccess/policies', 'security/alerts_v2', 'devices/owner-pc', 'deviceManagement/managedDevices', 'deviceManagement/managedDevices/owner-pc',
-        'directory/deviceLocalCredentials', 'informationProtection/bitlocker/recoveryKeys', 'solutions/bookingBusinesses', 'communications/callRecords', 'print/printers', 'education/classes', 'admin/sharepoint/settings', 'policies/authorizationPolicy'].map((path) => graph(`GET v1.0/${path}`))]);
+        'directory/deviceLocalCredentials', 'informationProtection/bitlocker/recoveryKeys', 'solutions/bookingBusinesses', 'solutions/backupRestore/protectionPolicies', 'admin/cloudLicensing/allotments', 'copilot/admin/settings/limitedMode', 'governanceRoleAssignments', 'planner/rosters/x1/members', 'communications/callRecords', 'print/printers', 'education/classes', 'admin/sharepoint/settings', 'policies/authorizationPolicy'].map((path) => graph(`GET v1.0/${path}`))]);
       expect(kept).toEqual([]);
     });
   });

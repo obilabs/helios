@@ -14,7 +14,7 @@ import { checkProxyTargets, holdsOwner, linkedAccounts } from '../lib/account-gu
 import { inParallel } from '../lib/in-parallel.js';
 import { asMicrosoftAccountId, readGoogleAccount, readGoogleAccountAt, asGoogleAccountId, readMicrosoftAccount } from '../lib/vendor-account.js';
 import { isAPersons, RELAYED_RENAME, RENAMES_THE_ADMIN, renames, type AccountNames } from './relayed-rename.js';
-import { fromGraphAccountNames, GRAPH_ACCOUNT_NAMES_SELECT } from '../lib/microsoft-graph-user.js';
+import { fromGraphAccountNames, GRAPH_ACCOUNT_NAMES_SELECT, graphAddressFilter } from '../lib/microsoft-graph-user.js';
 import { assertAccountIsNotTheAdmin } from '../services/admin-protection.js';
 import type { PlatformSource } from '../lib/person-store.js';
 import type { Belongs } from './relay-families.js';
@@ -64,16 +64,22 @@ const GONE = 404;
 const BUSY = 429;
 /** Accounts read at the vendor at the same time, for a call that names several. */
 const READS_AT_ONCE = 10;
-/** How long a look-up may take. */
-const LOOK_UP_MS = 10_000;
+/** How long the look-ups of one call may take together. */
+const LOOK_UPS_MS = 15_000;
 const CALENDARS = /@(?:[a-z0-9.-]+\.)?calendar\.google\.com$/i;
 
-/** The answer of a look-up, or an error when it takes too long. */
-async function inTime<T>(answer: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([answer, new Promise<never>((_done, fail) => { timer = setTimeout(() => fail(new Error('No answer in time')), LOOK_UP_MS); })]);
-  } finally { clearTimeout(timer); }
+/** Runs the look-ups of one call: each gets what is left of the time they share, and none starts after it. */
+function sharedTime() {
+  const end = Date.now() + LOOK_UPS_MS;
+  return async <T>(lookUp: () => Promise<T>): Promise<T> => {
+    const late = () => new Error('No answer in time');
+    const left = end - Date.now();
+    if (left <= 0) throw late();
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([lookUp(), new Promise<never>((_done, fail) => { timer = setTimeout(() => fail(late()), left); })]);
+    } finally { clearTimeout(timer); }
+  };
 }
 
 /** The vendor's own answer, on record as when the call itself had got it. */
@@ -86,8 +92,9 @@ export async function decideRelayed(
   reading: RelayReading, call: { actor: string | null; organizationId: string | undefined; body: unknown; vendor: RelayVendor },
 ): Promise<RelayDecision> {
   const { actor, organizationId, body } = call;
-  const vendor: RelayVendor = { ...call.vendor, read: (path, query) => inTime(call.vendor.read(path, query)) };
-  const google = vendor.google;
+  const inTime = sharedTime();
+  const google = call.vendor.google && { ...call.vendor.google, isOutside: (address: string) => inTime(() => call.vendor.google!.isOutside(address)).catch(() => false) };
+  const vendor: RelayVendor = { ...call.vendor, read: (path, query) => inTime(() => call.vendor.read(path, query)), ...(google ? { google } : {}) };
   const vendorName = google ? 'Google Workspace' : 'Microsoft 365';
 
   // Everyone the call is about: the account Google acts as, then those it names.
@@ -122,9 +129,17 @@ export async function decideRelayed(
   let ownersOnly = reading.ownersOnly;
   // An owner may change anyone's file in Google Drive; elsewhere what cannot be read is not changed.
   const things = reading.family?.path.startsWith('drive/') && await holdsOwner(actor) ? [] : reading.things;
-  const whose = await inParallel(things, READS_AT_ONCE, ({ path, id, of }) => holdersOf(vendor, of.at?.(path, id) ?? path, of, of.ownersOnly));
+  // Nothing is sent when one cannot be read, so the first of those ends the reading.
+  let stopped: RelayDecision | null = null;
+  const whose: Known[] = [];
+  await inParallel(things, READS_AT_ONCE, async ({ path, id, of }) => {
+    if (stopped !== null) return;
+    const holders = await holdersOf(vendor, of.at?.(path, id) ?? path, of, of.ownersOnly);
+    if ('names' in holders) whose.push(holders);
+    else stopped ??= holders.no === null ? unread(`Helios could not read whose this is from ${vendorName}, so nothing was done (${holders.why}). Try again.`) : asAnswered(holders.no);
+  });
+  if (stopped !== null) return stopped;
   for (const holders of whose) {
-    if ('no' in holders) return holders.no === null ? unread(`Helios could not read whose this is from ${vendorName}, so nothing was done (${holders.why}). Try again.`) : asAnswered(holders.no);
     ownersOnly ??= holders.unknown ?? null;
     const no = await refused(holders.names, false);
     if (no) return no;
@@ -133,7 +148,7 @@ export async function decideRelayed(
     for (const key of byId.length > 0 ? byId : holders.names) ask({ key, kind: 'member' });
   }
   // What is not in a shared drive is the account's Google acts as.
-  if (reading.ofSubject && !google?.actingAs && !(whose.length > 0 && whose.every((holders) => 'names' in holders && holders.names.length === 0))) {
+  if (reading.ofSubject && !google?.actingAs && !(whose.length > 0 && whose.every((holders) => holders.names.length === 0))) {
     const no = await refused([google?.adminEmail ?? ''], false);
     if (no) return no;
     ask({ key: null, kind: 'user' });
@@ -162,8 +177,6 @@ export async function decideRelayed(
     if (!reads.has(name)) reads.set(name, google ? googleAccount(vendor, key) : microsoftAccount(vendor, account, key, reading.names.some(({ of }) => of === 'local')));
     return reads.get(name)!;
   };
-  // Nothing is sent when one cannot be read, so the first of those ends the reading.
-  let stopped: RelayDecision | null = null;
   await inParallel(toRead, READS_AT_ONCE, async (a) => {
     if (stopped !== null) return;
     const read = await readOf(a);
@@ -219,7 +232,8 @@ const valuesOf = (data: unknown, field: string): unknown[] => field.split('.').r
 }), [data]);
 
 /** Whose something is (relay-families.ts, Belongs). `no`: it could not be read, or the vendor's own answer. */
-type Holders = { names: string[]; /** Why only an owner may go on: it is not known whose it is. */ unknown?: string } | { no: VendorAnswer | null; why: string };
+interface Known { names: string[]; /** Why only an owner may go on: it is not known whose it is. */ unknown?: string }
+type Holders = Known | { no: VendorAnswer | null; why: string };
 
 async function holdersOf(vendor: RelayVendor, path: string, of: Belongs, ownersOnly?: string): Promise<Holders> {
   let answer: VendorAnswer;
@@ -291,8 +305,18 @@ async function microsoftAccount(vendor: RelayVendor, account: NamedAccount, key:
   const unread = (why: string): Lookup => ({ found: 'unread', message: `Helios could not read this account from Microsoft 365, so nothing was done (${why}). Try again.` });
   const deleted = account.kind === 'deleted';
   let answer: VendorAnswer;
+  const $select = `${GRAPH_ACCOUNT_NAMES_SELECT}${withIdentities ? ',identities' : ''}`;
   try {
-    answer = await vendor.read(`v1.0/${deleted ? 'directory/deletedItems' : 'users'}/${encodeURIComponent(key)}`, deleted ? {} : { $select: `${GRAPH_ACCOUNT_NAMES_SELECT}${withIdentities ? ',identities' : ''}` });
+    if (account.anyAddress && !asMicrosoftAccountId(key)) {
+      // users/{address} finds an account by its sign-in name only.
+      const { status, data, ...rest } = await vendor.read('v1.0/users', { $filter: graphAddressFilter('user', key), $select });
+      const all = (data as { value?: unknown } | null)?.value;
+      if (status < 400 && !Array.isArray(all)) return unread('the answer does not say');
+      if (Array.isArray(all) && all.length > 1) return unread('more than one account has this address');
+      answer = status >= 400 ? { status, data, ...rest } : Array.isArray(all) && all[0] ? { status, data: all[0] } : { status: GONE, data: null };
+    } else {
+      answer = await vendor.read(`v1.0/${deleted ? 'directory/deletedItems' : 'users'}/${encodeURIComponent(key)}`, deleted ? {} : { $select });
+    }
   } catch { return unread('Microsoft 365 did not answer'); }
   if (answer.status === GONE) return { found: 'no', answer };
   if (answer.status === BUSY) return { found: 'busy', answer };
