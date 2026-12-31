@@ -31,6 +31,7 @@ run('Ordinary calls through the relays (real database)', () => {
     const unsynced = relay.atVendors('unsynced');
     const unsyncedLeaver = relay.atVendors('unsynced-leaver');
     vendors.mobile.set('phone-1', [member.email]);
+    vendors.files.set('drives/member-onedrive', { id: 'member-onedrive', driveType: 'business', owner: { user: { id: member.microsoft } } });
     const group = randomUUID();
     const role = randomUUID();
     const device = randomUUID();

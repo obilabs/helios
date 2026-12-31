@@ -46,6 +46,16 @@ describe('an address without one plain reading is not passed on', () => {
       expect(new URL(`https://vendor.example/${r.path}`).pathname).toBe(`/${path}`);
     }
   });
+
+  it('an address the library would write another way is not passed on, for a read of anything too', () => {
+    for (const path of ['v1.0/things/"x"', 'v1.0/things/<x>', 'v1.0/things/zo\u00eb']) expect([path, graph('GET', path).ok]).toEqual([path, false]);
+  });
+
+  it('nor is a notification whose resource has dot segments', () => {
+    for (const resource of ['groups/../users/ana@corp.test/messages', 'users/ana@corp.test/%2e%2e/ben@corp.test/messages']) {
+      expect(read(graph('POST', 'v1.0/subscriptions', { body: { resource } })).refused).not.toBeNull();
+    }
+  });
 });
 
 describe('letter case', () => {

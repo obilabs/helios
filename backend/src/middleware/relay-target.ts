@@ -96,15 +96,19 @@ export async function decideRelayed(
 
   // A thing that belongs to people: whose it is.
   if (reading.entity) {
-    const { path, holds } = reading.entity;
+    const { holds = [], nobodys, someones } = reading.family!;
     let answer: VendorAnswer;
-    try { answer = await vendor.read(path); } catch { return unread(`Helios could not read whose this is from ${vendorName}, so nothing was done. Try again.`); }
+    try { answer = await vendor.read(reading.entity.path); } catch { return unread(`Helios could not read whose this is from ${vendorName}, so nothing was done. Try again.`); }
     if (answer.status === GONE) return notThere(answer);
     const data = answer.data as Record<string, unknown> | null;
-    if (answer.status >= 400 || !data || typeof data !== 'object' || !holds.some((field) => field in data)) {
+    const readable = answer.status < 400 && !!data && typeof data === 'object';
+    const free = readable ? nobodys?.(data) : undefined;
+    const owners = readable && !free ? holds.flatMap((field) => fieldAt(data, field)).filter((v): v is string => typeof v === 'string' && v.trim() !== '') : [];
+    if (free === false && someones) return { ok: false, status: 400, code: 'refused_shape', message: someones, reason: 'someones-site' };
+    // Where one can be nobody's the vendor says so; elsewhere an empty field does.
+    if (!readable || (nobodys ? !free && owners.length === 0 : !holds.some((field) => field in data))) {
       return unread(`Helios could not read whose this is from ${vendorName}, so nothing was done. Try again.`);
     }
-    const owners = holds.flatMap((field) => data[field]).filter((v): v is string => typeof v === 'string' && v.trim() !== '');
     for (const key of owners) {
       const no = await refused([key], false);
       if (no) return no;
@@ -148,6 +152,10 @@ export async function decideRelayed(
   }
   return { ok: true, ...withIds(reading, body, ids), userKeys, memberKey: (member && ids.get(member)) ?? typed.memberKey, accountIds: [...new Set(ids.values())] };
 }
+
+/** The value of a field, with a dot between levels. */
+const fieldAt = (data: unknown, field: string): unknown =>
+  field.split('.').reduce<unknown>((at, name) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[name] : undefined), data);
 
 /** A refusal when this is the account Helios connects to Google with. */
 function theAdmin(id: string, addresses: string[], adminEmail: string): RelayDecision | null {

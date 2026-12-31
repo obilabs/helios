@@ -46,8 +46,8 @@ export interface RelayReading {
   acts: boolean;
   /** The accounts named, the one the call is mostly about first. */
   accounts: NamedAccount[];
-  /** Something that belongs to people, to be read first: its address, and the fields that say whose it is. */
-  entity: { path: string; holds: string[] } | null;
+  /** Something that belongs to people, to be read first: its address. The family says how to tell whose it is. */
+  entity: { path: string } | null;
   /** The call takes the access of the account in the path away. */
   removesAccess: boolean;
   group: string | null;
@@ -63,6 +63,7 @@ export interface RelayReading {
 export type RelayReadingResult = ({ ok: true } & RelayReading) | { ok: false; message: string };
 
 const PLAIN_PATH = 'This path shape is not passed on. Use a plain path.';
+const BY_ITS_ID = 'Name the site or drive by its own id: /sites/{id} or /drives/{id}. Reading /sites/{host}:/{path} gives the id of a site.';
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const CHANGES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const WITH_BODY = new Set(['POST', 'PUT', 'PATCH']);
@@ -320,6 +321,8 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
     if (family && provider === 'microsoft') {
       const beyond = graphWords(segments.slice(found!.restAt));
       if (beyond.some((word) => LEADS_TO_PEOPLE.has(word))) refuse(NOT_LISTED);
+      // From one site to another, or to a drive of it.
+      if (family.path.includes('sites/{entity}') && beyond.some((word) => /^(sites|drives|getbypath)$/.test(word))) refuse(BY_ITS_ID);
       const lists = WITH_BODY.has(method) && body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body) : [];
       const list = lists.find((name) => PEOPLE_IN_BODY.has(baseName(name)) && !family.body?.some((b) => b.startsWith(`${fieldName(name)}[]`)));
       if (list) refuse(`${list} is not passed on. Create or change the group, then add each member with groups/{id}/members/$ref.`);
@@ -349,7 +352,11 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
       if (name === 'user') reading.user = text;
       if (name === 'member') reading.member = text;
       if (!judged) continue;
-      if (name === 'entity') reading.entity = { path: addressOf(sent.slice(0, at + 1)), holds: family.holds ?? [] };
+      if (name === 'entity') {
+        reading.entity = { path: addressOf(sent.slice(0, at + 1)) };
+        // {host}:/{path}: goes on over several parts.
+        if (text.includes(':')) refuse(BY_ITS_ID);
+      }
       const kind = KIND_OF[name];
       if (!kind) continue;
       const self = provider === 'google' && (/^me$/i.test(text) || (kind === 'calendar' && /^primary$/i.test(text)));

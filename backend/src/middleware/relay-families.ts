@@ -15,7 +15,8 @@
  *   {deleted}   an account deleted at Microsoft that can still be restored
  *   {calendar}  a calendar; a person's own has their address as its id
  *   {entity}    something that belongs to people: it is read first, and
- *               `holds` names the fields that say whose it is
+ *               `holds` names the fields that say whose it is (a dot between
+ *               levels)
  *   {group}     a group
  *   {any}       anything else, naming nobody
  *   a|b         one of these words
@@ -45,6 +46,13 @@ export interface RelayFamily {
   mayBeGone?: true;
   /** For {entity}: its fields that name accounts. */
   holds?: string[];
+  /**
+   * For {entity}, where some belong to nobody: whether this one does, from what
+   * was read. `undefined` when that does not say.
+   */
+  nobodys?: (read: Record<string, unknown>) => boolean | undefined;
+  /** For {entity}: said for one that is someone's when `holds` cannot say whose. */
+  someones?: string;
   /** Changes are not passed on, and what to do instead. */
   refused?: string;
 }
@@ -132,12 +140,31 @@ const OF_A_GROUP = [
 const REMOVE_A_ROLE = 'A role assignment does not say whose it is. Take the role away with DELETE /directoryRoles/{id}/members/{user}/$ref.';
 const BY_GRANT = 'This does not say whose access it is. Use /users/{id}/appRoleAssignments/{id}, or the Microsoft Entra admin center.';
 
+/**
+ * A OneDrive is its owner's; a document library is a site's. Microsoft says
+ * which in driveType.
+ */
+const OF_A_DRIVE: Pick<RelayFamily, 'holds' | 'nobodys'> = {
+  holds: ['owner.user.id', 'owner.user.email'],
+  nobodys: (drive) => (typeof drive['driveType'] === 'string' ? drive['driveType'] === 'documentLibrary' : undefined),
+};
+/** The site behind someone's OneDrive is theirs (isPersonalSite; its address is beneath /personal/). */
+const OF_A_SITE: Pick<RelayFamily, 'nobodys' | 'someones'> = {
+  nobodys: (site) => {
+    if (site['isPersonalSite'] === true) return false;
+    const at = typeof site['webUrl'] === 'string' && URL.canParse(site['webUrl']) ? new URL(site['webUrl']) : null;
+    return at ? !/^\/personal\//i.test(at.pathname) : undefined;
+  },
+  someones: 'This site is someone\'s OneDrive. Use /users/{id}/drive.',
+};
+
 /** Written without the version (v1.0 or beta), which comes first. */
 export const GRAPH_FAMILIES: RelayFamily[] = [
   // People
   { path: 'users' },
   { path: 'users/validateProperties|validatePassword' },
   { path: 'users/{user}', body: ['id'], itself: true },
+  { path: 'users/{user}/drives/{entity}/**', ...OF_A_DRIVE },
   { path: `users/{user}/${OF_A_USER}/**` },
   { path: 'users/{user}/manager|sponsors/$ref' },
   { path: 'users/{user}/sponsors/{any}/$ref' },
@@ -156,6 +183,8 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'groups/{group}/team/members', body: ['user@bind'], required: true },
   { path: 'groups/{group}/team/members/{entity}', holds: ['userId', 'email'] },
   { path: 'groups/{group}/appRoleAssignments/**', body: ['principalId'] },
+  { path: 'groups/{group}/drives/{entity}/**', ...OF_A_DRIVE },
+  { path: 'groups/{group}/sites/{entity}/**', ...OF_A_SITE },
   { path: `groups/{group}/${OF_A_GROUP}/**` },
   // Directory objects, whatever their kind
   { path: 'directoryObjects/getByIds|validateProperties|getAvailableExtensionProperties' },
@@ -222,10 +251,16 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'deviceManagement/managedDevices/{entity}/**', holds: ['userId', 'userPrincipalName'] },
   { path: 'deviceManagement/deviceConfigurations|deviceCompliancePolicies|deviceCategories|configurationPolicies|deviceManagementScripts/**' },
   { path: 'deviceManagement/**', refused: 'Change this in the Microsoft Intune admin center.' },
+  // Files and sites
+  { path: 'drives/{entity}/**', ...OF_A_DRIVE },
+  { path: 'sites' },
+  { path: 'sites/{any}/drives/{entity}/**', ...OF_A_DRIVE },
+  { path: 'sites/{entity}/**', ...OF_A_SITE },
+  { path: 'shares/**', refused: 'A sharing link does not say whose file it is. Use /drives/{id}/items/{id}; reading /shares/{id}/driveItem gives both.' },
   // Naming nobody
   { path: 'me/**' },
   { path: 'contacts|contracts|organization|domains|subscribedSkus|schemaExtensions|groupSettings|groupSettingTemplates|groupLifecyclePolicies/**' },
-  { path: 'drives|sites|shares|places|planner|search|external|connections|workbooks|storage|termStore/**' },
+  { path: 'places|planner|search|external|connections|workbooks|storage|termStore/**' },
   { path: 'appCatalogs|deviceAppManagement|admin|print|policies|identityProviders|authenticationMethodsPolicy|certificateBasedAuthConfiguration|teamsTemplates/**' },
   // Not passed on
   { path: '$batch', refused: 'Microsoft Graph $batch is not passed on. Send each call on its own.' },

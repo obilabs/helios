@@ -41,6 +41,13 @@ run('Relayed calls and the target rule (real database)', () => {
     relay.vendors.google.find((u) => u.id === member.google)!.aliases.push(colleague);
     relay.vendors.microsoft.find((u) => u.id === owner.microsoft)!.userPrincipalName = msBoss;
     relay.vendors.microsoft.find((u) => u.id === member.microsoft)!.userPrincipalName = colleague;
+    relay.vendors.files.set('drives/owner-onedrive', { driveType: 'business', owner: { user: { id: owner.microsoft, displayName: 'O' } } })
+      .set('drives/boss-onedrive', { driveType: 'business', owner: { user: { email: msBoss } } })
+      .set('drives/nameless', { driveType: 'business', owner: { user: { displayName: 'O' } } })
+      .set('drives/owner-library', { driveType: 'documentLibrary', owner: { user: { id: owner.microsoft } } })
+      .set('sites/personal', { webUrl: 'https://corp-my.sharepoint.example/personal/boss' })
+      .set('sites/personal-by-flag', { isPersonalSite: true, webUrl: 'https://corp.sharepoint.example/x' })
+      .set('sites/nameless', { id: 'x' });
     relay.vendors.mobile.set('owner-phone', [boss]).set('member-phone', [colleague]);
   });
   beforeEach(async () => { relay.vendors.clear(); relay.state.domains = [relay.domain]; await connectAs(relay.connected.email); });
@@ -85,12 +92,33 @@ run('Relayed calls and the target rule (real database)', () => {
     ['a role assignment', () => graph(admin, 'POST v1.0/roleManagement/directory/roleAssignments', { principalId: owner.microsoft })],
     ['the directory object', () => graph(admin, `DELETE v1.0/directoryObjects/${owner.microsoft.toUpperCase()}`)],
     ['the id in braces', () => graph(admin, `PATCH v1.0/users/%7B${owner.microsoft}%7D`, { department: 'x' })],
+    ['a file in their OneDrive', () => graph(admin, 'PATCH v1.0/drives/owner-onedrive/items/i1', { name: 'x' })],
+    ['a OneDrive that gives their address', () => graph(admin, 'DELETE v1.0/drives/boss-onedrive/items/i1')],
+    ['a OneDrive named beneath a site', () => graph(admin, 'POST v1.0/sites/team-site/drives/owner-onedrive/items/i1/invite', {})],
     ['mail notifications', () => graph(admin, 'POST v1.0/subscriptions', { resource: `users/${msBoss}/messages` })],
   ];
   it.each(GRAPH_ON_OWNER)('Microsoft: %s on an owner is refused for an administrator', async (_what, call) => {
     const r = await call();
     expect(answer(r)).toEqual([403, 'owner_only']);
-    expect(r.sent.filter((s) => !/^GET .*\/users\/[^/]+$/.test(`${s.method} ${new URL(s.url).pathname}`))).toEqual([]);
+    expect(r.sent.filter((s) => !/^GET .*\/(users|drives)\/[^/]+$/.test(`${s.method} ${new URL(s.url).pathname}`))).toEqual([]);
+  });
+
+  it('Microsoft: a document library and a team site are nobody\'s; someone\'s OneDrive site is changed beneath the person', async () => {
+    const library = await graph(admin, 'PATCH v1.0/drives/owner-library/items/i1', { name: 'x' });
+    expect(went(library)).toEqual(['GET v1.0/drives/owner-library', 'PATCH v1.0/drives/owner-library/items/i1']);
+    const site = await graph(admin, 'POST v1.0/sites/team-site/lists', { displayName: 'x' });
+    expect(went(site)).toEqual(['GET v1.0/sites/team-site', 'POST v1.0/sites/team-site/lists']);
+    for (const id of ['personal', 'personal-by-flag']) {
+      const r = await graph(admin, `POST v1.0/sites/${id}/lists`, { displayName: 'x' });
+      expect([...answer(r), changes(r)]).toEqual([400, 'refused_shape', []]);
+      expect(r.body.error.message).toContain('/users/{id}/drive');
+    }
+    for (const call of ['PATCH v1.0/drives/nameless/items/i1', 'POST v1.0/sites/nameless/lists']) {
+      const r = await graph(owner, call, {});
+      expect([...answer(r), changes(r)]).toEqual([502, 'lookup_failed', []]);
+    }
+    const gone = await graph(owner, 'PATCH v1.0/drives/none/items/i1', {});
+    expect([gone.status, changes(gone)]).toEqual([404, []]);
   });
 
   it('the owner does the same', async () => {

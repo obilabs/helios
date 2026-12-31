@@ -33,6 +33,11 @@ export function relayVendors() {
   const deleted: RelayMicrosoftUser[] = [];
   /** Mobile devices at Google: the resource id, and the addresses of the people on it. */
   const mobile = new Map<string, string[]>();
+  /** Drives and sites at Microsoft, by their address: what a read of one gives. */
+  const files = new Map<string, Record<string, unknown>>([
+    ['drives/library', { id: 'library', driveType: 'documentLibrary', owner: { group: { id: 'g1', displayName: 'Sales' } } }],
+    ['sites/team-site', { id: 'team-site', webUrl: 'https://corp.sharepoint.example/sites/sales' }],
+  ]);
   /** Answers given instead of the usual one: the first whose test matches `METHOD url`. */
   const instead: Array<{ when: RegExp; answer: Answer | 'no answer' }> = [];
   const tokens = new Map<string, { subject: string; scopes: string }>();
@@ -104,6 +109,11 @@ export function relayVendors() {
       const found = deleted.find((u) => same(u.id, item[1]!));
       return found ? { status: 200, data: { '@odata.type': '#microsoft.graph.user', ...found } } : gone;
     }
+    const file = path.match(/^(?:(?:users|groups|sites)\/[^/]+\/)?((?:drives|sites)\/[^/]+)$/);
+    if (method === 'GET' && file) {
+      const thing = files.get(decodeURIComponent(file[1]!));
+      return thing ? { status: 200, data: thing } : gone;
+    }
     if (/^groups$/i.test(path) && method === 'POST') return { status: 201, data: { id: '99999999-0000-4000-8000-000000000002', ...body } };
     if (method === 'GET' || method === 'POST') return { status: 200, data: { asked: `${method} ${path}` } };
     return { status: 204, data: '' };
@@ -136,7 +146,7 @@ export function relayVendors() {
   });
 
   return {
-    sent, google, microsoft, deleted, mobile, instead, http,
+    sent, google, microsoft, deleted, mobile, files, instead, http,
     clear: () => { sent.length = 0; instead.length = 0; },
     privateKey: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
   };

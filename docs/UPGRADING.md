@@ -174,6 +174,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - A Gmail call for `me`, and a change in Calendar or Drive, without
     `X-Impersonate-User` acts as the account Helios connects to Google with.
     When that account belongs to an owner, only an owner can make it.
+  - Microsoft files and sites: a change in a drive is read as its owner's when it
+    is someone's OneDrive. Use `/users/{id}/drive` for someone's OneDrive site,
+    `/sites/{id}` rather than `/sites/{host}:/{path}`, and
+    `/drives/{id}/items/{id}` rather than a sharing link (`/shares`).
   - An account Helios has not synced is read from Google or Microsoft before it
     is changed, and the change is sent to its id. The audit entry has the
     address you wrote and, in `sent_path` and `account_ids`, what was sent. When
