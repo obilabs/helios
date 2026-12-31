@@ -65,7 +65,7 @@ import { trimTrailing } from '../utils/strings.js';
 import { OFFBOARDING_POLICY_NAMES, retiredStoredName } from '../lib/lifecycle-names.js';
 import { notCarriedOut, OffboardingSettingError, settingsProblem, unknownValues } from '../lib/offboarding-not-carried-out.js';
 import {
-  deletesNow, finishDeletion, followTransfer, HOLD_OR_DELETE, HOLD_STEP, holdsAndDeletes, mayStillMove, stepsThatKeepData,
+  asksForTransfer, deletesNow, finishDeletion, followTransfer, HOLD_OR_DELETE, HOLD_STEP, holdsAndDeletes, mayStillMove, stepsThatKeepData,
 } from '../lib/offboarding-keeps-data.js';
 import { beginRun, MADE_ACTIVE, RESTORED } from '../lib/unfinished-offboardings.js';
 import { readAllPages } from '../lib/list-paging.js';
@@ -90,6 +90,9 @@ export interface TransferOutcome {
 
 /** Short: MTP waits 30 seconds for its reply, and a list that was not read holds the deletion back. */
 const TRANSFER_LIST_TIMEOUT_MS = 5_000;
+const TRANSFER_SCOPE = 'https://www.googleapis.com/auth/admin.datatransfer';
+const TRANSFERS_NOT_SEEN = 'Helios could not look at transfers of files that were started outside Helios: '
+  + 'the permission "Hand over Drive and Calendar" is not granted.';
 
 /** On the row of a step that must not be done a second time, though it failed. */
 const NOT_AGAIN = { repeat: false };
@@ -118,6 +121,8 @@ interface OffboardingResult {
   notDone?: boolean;
   /** Not a success, and doing it again would not change that: a scheduled run is not retried. */
   final?: boolean;
+  /** Said when the account was deleted without a look at its transfers at Google (`unfinishedTransfer`). */
+  transfersNotSeen?: string;
 }
 
 /**
@@ -1451,11 +1456,12 @@ class UserOffboardingService {
         ? stepsThatKeepData(config).filter((step) => !kept.has(step)) : [];
       // A transfer this run did not ask for keeps data too: an earlier offboarding's, or one asked for by hand.
       if (deletes && google && unconfirmed.length === 0) {
-        const moving = await this.unfinishedTransfer(organizationId, google.id);
+        const { moving, notSeen } = await this.unfinishedTransfer(organizationId, google.id, asksForTransfer(config));
         if (moving) {
           unconfirmed.push('transfer_drive_files');
           why.set('transfer_drive_files', moving);
         }
+        result.transfersNotSeen = notSeen;
       }
       const keptBack = unconfirmed.length > 0;
       const notDeleted = (provider: string) => new PartlyDoneError(
@@ -1674,10 +1680,12 @@ class UserOffboardingService {
               ...logOptions,
               stepOrder,
               durationMs: Date.now() - deleteStart,
-              details: { deleted: true, deferred: false },
+              ...(result.transfersNotSeen && { stepDescription: result.transfersNotSeen }),
+              details: { deleted: true, deferred: false, transfers_checked: !result.transfersNotSeen },
             }
           );
           result.stepsCompleted.push('delete_account');
+          if (result.transfersNotSeen) result.errors.push(result.transfersNotSeen);
         } catch (error: any) {
           result.errors.push(`Failed to delete account: ${error.message}`);
           await lifecycleLogService.logFailure(
@@ -2267,23 +2275,32 @@ class UserOffboardingService {
   }
 
   /**
-   * Why this account must not be deleted now, as its transfers at Google go; null when
-   * none of them may still be moving files. One read, for every deletion of an offboarding.
+   * `moving`: why this account must not be deleted now, as its transfers at Google go;
+   * null when none of them may still be moving files. One read, for every deletion of
+   * an offboarding.
+   *
+   * Without the permission for transfers Helios has started none itself. A deletion
+   * that asks for none (`asked`) then goes on, and `notSeen` says what was not looked at.
    */
-  async unfinishedTransfer(organizationId: string, id: GoogleAccountId): Promise<string | null> {
+  async unfinishedTransfer(organizationId: string, id: GoogleAccountId, asked: boolean): Promise<{ moving: string | null; notSeen?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);
       const adminEmail = await this.getAdminEmail(organizationId);
       if (!credentials || !adminEmail) throw new Error('Google Workspace not configured');
-      const { datatransfer } = this.createDataTransferClients(credentials, adminEmail);
+      const { datatransfer } = this.createDataTransferClients(credentials, adminEmail, [TRANSFER_SCOPE]);
       const { data } = await datatransfer.transfers.list(
         { customerId: 'my_customer', oldOwnerUserId: id, maxResults: 500 }, { timeout: TRANSFER_LIST_TIMEOUT_MS });
       if (!data || typeof data !== 'object' || data.nextPageToken) throw new Error('Google did not list all of them');
       const moving = (data.dataTransfers ?? []).filter((t) => (!t.oldOwnerUserId || t.oldOwnerUserId === id) && mayStillMove(t));
-      return moving.length === 0 ? null
-        : `Google has not reported ${moving.length === 1 ? 'a transfer' : `${moving.length} transfers`} of files from this account (${moving.map((t) => t.id).join(', ')}) as finished yet. ${followTransfer(moving[0]!.id)}.`;
+      return { moving: moving.length === 0 ? null
+        : `Google has not reported ${moving.length === 1 ? 'a transfer' : `${moving.length} transfers`} of files from this account (${moving.map((t) => t.id).join(', ')}) as finished yet. ${followTransfer(moving[0]!.id)}.` };
     } catch (error: any) {
-      return `Helios could not ask Google whether files of this account are still being transferred: ${String(error?.message).replace(/\.$/, '')}. That needs the permission "Hand over Drive and Calendar".`;
+      // Google's answer to the token request when the scope is not in the delegation list.
+      if (!asked && error?.response?.data?.error === 'unauthorized_client') {
+        logger.warn('Account transfers not looked at: the permission is not granted', { organizationId });
+        return { moving: null, notSeen: TRANSFERS_NOT_SEEN };
+      }
+      return { moving: `Helios could not ask Google whether files of this account are still being transferred: ${String(error?.message).replace(/\.$/, '')}. That needs the permission "Hand over Drive and Calendar".` };
     }
   }
 
@@ -3475,14 +3492,14 @@ class UserOffboardingService {
    * resolve owner emails → immutable user IDs) and the datatransfer scope (to
    * create the transfer).
    */
-  private createDataTransferClients(credentials: ServiceAccountCredentials, adminEmail: string) {
+  private createDataTransferClients(
+    credentials: ServiceAccountCredentials, adminEmail: string,
+    scopes = [TRANSFER_SCOPE, 'https://www.googleapis.com/auth/admin.directory.user'],
+  ) {
     const jwtClient = new JWT({
       email: credentials.client_email,
       key: credentials.private_key,
-      scopes: [
-        'https://www.googleapis.com/auth/admin.datatransfer',
-        'https://www.googleapis.com/auth/admin.directory.user',
-      ],
+      scopes,
       subject: adminEmail,
     });
 

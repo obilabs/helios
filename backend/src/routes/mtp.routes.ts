@@ -438,9 +438,15 @@ router.post(
       }
 
       // Whoever asked for it: a transfer that is still moving files holds the deletion back.
-      if (action === 'delete' && !unconfirmed && !failed) unconfirmed = await userOffboardingService.unfinishedTransfer(orgId, account.id);
+      let notSeen: string | undefined;
+      if (action === 'delete' && !unconfirmed && !failed) {
+        ({ moving: unconfirmed, notSeen } = await userOffboardingService.unfinishedTransfer(orgId, account.id, !!transfer_drive_to));
+      }
 
-      const changesAfter = { action, transfer_drive_to: transfer_drive_to ?? null, ...(transfer && { transfer }) };
+      // The reply has no field for what was not looked at, and its shape is fixed: the audit log says it.
+      const changesAfter = {
+        action, transfer_drive_to: transfer_drive_to ?? null, ...(transfer && { transfer }), ...(notSeen && { transfers_checked: false, note: notSeen }),
+      };
       if (await overtaken(changesAfter)) return;
 
       // Not confirmed: suspended in place of deleted, which can be undone.

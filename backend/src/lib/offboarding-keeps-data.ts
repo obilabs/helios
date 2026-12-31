@@ -25,6 +25,10 @@ export function stepsThatKeepData(settings: object): string[] {
   return steps.filter(([asked]) => asked).map(([, step]) => step);
 }
 
+/** Whether these settings ask for something only a transfer at Google does. */
+export const asksForTransfer = (settings: object): boolean =>
+  stepsThatKeepData(settings).some((step) => step === 'transfer_drive_files' || step === 'transfer_calendar_events');
+
 export const HOLD_STEP = 'preserve_vault';
 
 /** Whether the account is deleted in this run, not after a number of days. */

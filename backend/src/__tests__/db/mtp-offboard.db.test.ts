@@ -161,6 +161,30 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       expect((await remove(leaver)).status).toBe(200);
     });
 
+    describe('the permission for transfers is not granted', () => {
+      const refusal = 'unauthorized_client: Client is unauthorized to retrieve access tokens using this method, or client not authorized for any of the scopes requested.';
+      const without = (...methods: string[]) => { vendors.state.onCall = async (method: string) => {
+        if (methods.includes(method)) throw Object.assign(new Error(refusal), { response: { status: 401, data: { error: 'unauthorized_client' } } });
+      }; };
+
+      it('no transfer asked for: deleted, the reply as always, and the audit says what was not looked at', async () => {
+        const leaver = await person('leaver');
+        without('transfers.list');
+        const res = await remove(leaver);
+        expect([res.status, res.body]).toEqual([200, { success: true, action: 'delete', user_email: leaver.email, outcome: 'deleted' }]);
+        expect(changes()).toEqual([['users.delete', leaver.googleId]]);
+        expect(await audited(leaver.email)).toMatchObject({ outcome: 'success', changes_after: { transfers_checked: false, note: expect.stringMatching(/started outside Helios: .*is not granted\.$/) } });
+      });
+
+      it.each([['refused', ['transfers.insert', 'transfers.list']], ['confirmed, and the list refused', ['transfers.list']]])('a transfer asked for, and %s: suspended', async (_what, methods) => {
+        const leaver = await person('leaver');
+        without(...methods);
+        const res = await remove(leaver, toReceiver());
+        expect([res.status, res.body.kind]).toEqual([502, 'drive_transfer_failed']);
+        expect(changes().at(-1)).toEqual(['users.update', leaver.googleId]);
+      });
+    });
+
     it('a suspension does not ask for the list', async () => {
       const leaver = await person('leaver');
       vendors.refused.add('transfers.list');

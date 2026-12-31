@@ -58,7 +58,7 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   GoogleWorkspaceService: class {},
 }));
 jest.unstable_mockModule('../services/user-offboarding.service.js', () => ({
-  userOffboardingService: { transferDrive: mockTransferDrive, unfinishedTransfer: async (): Promise<string | null> => null },
+  userOffboardingService: { transferDrive: mockTransferDrive, unfinishedTransfer: async () => ({ moving: null as string | null }) },
   PartlyDoneError: class extends Error {},
 }));
 /** The account at Google an address names: the target, or the one who gets the files. */
