@@ -63,7 +63,7 @@ import {
   suspendAccount, reinstateAccount, isBlocked, settleNewAccount,
 } from '../lib/accounts.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
-import { MADE_ACTIVE, REMOVED_ACCOUNTS_KEPT, RESTORED, stopOffboardings } from '../lib/unfinished-offboardings.js';
+import { DELETION_SENT, deletionSent, isRunning, MADE_ACTIVE, plannedOffboardings, REMOVED_ACCOUNTS_KEPT, RESTORED, stillPlanned, stopOffboardings } from '../lib/unfinished-offboardings.js';
 import { syncBuiltInRoles, setBuiltInRole } from '../lib/role-store.js';
 import { GRANTABLE_BUILT_IN_ROLES, type BuiltInRoleName } from '../lib/roles.js';
 import { checkTarget } from '../lib/account-guard.js';
@@ -2232,7 +2232,13 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       await suspendAccount(userId, req.user?.userId || null, 'Deactivated by an administrator');
       await endSessions(userId);
     } else if (isActive === true) {
-      await reinstateAccount(userId, { unblock, by: req.user?.userId });
+      const { asked, stopped } = await reinstateAccount(userId, { unblock, by: req.user?.userId });
+      const planned = asked ? stillPlanned(await plannedOffboardings(userId)) : null;
+      setNotices(organizationId, userId, 'status', [
+        ...(stopped.length ? [{ code: 'offboarding_cancelled' as const, message: OFFBOARDING_CANCELLED }] : []),
+        ...(asked && deletionSent(userId) ? [{ code: 'offboarding_deletion_sent' as const, message: DELETION_SENT }] : []),
+        ...(planned ? [{ code: 'offboarding_planned' as const, message: planned }] : []),
+      ]);
       forgetRequestAccess(userId);
     }
 
@@ -3011,36 +3017,48 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
     // 2026-09-07 this route only flipped the local status: "Suspend" in the
     // Users list left the Google/Microsoft account fully active while Helios
     // showed Suspended. A platform failure must surface, never be swallowed.
+    // To be active means not to be offboarded by a run that has begun, whatever
+    // the platforms answer: stopped first, so that none goes on while they are
+    // asked. One planned for a later day stays, and the reply says so.
+    // A deletion that was sent cannot be called back: then the reply says that.
+    const wasRunning = status === 'active' && isRunning(userId);
+    const tooLate = status === 'active' && deletionSent(userId);
+    const cancelledOffboardings = status === 'active'
+      ? await stopOffboardings(userId, { reason: MADE_ACTIVE, by: req.user?.userId }) : [];
+    const planned = status === 'active' ? await plannedOffboardings(userId) : [];
+    const offboardings = {
+      cancelled_offboardings: cancelledOffboardings, offboarding_cancelled: wasRunning || cancelledOffboardings.length > 0,
+      offboarding_deletion_sent: tooLate, planned_offboardings: planned,
+    };
     if (status === 'suspended' || status === 'active') {
       const platformResult = await applyStatusToPlatforms(organizationId, userResult.rows[0], status);
       if (!platformResult.ok) {
         // What one provider did is recorded though the other refused: the
-        // directory shows it, and an offboarding that was half done stops.
+        // directory shows it.
         const changed = platformResult.platforms.filter((p) => p.success);
         for (const { platform } of changed) await setPlatformState(userId, platform === 'google' ? 'google_workspace' : 'microsoft_365', status);
-        const stopped = changed.length > 0 && status === 'active' && oldStatus !== 'active'
-          ? await stopOffboardings(userId, { reason: MADE_ACTIVE, by: req.user?.userId }) : [];
         if (changed.length > 0) {
           if (status === 'suspended') await endSessions(userId);
           else forgetRequestAccess(userId);
-          await securityAudit.log({
-            action: status === 'suspended' ? AuditActions.ACCOUNT_SUSPEND : AuditActions.ACCOUNT_UNSUSPEND,
-            actionCategory: 'admin',
-            actorId: req.user?.userId,
-            actorEmail: req.user?.email,
-            actorIp: req.ip || undefined,
-            actorUserAgent: req.get('User-Agent') || undefined,
-            targetType: 'user',
-            targetId: userId,
-            targetIdentifier: userResult.rows[0].email,
-            organizationId,
-            outcome: 'partial',
-            changesBefore: { status: oldStatus },
-            changesAfter: { platforms: platformResult.platforms, cancelled_offboardings: stopped },
-          });
         }
+        await securityAudit.log({
+          action: status === 'suspended' ? AuditActions.ACCOUNT_SUSPEND : AuditActions.ACCOUNT_UNSUSPEND,
+          actionCategory: 'admin',
+          actorId: req.user?.userId,
+          actorEmail: req.user?.email,
+          actorIp: req.ip || undefined,
+          actorUserAgent: req.get('User-Agent') || undefined,
+          targetType: 'user',
+          targetId: userId,
+          targetIdentifier: userResult.rows[0].email,
+          organizationId,
+          outcome: changed.length > 0 ? 'partial' : 'failure',
+          changesBefore: { status: oldStatus },
+          changesAfter: { platforms: platformResult.platforms, cancelled_offboardings: cancelledOffboardings },
+        });
         const message = platformResult.error ?? 'A connected platform refused the change.';
-        return fail(res, 502, 'upstream_error', stopped.length ? `${message.replace(/\.$/, '')}. ${OFFBOARDING_CANCELLED}` : message, { platforms: platformResult.platforms, cancelled_offboardings: stopped });
+        const said = [offboardings.offboarding_cancelled ? OFFBOARDING_CANCELLED : null, tooLate ? DELETION_SENT : null, stillPlanned(planned)].filter(Boolean).join(' ');
+        return fail(res, 502, 'upstream_error', said ? `${message.replace(/\.$/, '')}. ${said}` : message, { platforms: platformResult.platforms, ...offboardings });
       }
       res.locals.platforms = platformResult.platforms;
     }
@@ -3057,9 +3075,8 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
       if (userResult.rows[0].google_workspace_id) await setPlatformState(userId, 'google_workspace', status);
       if (userResult.rows[0].microsoft_365_id) await setPlatformState(userId, 'microsoft_365', status);
     }
-    let cancelledOffboardings: string[] = [];
     if (isActive) {
-      ({ stopped: cancelledOffboardings } = await reinstateAccount(userId, { unblock, by: req.user?.userId, wasAway: oldStatus !== 'active' }));
+      await reinstateAccount(userId, { unblock, by: req.user?.userId, asked: true });
       await userSnapshotService.endDeparture(organizationId, userId);
       forgetRequestAccess(userId);
     } else {
@@ -3118,7 +3135,7 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
       is_active: isActive,
       reassigned,
       platforms: res.locals.platforms ?? [],
-      cancelled_offboardings: cancelledOffboardings
+      ...offboardings
     });
   } catch (error: any) {
     logger.error('Failed to update user status', { error: error.message });
@@ -3296,8 +3313,10 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
     // Restore the person (lifts only the suspension their deletion made), then
     // record the Google account's state: a suspended one keeps the person
     // suspended in Helios too.
+    let [wasRunning, tooLate] = [false, false];
     const stopped = await db.inTransaction(async () => {
       await restorePerson(userId, req.user?.userId || null);
+      [wasRunning, tooLate] = [isRunning(userId), deletionSent(userId)];
       return stopOffboardings(userId, { reason: RESTORED, by: req.user?.userId });
     });
     if (user.google_workspace_id) {
@@ -3352,7 +3371,10 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
         message: 'Nothing was changed in Microsoft 365. If their Microsoft 365 account was deleted, restore it in the Microsoft 365 admin center.',
       });
     }
-    if (stopped.length) restoreNotices.push({ code: 'offboarding_cancelled', message: OFFBOARDING_CANCELLED });
+    if (stopped.length || wasRunning) restoreNotices.push({ code: 'offboarding_cancelled', message: OFFBOARDING_CANCELLED });
+    if (tooLate) restoreNotices.push({ code: 'offboarding_deletion_sent', message: DELETION_SENT });
+    const planned = stillPlanned(await plannedOffboardings(userId));
+    if (planned) restoreNotices.push({ code: 'offboarding_planned', message: planned });
     setNotices(organizationId, userId, 'restore', restoreNotices);
     setNotices(organizationId, userId, 'delete', []);
 

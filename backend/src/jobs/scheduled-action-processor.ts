@@ -46,6 +46,9 @@ async function processActions(config: ProcessorConfig): Promise<{
   try {
     logger.debug('Starting scheduled action processing cycle');
 
+    // What a process that stopped was doing, before what is due.
+    await scheduledActionService.recoverInterrupted();
+
     // Process pending actions across all organizations
     // The service method handles fetching due actions and executing them
     const result = await scheduledActionService.processPendingActions(config.batchSize);

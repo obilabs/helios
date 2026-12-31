@@ -50,7 +50,7 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   GoogleWorkspaceService: class {},
 }));
 jest.unstable_mockModule('../services/user-offboarding.service.js', () => ({
-  userOffboardingService: { transferDrive: mockTransferDrive },
+  userOffboardingService: { transferDrive: mockTransferDrive, unfinishedTransfer: async (): Promise<string | null> => null },
   PartlyDoneError: class extends Error {},
 }));
 jest.unstable_mockModule('../lib/mailbox-account.js', () => ({ accountNamed: jest.fn() }));

@@ -273,7 +273,7 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
       const unblocked = await request(app()).patch('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/status')
         .send({ status: 'active', unblock: true });
       expect(unblocked.status).toBe(200);
-      expect(reinstateAccount).toHaveBeenCalledWith('10000000-0000-4000-8000-000000000001', { unblock: true, by: 'admin-1', wasAway: true });
+      expect(reinstateAccount).toHaveBeenCalledWith('10000000-0000-4000-8000-000000000001', { unblock: true, by: 'admin-1', asked: true });
     } finally {
       isBlocked.mockResolvedValue(false);
     }
@@ -282,7 +282,7 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
   it('set active lifts the deactivation only', async () => {
     const res = await request(app()).patch('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/status').send({ status: 'active' });
     expect(res.status).toBe(200);
-    expect(reinstateAccount).toHaveBeenCalledWith('10000000-0000-4000-8000-000000000001', { unblock: false, by: 'admin-1', wasAway: true });
+    expect(reinstateAccount).toHaveBeenCalledWith('10000000-0000-4000-8000-000000000001', { unblock: false, by: 'admin-1', asked: true });
   });
 
   it('a restore Google refuses changes nothing and says to try again', async () => {

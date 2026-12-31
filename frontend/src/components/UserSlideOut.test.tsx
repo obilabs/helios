@@ -187,18 +187,51 @@ describe('deleting a person with a Google account', () => {
 
 describe('making the person active', () => {
   it.each([
-    [['a1'], 'User status updated successfully. The offboarding that was under way for this person was cancelled.'],
-    [[], 'User status updated successfully'],
-  ])('says when that stopped an offboarding (%j)', async (cancelled_offboardings, said) => {
+    [['a1'], [], /^User status updated successfully\. The offboarding that was under way for this person was cancelled\.$/],
+    [[], [{ id: 'a2', scheduled_for: '2031-01-05T12:00:00.000Z' }], /^User status updated successfully\. An offboarding of this person is still planned for .*5.*2031.*\. If they are to stay, cancel it under Scheduled Actions\.$/],
+    [[], [], /^User status updated successfully$/],
+  ])('says when that stopped an offboarding (%j), or when one is planned (%j)', async (cancelled_offboardings, planned_offboardings, said) => {
     fakeApi({
       [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
-      [`PATCH ${ORG}/users/p1/status`]: ok({ person_id: 'p1', status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings }),
+      [`PATCH ${ORG}/users/p1/status`]: ok({ person_id: 'p1', status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings, offboarding_cancelled: cancelled_offboardings.length > 0, planned_offboardings }),
     });
     const { user } = renderPage(
       <UserSlideOut user={{ ...PERSON, isActive: false, status: 'suspended' }} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] });
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     await user.selectOptions(await screen.findByDisplayValue('Suspended'), 'active');
     await user.click(await screen.findByRole('button', { name: 'Change Status' }));
+    expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+});
+
+describe('making the person active while their account is being deleted', () => {
+  it('says that the deletion was sent already, and not that it was cancelled', async () => {
+    fakeApi({
+      [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
+      [`PATCH ${ORG}/users/p1/status`]: ok({ person_id: 'p1', status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings: [], offboarding_cancelled: false, offboarding_deletion_sent: true, planned_offboardings: [] }),
+    });
+    const { user } = renderPage(
+      <UserSlideOut user={{ ...PERSON, isActive: false, status: 'suspended' }} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.selectOptions(await screen.findByDisplayValue('Suspended'), 'active');
+    await user.click(await screen.findByRole('button', { name: 'Change Status' }));
+    expect(await screen.findByText('User status updated successfully. An offboarding had already sent the deletion of an account of this person, which cannot be stopped.')).toBeInTheDocument();
+  });
+});
+
+describe('restoring the person', () => {
+  it('says that an offboarding of theirs is still planned, when, and where to cancel it', async () => {
+    const said = 'An offboarding of this person is still planned for 2031-01-01 09:00 UTC. If they are to stay, cancel it under Scheduled Actions.';
+    fakeApi({
+      [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
+      [`PATCH ${ORG}/users/p1/restore`]: ok({ id: 'p1' }),
+      [`GET ${ORG}/users/p1/details`]: ok({ id: 'p1', notices: [{ action: 'restore', code: 'offboarding_planned', message: said, created_at: '2026-12-01T12:00:00Z' }] }),
+    });
+    const { user } = renderPage(
+      <UserSlideOut user={{ ...PERSON, isActive: false, status: 'deleted' }} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click((await screen.findAllByRole('button', { name: 'Restore User' }))[0]);
+    await user.click(await screen.findByRole('button', { name: 'Restore' }));
     expect(await screen.findByText(said)).toBeInTheDocument();
   });
 });

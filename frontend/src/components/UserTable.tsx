@@ -49,7 +49,7 @@ import { ConfirmDialog } from './ui/ConfirmDialog';
 import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
 import type { MenuAnchor } from '../lib/menuPlacement';
 import { loadNotices, restorePerson } from '../lib/people';
-import { cancelledOffboardingsNote } from '../lib/userActions';
+import { offboardingsNote } from '../lib/userActions';
 import { AnchoredMenu } from './ui/AnchoredMenu';
 import { applyAdvancedFilters, hasAdvancedFilters } from '../lib/userFilters';
 import { canOffboard } from '../lib/rowActions';
@@ -97,6 +97,7 @@ export function UserTable({
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
   const [googleAction, setGoogleAction] = useState<GoogleDeleteAction>('keep');
+  const [bulkStatusFailures, setBulkStatusFailures] = useState<Array<{ email: string; error: string }> | null>(null);
   const [bulkDeleteFailures, setBulkDeleteFailures] = useState<Array<{ email: string; error: string }> | null>(null);
   const deletionDefault = useDeletionDefault();
   const queryClient = useQueryClient();
@@ -261,7 +262,7 @@ export function UserTable({
   const handleQuickRestore = async (user: User) => {
     setActionMenuOpen(null);
     try {
-      const note = cancelledOffboardingsNote([await updateStatusMutation.mutateAsync({ userId: user.id, status: 'active' })]);
+      const note = offboardingsNote([await updateStatusMutation.mutateAsync({ userId: user.id, status: 'active' })]);
       if (note) showSuccess(`${user.email} is active again. ${note}`);
     } catch (e: any) {
       setQuickRestoreError(e?.message || `Could not restore ${user.email}`);
@@ -325,12 +326,19 @@ export function UserTable({
   const executeBulkAction = async () => {
     if (!bulkConfirmAction) return;
 
-    if (bulkConfirmAction === 'activate') {
-      const changes = await bulkUpdateMutation.mutateAsync({ userIds: selectedUserIds, status: 'active' });
-      const note = cancelledOffboardingsNote(changes);
-      if (note) showSuccess(`${changes.length === 1 ? 'The person is' : `${changes.length} people are`} active again. ${note}`);
-    } else if (bulkConfirmAction === 'suspend') {
-      await bulkUpdateMutation.mutateAsync({ userIds: selectedUserIds, status: 'suspended' });
+    if (bulkConfirmAction === 'activate' || bulkConfirmAction === 'suspend') {
+      const activate = bulkConfirmAction === 'activate';
+      const outcomes = await bulkUpdateMutation.mutateAsync({
+        users: selectedUsers.map((u) => ({ id: u.id, email: u.email })),
+        status: activate ? 'active' : 'suspended',
+      });
+      const changes = outcomes.flatMap((o) => (o.ok ? [o.change] : []));
+      const failed = outcomes.flatMap((o) => (o.ok ? [] : [{ email: o.email, error: o.error }]));
+      const note = activate ? offboardingsNote(changes) : null;
+      if (changes.length > 0 && (note || failed.length > 0)) {
+        showSuccess(`${changes.length === 1 ? 'One person is' : `${changes.length} people are`} ${activate ? 'active again' : 'suspended'}.${note ? ` ${note}` : ''}`);
+      }
+      if (failed.length > 0) setBulkStatusFailures(failed);
     } else if (bulkConfirmAction === 'delete') {
       const outcomes: BulkDeleteOutcome[] = await bulkDeleteMutation.mutateAsync({
         users: selectedUsers.map((u) => ({ id: u.id, email: u.email })),
@@ -885,6 +893,21 @@ export function UserTable({
             name="googleActionBulk"
           />
         )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={bulkStatusFailures !== null}
+        title="Some people were not changed"
+        message={bulkStatusFailures ? `The change did not go through for ${bulkStatusFailures.length}.` : ''}
+        confirmText="OK"
+        variant="warning"
+        onConfirm={() => setBulkStatusFailures(null)}
+        onCancel={() => setBulkStatusFailures(null)}
+      >
+        <ul style={{ marginTop: 8, paddingLeft: 18 }}>
+          {(bulkStatusFailures || []).map((f) => (
+            <li key={f.email}><strong>{f.email}</strong>: {f.error}</li>
+          ))}
+        </ul>
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={bulkDeleteFailures !== null}

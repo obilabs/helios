@@ -316,9 +316,14 @@ export function useBulkUpdateStatus() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ userIds, status }: { userIds: string[]; status: string }) =>
-      Promise.all(userIds.map(userId => updateUserStatus(userId, status))),
-    onSuccess: () => {
+    // One request per person, each reported: a refusal for one says nothing about the others.
+    mutationFn: async ({ users, status }: { users: Array<{ id: string; email: string }>; status: string }): Promise<BulkStatusOutcome[]> => {
+      const settled = await Promise.allSettled(users.map(u => updateUserStatus(u.id, status)));
+      return settled.map((r, i) => r.status === 'fulfilled'
+        ? { email: users[i].email, ok: true, change: r.value }
+        : { email: users[i].email, ok: false, error: r.reason instanceof Error ? r.reason.message : String(r.reason) });
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: userKeys.all });
     },
   });
@@ -344,6 +349,10 @@ export function useBulkDelete() {
     },
   });
 }
+
+export type BulkStatusOutcome =
+  | { email: string; ok: true; change: StatusChange }
+  | { email: string; ok: false; error: string };
 
 export type BulkDeleteOutcome =
   | { email: string; ok: true; google: DeleteUserResult['google'] }

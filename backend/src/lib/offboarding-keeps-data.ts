@@ -25,6 +25,10 @@ export function stepsThatKeepData(settings: object): string[] {
   return steps.filter(([asked]) => asked).map(([, step]) => step);
 }
 
+/** Whether these settings ask for something only a transfer at Google does. */
+export const asksForTransfer = (settings: object): boolean =>
+  stepsThatKeepData(settings).some((step) => step === 'transfer_drive_files' || step === 'transfer_calendar_events');
+
 export const HOLD_STEP = 'preserve_vault';
 
 /** Whether the account is deleted in this run, not after a number of days. */
@@ -45,3 +49,28 @@ export const HOLD_OR_DELETE =
   'A Vault hold (preserve_with_vault) and deleting the account now (delete_account with delete_immediately) cannot be combined: ' +
   'Google does not delete an account that is on hold, and a hold keeps nothing of a deleted account. ' +
   'To keep the data on hold, suspend the account and do not delete it. To delete the account, turn the hold off and transfer the files first.';
+
+/** Where the admin follows a transfer: in Helios, as every way to finish named here. */
+export const followTransfer = (transferId?: unknown): string =>
+  `Follow it in the Developer Console in Helios with "${transferId ? `gw transfer status ${transferId}` : 'gw transfer list'}"`;
+
+/** How the admin deletes an account that was held back. Deleting a person in Helios does nothing at Microsoft; the command deletes at both. */
+export const finishDeletion = (email: string, hasMicrosoft: boolean): string => (hasMicrosoft
+  ? `run "gw offboard ${email} --delete" in the Developer Console in Helios`
+  : 'delete the person in Helios with "Delete in Google"');
+
+/** How long Google has to list an account's transfers. Short: MTP waits 30 seconds for its reply, and a list that was not read holds the deletion back. */
+export const TRANSFER_LIST_MS = 5_000;
+
+/**
+ * Whether a transfer, as Google lists it, may still be moving files. It is over
+ * when Google says that it is completed or failed, as a whole and for each
+ * application; one that says nothing of its applications is over only when it failed.
+ */
+export function mayStillMove(transfer: any): boolean {
+  const over = (status: unknown, ...as: string[]) => typeof status === 'string' && as.includes(status.toLowerCase());
+  const parts: any[] = Array.isArray(transfer?.applicationDataTransfers) ? transfer.applicationDataTransfers : [];
+  const failed = over(transfer?.overallTransferStatusCode, 'failed');
+  return !(failed || over(transfer?.overallTransferStatusCode, 'completed') && parts.length > 0)
+    || parts.some((part) => !over(part?.applicationTransferStatus, 'completed', 'failed'));
+}

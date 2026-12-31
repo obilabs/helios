@@ -267,7 +267,7 @@ class ActivityTrackerService {
     organizationId: string,
     run: 'onboarded' | 'offboarded',
     person: { userId?: string; email?: string },
-    result: { success: boolean; stepsCompleted: string[]; stepsFailed: string[]; stepsSkipped: string[] },
+    result: { success: boolean; stepsCompleted: string[]; stepsFailed: string[]; stepsSkipped: string[]; transfersNotSeen?: string },
     triggeredByUserId?: string
   ): Promise<void> {
     const name = run === 'onboarded' ? 'Onboarding' : 'Offboarding';
@@ -293,6 +293,7 @@ class ActivityTrackerService {
         stepsCompleted: result.stepsCompleted,
         stepsFailed: result.stepsFailed,
         stepsSkipped: result.stepsSkipped,
+        ...(result.transfersNotSeen && { transfersNotSeen: result.transfersNotSeen }),
       },
     });
   }

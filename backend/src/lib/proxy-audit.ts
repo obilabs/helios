@@ -10,7 +10,8 @@
  *   - "<api>.<method>" when the call ends: the outcome, the status Google or
  *     Microsoft answered (or the error), duration, the relay decision and the
  *     size of the answer. The answer itself is not kept: it can list other
- *     people, and an audit row can never be changed afterwards.
+ *     people, and an audit row can never be changed afterwards. Of a transfer of
+ *     files its number is, and whether it is over (lib/started-transfers.ts).
  * The actor is the request's (auditActorOf): a session's account, a service
  * key, or a vendor key as a provider with the person it reported.
  */
@@ -19,6 +20,7 @@ import { securityAudit } from '../services/security-audit.service.js';
 import { auditActorOf } from './audit-actor.js';
 import { auditRequestId } from './audited-change.js';
 import { redactSensitiveData } from './audit-redaction.js';
+import { relayedTransfer } from './started-transfers.js';
 
 export type ProxyApi = 'google_api' | 'microsoft_graph';
 
@@ -104,6 +106,7 @@ export async function openProxyAudit(
   return {
     async done(update) {
       if (closed) return true;
+      const transfer = params.api === 'google_api' && update.status === 'success' ? relayedTransfer(req.method, params.path, update.responseBody) : null;
       try {
         await securityAudit.logRequired({
           ...base,
@@ -115,6 +118,7 @@ export async function openProxyAudit(
             duration_ms: update.duration,
             response_bytes: responseSize(update.responseBody),
             ...(update.relayDecision ? { relay_decision: update.relayDecision } : {}),
+            ...(transfer ? { transfer } : {}),
             ...(update.sentPath ? { sent_path: update.sentPath } : {}),
             ...(update.accountIds?.length ? { account_ids: update.accountIds } : {}),
             ...(subject ? { impersonated_subject: subject } : {}),

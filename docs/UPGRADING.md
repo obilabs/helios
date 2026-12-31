@@ -278,20 +278,73 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - The target rule is asked before anything is changed, as the admin who made
     the pairing. A refusal is 403 with the kind `target_refused`.
   - `delete` with `transfer_drive_to` deletes the account when Google confirms
-    the transfer within about 18 seconds. Otherwise the account is suspended,
+    the transfer within about 13 seconds. Otherwise the account is suspended,
     and the reply is 502 `drive_transfer_failed` with a `message` that says so.
     MTP shows such a reply as "Offboard returned 502"; the reason is in the
-    reply and in the Helios audit log. Delete the account when the transfer is
-    complete in the Google Admin console.
+    reply and in the Helios audit log. Follow the transfer in the Developer
+    Console (`gw transfer status <id>`); when it is complete, ask for the deletion
+    again without `transfer_drive_to`, or delete the person in Helios with "Delete
+    in Google".
+  - `suspend` and `delete` also suspend the account when Google refused the
+    transfer or it failed. The reply is 502 `drive_transfer_failed`, and its
+    message says whether the account was suspended. A `transfer_drive_to` that
+    names nobody Helios can use still changes nothing.
+  - After the transfer, and once more right before a deletion is sent, the
+    pairing, the person and the target rule are checked again. If the pairing was
+    revoked (403 `revoked`), the person was made active or removed, or may not be
+    offboarded any more (403 `target_refused`), the account is not changed.
+  - A pairing acts as the admin who made it. When that admin is suspended or
+    deleted, the pairing can offboard no one Helios has as a person, and the reply
+    says so: make a new pairing.
+- **"Delete now" and an MTP `delete` first look at the account's transfers at
+  Google**, whoever asked for them. While one is unfinished, or when the list
+  cannot be read within five seconds, the account is suspended and not deleted,
+  and the reply says why. A transfer that failed does not hold the deletion back.
+  - The list needs the optional Google permission "Hand over Drive and Calendar".
+    Without it, an offboarding that hands over no files or calendar still deletes
+    the account, and its result, log and security event say that transfers started
+    outside Helios could not be looked at. For a paired MTP the audit log says so.
+    One that was to hand something over suspends the account: grant the permission.
+  - Without it, Helios also looks at its own records. When they show that Helios
+    started a transfer from the account and not that it completed or failed, the
+    account is suspended and not deleted, and the reply names the transfer. The
+    same goes for records that cannot be read. Grant the permission, or use
+    "Delete in Google" on the person.
+  - Every transfer Helios asks for is now in the audit log before Google is asked
+    (`data_transfer.create.requested`, or the relay's row), with its number once
+    Google gives it. One started through the relay before this version has no
+    number on record, so it counts as unfinished.
 - **Making someone active says what it stopped, and what each provider did.**
-  - `PATCH /organization/users/{id}/status` has `cancelled_offboardings`, the ids
-    of the offboardings it cancelled. The Users page and the person's panel say
-    so too, and restoring a person adds the notice `offboarding_cancelled`.
+  - Making someone active cancels an offboarding that is under way or waits for its
+    next try, whatever the providers answer. `PATCH /organization/users/{id}/status`
+    has `cancelled_offboardings`, the ids of the offboardings it cancelled. The
+    Users page and the person's panel say so too, and restoring a person adds the
+    notice `offboarding_cancelled`.
+    `offboarding_cancelled` in the reply is true when it stopped any, also one
+    that was asked for at once and has no scheduled action.
+  - A deletion that was already sent to Google or Microsoft cannot be stopped.
+    The offboarding is then not said to be cancelled: the reply has
+    `offboarding_deletion_sent`, a restore or an edit of the person leaves a notice
+    of that name, and the screens say it. What the offboarding had not begun, such
+    as the deletion at the other provider, is not done.
   - When one provider makes the account active and the other refuses, the reply is
-    still 502. Its message says which one did it, that account's state is
-    recorded, and an offboarding that was under way is cancelled.
+    still 502. Its message says which one did it, and that account's state is
+    recorded.
+  - An offboarding planned for a later time that has not begun stays. The reply
+    (`planned_offboardings`, each with `id` and `scheduled_for`) and the screens
+    say so with its date. If the person is to stay, cancel it under Scheduled
+    Actions.
+  - Restoring a deleted person cancels an offboarding that has begun once the
+    restore is done, and leaves a planned one. The person's details carry the
+    notice `offboarding_planned`, and the screens show it: its date, and that it is
+    cancelled under Scheduled Actions.
+  - Activating or suspending several people on the Users page lists who was not
+    changed, and why.
 - **"Delete now" for someone with only a Microsoft 365 account deletes the
-  person in Helios too**, once Microsoft has deleted the account. They can be
+  person in Helios too**, once Microsoft has deleted the account. Someone whose
+  Google link is marked deleted, or is not an account id, is looked up at Google
+  first, by that id and by their address, and is kept while Google has an account
+  for them or does not answer. The reply names the account. They can be
   restored in Helios; that changes nothing in Microsoft 365, and the restore says
   so (notice `microsoft_not_restored`).
 - **A template that something still needs is not deleted.** `DELETE` on an
@@ -299,6 +352,19 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `details.waiting` lists the scheduled offboardings and the undecided requests
   that need it. A scheduled offboarding whose template no longer exists fails at
   once with that reason.
+- **A scheduled action that was in progress when Helios stopped is taken up
+  again**, about ten minutes later. An offboarding goes on with the steps it had
+  not done, as its next try. Any other action, an offboarding without tries
+  left, and one that nobody wrote to for more than seven days, is marked failed
+  with the reason. An offboarding in progress can also be cancelled under Scheduled
+  Actions (`DELETE /lifecycle/scheduled-actions/{id}`); it stops before its next
+  suspension or deletion. Once a deletion was sent it cannot be cancelled (400
+  `invalid_state`).
+  - This includes offboardings left in progress before this update: one of the
+    last seven days goes on after the first start, and deletes the account when
+    that was asked for. Before you update, look under Scheduled Actions for one
+    in progress. If that person is to stay, end it in the database first:
+    `UPDATE scheduled_user_actions SET status = 'cancelled' WHERE id = '<id>';`
 - **Mail delegates: smaller changes.**
   - A delegate whose Google Workspace account is suspended is not added by
     Helios; restore the account first. `POST /organization/delegations` and a
@@ -333,11 +399,12 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     (`HELIOS_TRANSFER_POLL_WINDOW_MS`, in milliseconds). A large Drive takes
     longer, so a transfer together with "delete now" often ends with the person
     suspended and the offboarding failed. Helios does not look at the transfer
-    again: follow it in the Google Admin console, then delete the account.
+    again: follow it in the Developer Console (`gw transfer status <id>`), then
+    delete the person with "Delete in Google".
   - The account is then suspended, whatever `account_action` says.
     `delete_account` and `m365_offboard` are failed steps, and the reply, the log
-    and the scheduled action name the step that held them back. Delete the
-    account yourself once it is safe.
+    and the scheduled action name the step that held them back, and how to
+    delete the account once it is safe.
   - The licences stay with an account that is held back, whatever
     `license_action` says.
   - Someone with only a Microsoft 365 account has no Google files to transfer, so
@@ -356,15 +423,18 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   the person was linked to another one at that provider.
 - **A scheduled offboarding stops when the person is back.** The action is
   cancelled with the reason, and its log has a `stop_offboarding` row.
-  - Made active or restored in Helios: an offboarding that is under way or waits
-    for its next try is cancelled. One that has not begun stays, and runs on its
-    day; cancel it under Scheduled actions if it is no longer wanted.
+  - Made active or restored in Helios, also by a scheduled action: an offboarding
+    that is under way or waits for its next try is cancelled. One planned for a
+    later time stays, and runs on its day unless you cancel it.
   - Removed from Helios with `google_action` `keep` (or with no Google account
-    linked): every offboarding still to be done is cancelled.
-  - A run also checks this itself, before its first step and before it suspends
-    or deletes. If it finds the person active again after it had suspended them,
-    in Helios or in Google as of the last sync, it stops, is marked failed and is
-    not tried again.
+    linked): every offboarding still to be done is cancelled, a planned one too.
+  - A run also checks this itself, before its first step, after it waited for a
+    transfer, and before it suspends or deletes; for a deletion at Google once more
+    after the account was read for the last time. It then also asks whether the
+    person may still be offboarded by whoever asked for it, and whether they are
+    still linked to the same accounts. If not, it stops with the reason, is marked
+    failed and is not tried again. The same goes when it finds the person active
+    again after it had suspended them, in Helios or in Google as of the last sync.
 - **`config` and `config_overrides` cannot be sent together** to
   `POST /lifecycle/offboard` (400 `invalid_request`). `config_overrides` goes
   with `template_id`.

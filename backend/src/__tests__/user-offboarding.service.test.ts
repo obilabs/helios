@@ -44,6 +44,12 @@ jest.unstable_mockModule('../services/lifecycle-log.service.js', () => ({
   },
 }));
 
+// The record of a transfer is an audit row (db/offboarding-delete.db.test.ts).
+jest.unstable_mockModule('../lib/started-transfers.js', () => ({
+  recordTransfer: async () => ({ notTaken: async (): Promise<void> => undefined, taken: async (): Promise<void> => undefined, over: async (): Promise<void> => undefined }),
+  transfersNotOver: async (): Promise<unknown[]> => [],
+}));
+
 // Mock Google APIs
 const mockGroupsList = jest.fn<(...args: any[]) => Promise<any>>();
 const mockMembersDelete = jest.fn<(...args: any[]) => Promise<any>>();
@@ -84,6 +90,7 @@ jest.unstable_mockModule('googleapis', () => ({
       transfers: {
         insert: mockTransfersInsert,
         get: mockTransfersGet,
+        list: jest.fn(async () => ({ data: { dataTransfers: [] as unknown[] } })),
       },
     })),
     gmail: jest.fn(() => ({
@@ -1308,7 +1315,7 @@ describe('UserOffboardingService', () => {
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
         expect(result.stepsCompleted).toContain('delete_account');
-        expect(mockDeleteUser).toHaveBeenCalledWith(testOrgId, '1001');
+        expect(mockDeleteUser).toHaveBeenCalledWith(testOrgId, '1001', expect.any(Function));
         // The person is signed out of Helios as well: their sessions are removed.
         expect(mockQuery).toHaveBeenCalledWith('SELECT helios_delete_person($1, $2, $3) AS done', [config.person_id, null, 'offboarding']);
         expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), [config.person_id]);
