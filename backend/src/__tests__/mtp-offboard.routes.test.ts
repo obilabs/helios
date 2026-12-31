@@ -337,7 +337,7 @@ describe('successful offboard', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.outcome).toBe('suspended');
-    expect(mockTransferDrive).toHaveBeenCalledWith(ORG_ID, expect.objectContaining({ id: 'g1' }), 'g2', 0);
+    expect(mockTransferDrive).toHaveBeenCalledWith(ORG_ID, expect.objectContaining({ id: 'g1' }), 'g2', 0, expect.objectContaining({ actorType: 'provider' }));
     expect(mockSuspendUser).toHaveBeenCalledWith(ORG_ID, 'g1');
     // Preservation strictly precedes destruction.
     expect(mockTransferDrive.mock.invocationCallOrder[0]!).toBeLessThan(

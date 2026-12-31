@@ -68,6 +68,7 @@ import {
   asksForTransfer, deletesNow, finishDeletion, followTransfer, HOLD_OR_DELETE, HOLD_STEP, holdsAndDeletes, mayStillMove, stepsThatKeepData,
 } from '../lib/offboarding-keeps-data.js';
 import { beginRun, MADE_ACTIVE, RESTORED } from '../lib/unfinished-offboardings.js';
+import { recordTransfer, transfersNotOver, type StartedTransfer, type TransferActor } from '../lib/started-transfers.js';
 import { readAllPages } from '../lib/list-paging.js';
 
 /** A step that did part of what was asked: failed, and not worth running everything again for. */
@@ -132,6 +133,8 @@ interface OffboardingResult {
  */
 interface GoogleSide {
   account: GoogleAccount | null;
+  /** Every address the account answers to. */
+  addresses?: string[];
   /** Why there is no account. */
   reason?: string;
   failed?: boolean;
@@ -794,7 +797,7 @@ class UserOffboardingService {
         stepOrder++;
         const driveStart = Date.now();
         try {
-          transfer = await this.handleDriveTransfer(organizationId, config, google, !calendarReason);
+          transfer = await this.handleDriveTransfer(organizationId, config, google, !calendarReason, { actorType: 'account', actorId: options.triggeredByUserId });
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -1458,7 +1461,8 @@ class UserOffboardingService {
         ? stepsThatKeepData(config).filter((step) => !kept.has(step)) : [];
       // A transfer this run did not ask for keeps data too: an earlier offboarding's, or one asked for by hand.
       if (deletes && google && unconfirmed.length === 0) {
-        const { moving, notSeen } = await this.unfinishedTransfer(organizationId, google.id, asksForTransfer(config));
+        const { moving, notSeen } = await this.unfinishedTransfer(
+          organizationId, google.id, asksForTransfer(config), [config.person_email, ...(googleSide.addresses ?? [])]);
         if (moving) {
           unconfirmed.push('transfer_drive_files');
           why.set('transfer_drive_files', moving);
@@ -2223,7 +2227,8 @@ class UserOffboardingService {
     organizationId: string,
     config: OffboardingConfig,
     account: GoogleAccount,
-    withCalendar: boolean
+    withCalendar: boolean,
+    by: TransferActor
   ): Promise<Record<string, unknown>> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');
@@ -2258,7 +2263,7 @@ class UserOffboardingService {
     if (!newOwnerUserId) {
       throw new Error('Could not resolve the new owner\'s Google user ID for Drive transfer');
     }
-    const asked = await this.askForTransfer(datatransfer, account, newOwnerUserId, { withCalendar: !!config.calendar_transfer_meeting_ownership && withCalendar });
+    const asked = await this.askForTransfer(organizationId, datatransfer, account, newOwnerUserId, { by, withCalendar: !!config.calendar_transfer_meeting_ownership && withCalendar });
     return { action: config.drive_action, new_owner_email: newOwnerEmail, ...asked };
   }
 
@@ -2267,13 +2272,13 @@ class UserOffboardingService {
    * until `waitUntil` at the latest. For a request that offboards someone without a run:
    * `transfer_confirmed` alone says that the account may be deleted.
    */
-  async transferDrive(organizationId: string, from: GoogleAccount, to: GoogleAccountId, waitUntil: number): Promise<TransferOutcome> {
+  async transferDrive(organizationId: string, from: GoogleAccount, to: GoogleAccountId, waitUntil: number, by: TransferActor): Promise<TransferOutcome> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');
     const adminEmail = await this.getAdminEmail(organizationId);
     if (!adminEmail) throw new Error('Admin email not configured');
     const { datatransfer } = this.createDataTransferClients(credentials, adminEmail);
-    return this.askForTransfer(datatransfer, from, to, { withCalendar: false, waitUntil });
+    return this.askForTransfer(organizationId, datatransfer, from, to, { by, withCalendar: false, waitUntil });
   }
 
   /**
@@ -2281,10 +2286,13 @@ class UserOffboardingService {
    * null when none of them may still be moving files. One read, for every deletion of
    * an offboarding.
    *
-   * Without the permission for transfers Helios has started none itself. A deletion
-   * that asks for none (`asked`) then goes on, and `notSeen` says what was not looked at.
+   * Without the permission for transfers a deletion that asks for none (`asked`) goes
+   * on when Helios's own records have none that is not over: `notSeen` says what was
+   * not looked at. `addresses`: what the account is called now, for those records.
    */
-  async unfinishedTransfer(organizationId: string, id: GoogleAccountId, asked: boolean): Promise<{ moving: string | null; notSeen?: string }> {
+  async unfinishedTransfer(
+    organizationId: string, id: GoogleAccountId, asked: boolean, addresses: string[],
+  ): Promise<{ moving: string | null; notSeen?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);
       const adminEmail = await this.getAdminEmail(organizationId);
@@ -2300,7 +2308,18 @@ class UserOffboardingService {
       // Google's answer to the token request when the scope is not in the delegation list.
       if (!asked && error?.response?.data?.error === 'unauthorized_client') {
         logger.warn('Account transfers not looked at: the permission is not granted', { organizationId });
-        return { moving: null, notSeen: TRANSFERS_NOT_SEEN };
+        const finish = 'Grant that permission in Google and try again, or delete the person in Helios with "Delete in Google".';
+        const denied = 'Helios cannot ask Google, because the permission "Hand over Drive and Calendar" is not granted';
+        try {
+          const open = await transfersNotOver(organizationId, id, addresses);
+          if (open.length === 0) return { moving: null, notSeen: TRANSFERS_NOT_SEEN };
+          const which = (t: StartedTransfer) => `${t.id ? `${t.id}, ` : ''}asked for on ${new Date(t.asked_at).toISOString().slice(0, 10)}`;
+          return { moving: `Helios started ${open.length === 1 ? 'a transfer' : `${open.length} transfers`} of files from this account (${open.map(which).join('; ')}) `
+            + `and has no record that ${open.length === 1 ? 'it has' : 'they have'} finished. ${denied}. ${finish}` };
+        } catch (unread: any) {
+          logger.error('Records of transfers could not be read', { organizationId, error: unread.message });
+          return { moving: `Helios could not read its own records of transfers of files from this account. ${denied}. ${finish}` };
+        }
       }
       return { moving: `Helios could not ask Google whether files of this account are still being transferred: ${String(error?.message).replace(/\.$/, '')}. That needs the permission "Hand over Drive and Calendar".` };
     }
@@ -2312,10 +2331,11 @@ class UserOffboardingService {
    * not read how it went.
    */
   private async askForTransfer(
+    organizationId: string,
     datatransfer: ReturnType<UserOffboardingService['createDataTransferClients']>['datatransfer'],
     from: GoogleAccount,
     newOwnerUserId: string,
-    options: { withCalendar: boolean; waitUntil?: number }
+    options: { by: TransferActor; withCalendar: boolean; waitUntil?: number }
   ): Promise<TransferOutcome> {
     const oldOwnerUserId = from.id;
     if (newOwnerUserId === oldOwnerUserId) {
@@ -2341,15 +2361,20 @@ class UserOffboardingService {
       });
     }
 
+    const applicationIds = applicationDataTransfers.map((a) => a.applicationId);
+    const record = await recordTransfer(organizationId, from, newOwnerUserId as GoogleAccountId, applicationIds, options.by);
     const transferResponse = await datatransfer.transfers.insert({
       requestBody: {
         oldOwnerUserId,
         newOwnerUserId,
         applicationDataTransfers,
       },
+    }).catch(async (error: any) => {
+      await record.notTaken(error);
+      throw error;
     });
+    await record.taken(transferResponse.data.id ?? null);
 
-    const applicationIds = applicationDataTransfers.map((a) => a.applicationId);
     logger.info('Data transfer initiated', {
       from: from.primaryEmail,
       to: newOwnerUserId,
@@ -2374,6 +2399,7 @@ class UserOffboardingService {
         );
       })
       : { status: 'unknown', confirmed: false, applications: [] as Array<{ applicationId: string; status: string }> };
+    if (confirmation.confirmed || confirmation.status === 'failed') await record.over(transferId, confirmation.status.toLowerCase());
     if (confirmation.status === 'failed') {
       throw new Error(
         `Data transfer ${transferId} FAILED (${confirmation.applications.map((a) => `${a.applicationId}:${a.status}`).join(', ') || 'no application status'})`
@@ -3368,7 +3394,7 @@ class UserOffboardingService {
     } catch (guardErr: any) {
       return { account: null, stop: 'admin_protection_guard', reason: guardErr.message };
     }
-    return { account: answer.account };
+    return { account: answer.account, addresses: answer.addresses };
   }
 
   /**

@@ -274,6 +274,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     the account, and its result, log and security event say that transfers started
     outside Helios could not be looked at. For a paired MTP the audit log says so.
     One that was to hand something over suspends the account: grant the permission.
+  - Without it, Helios also looks at its own records. When they show that Helios
+    started a transfer from the account and not that it completed or failed, the
+    account is suspended and not deleted, and the reply names the transfer. The
+    same goes for records that cannot be read. Grant the permission, or use
+    "Delete in Google" on the person.
+  - Every transfer Helios asks for is now in the audit log before Google is asked
+    (`data_transfer.create.requested`, or the relay's row), with its number once
+    Google gives it. One started through the relay before this version has no
+    number on record, so it counts as unfinished.
 - **Making someone active says what it stopped, and what each provider did.**
   - Making someone active cancels an offboarding that is under way or waits for its
     next try, whatever the providers answer. `PATCH /organization/users/{id}/status`
@@ -290,7 +299,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     say so with its date. If the person is to stay, cancel it under Scheduled
     Actions.
   - Restoring a deleted person cancels an offboarding that has begun once the
-    restore is done, and leaves a planned one, as before.
+    restore is done, and leaves a planned one. The person's details carry the
+    notice `offboarding_planned`, and the screens show it: its date, and that it is
+    cancelled under Scheduled Actions.
   - Activating or suspending several people on the Users page lists who was not
     changed, and why.
 - **"Delete now" for someone with only a Microsoft 365 account deletes the

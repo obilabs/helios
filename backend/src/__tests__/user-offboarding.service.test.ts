@@ -44,6 +44,12 @@ jest.unstable_mockModule('../services/lifecycle-log.service.js', () => ({
   },
 }));
 
+// The record of a transfer is an audit row (db/offboarding-delete.db.test.ts).
+jest.unstable_mockModule('../lib/started-transfers.js', () => ({
+  recordTransfer: async () => ({ notTaken: async (): Promise<void> => undefined, taken: async (): Promise<void> => undefined, over: async (): Promise<void> => undefined }),
+  transfersNotOver: async (): Promise<unknown[]> => [],
+}));
+
 // Mock Google APIs
 const mockGroupsList = jest.fn<(...args: any[]) => Promise<any>>();
 const mockMembersDelete = jest.fn<(...args: any[]) => Promise<any>>();

@@ -422,7 +422,8 @@ router.post(
         }
         try {
           const asked = await userOffboardingService.transferDrive(orgId, account, receiver.account.id,
-            action === 'delete' ? waitUntil : 0);
+            action === 'delete' ? waitUntil : 0,
+            { actorType: 'provider', actorId: pairing.id, actorEmail: actor.email, context: { key_type: 'mtp_pairing' } });
           transfer = { ...asked };
           if (!asked.transfer_confirmed) {
             unconfirmed = `Google has not confirmed that the Drive transfer${asked.transfer_id ? ` (${asked.transfer_id})` : ''} is complete. ${followTransfer(asked.transfer_id)}`;
@@ -440,7 +441,7 @@ router.post(
       // Whoever asked for it: a transfer that is still moving files holds the deletion back.
       let notSeen: string | undefined;
       if (action === 'delete' && !unconfirmed && !failed) {
-        ({ moving: unconfirmed, notSeen } = await userOffboardingService.unfinishedTransfer(orgId, account.id, !!transfer_drive_to));
+        ({ moving: unconfirmed, notSeen } = await userOffboardingService.unfinishedTransfer(orgId, account.id, !!transfer_drive_to, [user_email, ...live.addresses]));
       }
 
       // The reply has no field for what was not looked at, and its shape is fixed: the audit log says it.

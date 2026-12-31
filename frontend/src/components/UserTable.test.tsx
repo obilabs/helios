@@ -134,6 +134,21 @@ describe('changing several people when one is refused', () => {
   });
 });
 
+describe('restoring a deleted person from the list', () => {
+  it('says that an offboarding of theirs is still planned, when, and where to cancel it', async () => {
+    const said = 'An offboarding of this person is still planned for 2031-01-01 09:00 UTC. If they are to stay, cancel it under Scheduled Actions.';
+    fakeApi({ ...people([{ n: 1, personType: 'staff', guest: false, extra: { status: 'deleted', is_active: false } }]),
+      [`PATCH /api/v1/organization/users/${ID(1)}/restore`]: ok(item(1, 'staff')),
+      [`GET /api/v1/organization/users/${ID(1)}/details`]: ok(details(1, { notices: [{ action: 'restore', code: 'offboarding_planned', message: said, created_at: T }] })) });
+    const { user } = renderPage(<UserTable organizationId="org-1" tab="staff" statusFilter="deleted" />, { permissions: ['admin:full'] });
+    await screen.findByText('pat1@example.com');
+    await user.click(document.querySelector('.btn-ellipsis') as HTMLElement);
+    await user.click(await screen.findByRole('button', { name: 'Restore user...' }));
+    await user.click(await screen.findByRole('button', { name: 'Restore' }));
+    expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+});
+
 describe('deleting from the list', () => {
   const GOOGLE = [{ n: 1, personType: 'staff' as const, guest: false, extra: { google_workspace_id: 'g-1', platforms: ['google_workspace'] } }];
   const NEEDS_SAVING = { interval_seconds: null, auto_sync_enabled: null, deletion_default: null, field_ownership: null, needs_saving: true };

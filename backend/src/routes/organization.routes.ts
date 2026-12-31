@@ -3367,6 +3367,8 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
       });
     }
     if (stopped.length || wasRunning) restoreNotices.push({ code: 'offboarding_cancelled', message: OFFBOARDING_CANCELLED });
+    const planned = stillPlanned(await plannedOffboardings(userId));
+    if (planned) restoreNotices.push({ code: 'offboarding_planned', message: planned });
     setNotices(organizationId, userId, 'restore', restoreNotices);
     setNotices(organizationId, userId, 'delete', []);
 

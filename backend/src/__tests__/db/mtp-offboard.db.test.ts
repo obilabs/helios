@@ -183,6 +183,19 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
         expect([res.status, res.body.kind]).toEqual([502, 'drive_transfer_failed']);
         expect(changes().at(-1)).toEqual(['users.update', leaver.googleId]);
       });
+
+      it.each([['is still running', 'inProgress', 502], ['is complete', 'completed', 200]])('no transfer asked for, and an earlier one from this account %s: %s, %i', async (_what, status, expected) => {
+        const leaver = await person('leaver');
+        vendors.state.transferStatus = () => vendors.transferThrough(status);
+        await remove(leaver, { ...toReceiver(), action: 'suspend' });
+        vendors.clear();
+        without('transfers.list');
+        const res = await remove(leaver);
+        expect([res.status, changes()]).toEqual([expected, [[expected === 200 ? 'users.delete' : 'users.update', leaver.googleId]]]);
+        if (expected === 200) return;
+        expect([res.body.kind, res.body.error]).toEqual(['drive_transfer_failed', 'Account suspended, not deleted']);
+        expect(res.body.message).toMatch(/^The account was suspended and not deleted: Helios started a transfer of files from this account \(transfer-1, asked for on .*\) and has no record that it has finished\. .*is not granted\. Grant that permission in Google and try again, or delete the person in Helios with "Delete in Google"\./);
+      });
     });
 
     it('a suspension does not ask for the list', async () => {

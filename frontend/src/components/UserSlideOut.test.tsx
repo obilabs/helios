@@ -204,6 +204,23 @@ describe('making the person active', () => {
   });
 });
 
+describe('restoring the person', () => {
+  it('says that an offboarding of theirs is still planned, when, and where to cancel it', async () => {
+    const said = 'An offboarding of this person is still planned for 2031-01-01 09:00 UTC. If they are to stay, cancel it under Scheduled Actions.';
+    fakeApi({
+      [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
+      [`PATCH ${ORG}/users/p1/restore`]: ok({ id: 'p1' }),
+      [`GET ${ORG}/users/p1/details`]: ok({ id: 'p1', notices: [{ action: 'restore', code: 'offboarding_planned', message: said, created_at: '2026-12-01T12:00:00Z' }] }),
+    });
+    const { user } = renderPage(
+      <UserSlideOut user={{ ...PERSON, isActive: false, status: 'deleted' }} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click((await screen.findAllByRole('button', { name: 'Restore User' }))[0]);
+    await user.click(await screen.findByRole('button', { name: 'Restore' }));
+    expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+});
+
 describe('linking an existing Google account', () => {
   const ID = '113344556677889900112';
   const link = (replies: Array<() => { status: number; body?: unknown }>, permissions = ['admin:full'], held?: string, notices: object[] = []) => {
