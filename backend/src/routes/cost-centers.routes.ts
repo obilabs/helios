@@ -14,6 +14,7 @@ import {
   readListQuery,
   serverError,
 } from '../lib/api-reply.js';
+import { stillAssigned } from '../lib/deleted-people.js';
 import { refuseRetiredNames } from '../lib/retired-names.js';
 import { COST_CENTER_COLUMNS, costCenterItem } from '../lib/core-items.js';
 
@@ -284,10 +285,8 @@ router.delete('/:id', requirePermission('cost_centers:delete'), async (req: Requ
     );
     if (ccResult.rows.length === 0) return notFound(res, 'Cost center not found');
 
-    const userCount = await db.query('SELECT COUNT(*) as count FROM people WHERE cost_center_id = $1', [id]);
-    if (parseInt(userCount.rows[0].count) > 0) {
-      return badRequest(res, 'Cannot delete cost center with assigned users. Please reassign users first.');
-    }
+    const assigned = await stillAssigned('cost_center_id', id, 'cost center');
+    if (assigned) return badRequest(res, assigned);
 
     await db.query('DELETE FROM cost_centers WHERE id = $1 AND organization_id = $2', [id, organizationId]);
 
@@ -329,7 +328,7 @@ router.get('/:id/users', requirePermission(['cost_centers:read', 'people:read'])
         u.department,
         u.status
       FROM person_directory u
-      WHERE u.cost_center_id = $1 AND u.organization_id = $2
+      WHERE u.cost_center_id = $1 AND u.organization_id = $2 AND u.status != 'deleted'
       ORDER BY u.last_name, u.first_name
     `, [req.params.id, req.user?.organizationId]);
     return ok(res, result.rows);

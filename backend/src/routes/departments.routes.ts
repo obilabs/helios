@@ -14,6 +14,7 @@ import {
   readListQuery,
   serverError,
 } from '../lib/api-reply.js';
+import { stillAssigned } from '../lib/deleted-people.js';
 import { refuseRetiredNames } from '../lib/retired-names.js';
 import { DEPARTMENT_COLUMNS, DEPARTMENT_JOINS, departmentItem } from '../lib/core-items.js';
 
@@ -323,10 +324,8 @@ router.delete('/:id', requirePermission('departments:delete'), async (req: Reque
     );
     if (deptResult.rows.length === 0) return notFound(res, 'Department not found.');
 
-    const userCount = await db.query('SELECT COUNT(*) as count FROM people WHERE department_id = $1', [id]);
-    if (parseInt(userCount.rows[0].count) > 0) {
-      return badRequest(res, 'Cannot delete department with assigned users. Please reassign users first.');
-    }
+    const assigned = await stillAssigned('department_id', id, 'department');
+    if (assigned) return badRequest(res, assigned);
 
     await db.query('DELETE FROM departments WHERE id = $1 AND organization_id = $2', [id, organizationId]);
 

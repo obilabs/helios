@@ -223,7 +223,7 @@ class CampaignAnalyticsService {
          MAX(e.timestamp) as last_open_at
        FROM signature_tracking_events e
        JOIN person_directory u ON e.user_id = u.id
-       WHERE e.campaign_id = $1
+       WHERE e.campaign_id = $1 AND u.deleted_at IS NULL
        GROUP BY e.user_id, u.email, u.first_name, u.last_name
        ORDER BY opens DESC
        LIMIT $2`,

@@ -20,6 +20,7 @@ const CONVERTED = [
   // Reference data
   'cost-centers.routes.ts',
   'data-quality.routes.ts',
+  'deleted-people.routes.ts',
   'departments.routes.ts',
   'job-titles.routes.ts',
   'labels.routes.ts',

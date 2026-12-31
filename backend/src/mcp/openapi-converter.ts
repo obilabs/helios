@@ -324,10 +324,10 @@ export function servedPath(path: string): string {
 
 /**
  * Not offered as tools: setup, tracking pixels, the public images (served
- * outside the API), sign-in and password setup, and MCP itself (a tool may not
- * call MCP).
+ * outside the API), sign-in and password setup, deleted people, and MCP itself (a
+ * tool may not call MCP).
  */
-const excludeTags = new Set(['Setup', 'Tracking', 'Asset Proxy', 'Authentication', 'MCP']);
+const excludeTags = new Set(['Setup', 'Tracking', 'Asset Proxy', 'Authentication', 'MCP', 'Deleted people']);
 const excludePaths = new Set(['/health', '/api/v1/setup/organization']);
 
 function isToolPath(path: string): boolean {

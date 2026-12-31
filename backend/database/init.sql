@@ -194,7 +194,7 @@ BEGIN
         COUNT(DISTINCT ip_address_hash)::BIGINT AS unique_recipients,
         (
             SELECT ste.user_id
-            FROM signature_tracking_events ste
+            FROM signature_tracking_events ste JOIN people p ON p.id = ste.user_id AND p.deleted_at IS NULL
             WHERE ste.campaign_id = p_campaign_id
             GROUP BY ste.user_id
             ORDER BY COUNT(*) DESC
@@ -202,7 +202,7 @@ BEGIN
         ) AS top_performer_user_id,
         (
             SELECT COUNT(*)::BIGINT
-            FROM signature_tracking_events ste
+            FROM signature_tracking_events ste JOIN people p ON p.id = ste.user_id AND p.deleted_at IS NULL
             WHERE ste.campaign_id = p_campaign_id
             GROUP BY ste.user_id
             ORDER BY COUNT(*) DESC

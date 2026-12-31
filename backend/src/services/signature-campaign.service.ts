@@ -143,6 +143,9 @@ interface CampaignRowWithDetails extends CampaignRow {
 // SERVICE CLASS
 // ==========================================
 
+/** The assignment `ca` is not one made to somebody who was deleted. */
+const NOT_DELETED = 'NOT EXISTS (SELECT 1 FROM people gone WHERE gone.id = ca.target_id AND gone.deleted_at IS NOT NULL)';
+
 class SignatureCampaignService {
   // ==========================================
   // CAMPAIGN CRUD OPERATIONS
@@ -643,11 +646,11 @@ class SignatureCampaignService {
   ): Promise<CampaignAssignment[]> {
     const result = page
       ? await db.query(
-        'SELECT * FROM campaign_assignments WHERE campaign_id = $1 ORDER BY created_at, id LIMIT $2 OFFSET $3',
+        `SELECT * FROM campaign_assignments ca WHERE campaign_id = $1 AND ${NOT_DELETED} ORDER BY created_at, id LIMIT $2 OFFSET $3`,
         [campaignId, page.limit, page.offset]
       )
       : await db.query(
-        'SELECT * FROM campaign_assignments WHERE campaign_id = $1 ORDER BY created_at, id',
+        `SELECT * FROM campaign_assignments ca WHERE campaign_id = $1 AND ${NOT_DELETED} ORDER BY created_at, id`,
         [campaignId]
       );
 

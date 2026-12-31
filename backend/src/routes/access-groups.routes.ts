@@ -379,7 +379,7 @@ router.get('/:id/members', requirePermission('groups:read'), async (req: Request
     const result = await db.query(
       `SELECT ${GROUP_MEMBER_COLUMNS}
          FROM group_members gm JOIN people p ON p.id = gm.person_id
-        WHERE gm.group_id = $1
+        WHERE gm.group_id = $1 AND p.deleted_at IS NULL
         ORDER BY lower(COALESCE(person_display_name(p), '')), gm.id
         LIMIT $2 OFFSET $3`,
       [id, q.limit + 1, q.offset]
@@ -427,7 +427,7 @@ router.get('/:id/members/details', requirePermission('groups:read'), async (req:
          FROM group_members gm
          JOIN person_directory pd ON pd.id = gm.person_id
          LEFT JOIN helios_group_member_roles mr ON mr.group_id = gm.group_id AND mr.person_id = gm.person_id
-        WHERE gm.group_id = $1`,
+        WHERE gm.group_id = $1 AND pd.deleted_at IS NULL`,
       [id]
     );
     ok(res, result.rows);
@@ -1345,7 +1345,7 @@ router.get('/:id/sync/status', requirePermission('groups:read'), async (req: Req
     }
 
     const memberCountResult = await db.query(
-      'SELECT count(*)::int AS count FROM group_members WHERE group_id = $1',
+      'SELECT count(*)::int AS count FROM group_members gm JOIN people p ON p.id = gm.person_id WHERE gm.group_id = $1 AND p.deleted_at IS NULL',
       [id]
     );
 

@@ -143,6 +143,41 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Deleted people have a page of their own, and an owner can erase them.** A
+  person deleted in Helios stays, with their log, until they are restored or
+  erased. **Directory > Deleted people** (owners and administrators with
+  `admin:full`) finds them, shows what Helios holds and their log, and restores
+  them. They are in no other list, count, picker, search, export or assistant
+  tool; the audit log still names them.
+  - The API is under `/api/v1/organization/deleted-people`: the list (`search`,
+    `limit`, `cursor`), `/:person_id`, `/:person_id/logs`, `/:person_id/hold`
+    (`PUT` with a `reason`, `DELETE`) and `POST /:person_id/erase`. Hold and
+    erase are for owners (403 `owner_only`).
+  - Erase needs the person's address in `confirm`. When Helios does not know a
+    linked Google or Microsoft 365 account to be deleted, it answers 409
+    `linked_accounts_left` until the request says `linked_accounts: "leave"`:
+    erasing someone in Helios does not delete their account at the provider, and
+    the next sync adds an account that is still there as a new person. Someone on
+    hold (409 `on_hold`), or with an action being carried out (409
+    `action_running`), is not erased.
+  - `helios_erase_person()` covers every table: all their accounts, current and
+    former addresses, recordings, snapshots, requests and notes about them.
+    What must stay (the audit log, counts, other people's work) no longer names
+    them. Files are removed from storage after it; one that cannot be removed is
+    tried again later.
+  - `GET /organization/users`, `/users/details` and `/users/export` answer 400 to
+    `status=deleted` and `include_deleted`. `GET /organization/users/:person_id`
+    and its `/details`, `/snapshots`, `/activity`, `/groups` and
+    `/google-license` answer 404 for a deleted person unless the caller holds
+    `admin:full`.
+  - The Users page has no Deleted tab. The dashboard has no Recently Deleted
+    card, and `GET /dashboard/stats` no longer answers
+    `google.recently_deleted`.
+  - A department, location, job title or cost centre that only deleted people
+    still have is not deleted; the answer says so.
+  - The schema has three new tables (`helios_person_holds`,
+    `helios_erased_names`, `helios_erased_files`): this build needs a new
+    database.
 - **The Google and Microsoft relays read an address in one way, and send what
   they read.** Applies to `/api/v1/google/*` and `/api/v1/microsoft/graph/*`.
   Most ordinary calls from GAM, PSGSuite, scripts and the Developer Console need
@@ -1106,7 +1141,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - `GET /dashboard/stats`: each platform answers `person_count` (it was
     `totalUsers`), `suspended_count` (`suspendedUsers`, and `disabledUsers` for
     Microsoft 365), `admin_count` (`adminUsers`) and `last_synced_at`
-    (`lastSync`). Google adds `recently_deleted` and `inactive_30d`, and the
+    (`lastSync`). Google adds `inactive_30d`, and the
     `helios` part answers `guest_count` and `orphaned_count` (`guestUsers`,
     `orphanedUsers`). The Microsoft 365 licenses answer `provider_total`,
     `sku_name` and `last_synced_at` (it was `reportDate`). `security.twoFactor`

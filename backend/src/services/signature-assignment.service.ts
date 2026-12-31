@@ -101,13 +101,13 @@ class SignatureAssignmentService {
           ) AS affected_users
         FROM signature_assignments sa
         JOIN signature_templates st ON st.id = sa.template_id
-        WHERE sa.organization_id = $1
+        WHERE sa.organization_id = $1 AND NOT EXISTS (SELECT 1 FROM people gone WHERE gone.id = sa.target_id AND gone.deleted_at IS NOT NULL)
       `;
     } else {
       query = `
         SELECT sa.*
         FROM signature_assignments sa
-        WHERE sa.organization_id = $1
+        WHERE sa.organization_id = $1 AND NOT EXISTS (SELECT 1 FROM people gone WHERE gone.id = sa.target_id AND gone.deleted_at IS NOT NULL)
       `;
     }
 

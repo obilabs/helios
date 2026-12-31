@@ -133,7 +133,8 @@ run('/organization/deleted-people (real database)', () => {
     await link(id, 'google_workspace', 'suspended');
     await link(id, 'microsoft_365', 'deleted');
     const { body } = await send('get', `/${id}`, ids.admin);
-    expect(body.data.erase).toMatchObject({ confirm_with: `Dee@${domain}`, accounts_left: [{ source: 'google_workspace', state: 'suspended' }] });
+    expect((await send('get', `/${id}`, ids.owner)).body.data.erase.allowed).toBe(true);
+    expect(body.data.erase).toMatchObject({ allowed: false, confirm_with: `Dee@${domain}`, accounts_left: [{ source: 'google_workspace', state: 'suspended' }] });
     expect(body.data.erase.accounts_left).toHaveLength(1);
     for (const [actor, action, target] of [[ids.owner, 'person.update', id], [id, 'group.create', 'g-1'], [ids.owner, 'person.update', ids.live]]) {
       await db.query(`SELECT helios_audit_write($1, 'account', $2, NULL, NULL, $3, 'people', 'person', $4, 'T', NULL, NULL, 'success')`, [org, actor, action, target]);

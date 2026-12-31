@@ -14,6 +14,7 @@ import {
   listReply,
   serverError,
 } from '../lib/api-reply.js';
+import { stillAssigned } from '../lib/deleted-people.js';
 import { refuseRetiredNames } from '../lib/retired-names.js';
 import { JOB_TITLE_COLUMNS, jobTitleItem } from '../lib/core-items.js';
 
@@ -281,10 +282,8 @@ router.delete('/:id', requirePermission('job_titles:delete'), async (req: Reques
     if (jtResult.rows.length === 0) return notFound(res, 'Job title not found.');
 
     // People hold the job title by reference: deleting it would clear theirs.
-    const inUse = await db.query('SELECT COUNT(*) as count FROM people WHERE job_title_id = $1', [id]);
-    if (parseInt(inUse.rows[0].count) > 0) {
-      return conflict(res, 'Cannot delete a job title that people hold. Deactivate it or reassign them first.');
-    }
+    const assigned = await stillAssigned('job_title_id', id, 'job title', 'Cannot delete a job title that people hold. Deactivate it or reassign them first.');
+    if (assigned) return conflict(res, assigned);
 
     await db.query('DELETE FROM job_titles WHERE id = $1 AND organization_id = $2', [id, organizationId]);
 

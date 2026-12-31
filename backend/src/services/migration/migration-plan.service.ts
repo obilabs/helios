@@ -181,7 +181,7 @@ export class MigrationPlanService {
               LOWER(email) AS email,
               COALESCE(NULLIF(TRIM(CONCAT(first_name, ' ', last_name)), ''), email) AS name
          FROM person_directory
-        WHERE organization_id = $1 AND microsoft_365_id IS NOT NULL
+        WHERE organization_id = $1 AND microsoft_365_id IS NOT NULL AND deleted_at IS NULL
         ORDER BY email`,
       [organizationId],
     );
