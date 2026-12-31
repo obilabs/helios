@@ -19,7 +19,7 @@ const run = process.env['HELIOS_DB_TESTS'] === '1' ? describe : describe.skip;
 jest.setTimeout(180_000);
 
 const { db } = await import('../../database/connection.js');
-const { FACTS_SQL, checkTarget } = await import('../../lib/account-guard.js');
+const { FACTS_SQL, LINKED_SQL, checkTarget, linkedAccounts } = await import('../../lib/account-guard.js');
 
 const PEOPLE = 5000;
 const BY_ORGANIZATION = ['people', 'accounts', 'platform_accounts', 'gw_synced_users', 'ms_synced_users'];
@@ -110,5 +110,21 @@ run('The target rule in an organization of 5,000 people (real database)', () => 
     expect(await checkTarget(owner, owner, { removesAccess: true }, client)).toMatchObject({ code: 'last_owner' });
     expect(await checkTarget(owner, admin, { removesAccess: true }, client)).toMatchObject({ ok: true });
     expect(await checkTarget(admin, 'nobody@elsewhere.example', {}, client)).toMatchObject({ code: 'not_found', personId: null });
+  });
+
+  it('finding the linked account a name is for is held to the same, for two hundred names too', async () => {
+    const compiledAbove = Number((await client.query(`SELECT boot_val FROM pg_settings WHERE name = 'jit_above_cost'`)).rows[0].boot_val);
+    const others = Array.from({ length: 200 }, (_, i) => `nobody${i}@elsewhere.example`);
+    for (const [source, names] of [['google_workspace', ['person4000', 'alias4000']], ['microsoft_365', ['upn4000']]] as const) {
+      const id = (await client.query('SELECT external_id FROM platform_accounts WHERE organization_id = $1 AND source = $2 AND person_id = $3', [org, source, await idOf(4000)])).rows[0].external_id;
+      const keys = [id, ...names.map((name) => `${name}@${domain}`)];
+      expect(await linkedAccounts(org, source, [...others, ...keys.map((key) => key.toUpperCase())], client)).toEqual(new Map(keys.map((key) => [key, [id]])));
+      for (const [asked, most] of [[[keys.at(-1)], compiledAbove / 2], [others, compiledAbove]]) {
+        const plan = await client.query(`EXPLAIN (FORMAT JSON) ${LINKED_SQL}`, [org, source, asked]);
+        expect(plan.rows[0]['QUERY PLAN'][0].Plan['Total Cost']).toBeLessThan(Number(most));
+      }
+    }
+    // Microsoft finds an account by its sign-in name, not by another address.
+    expect(await linkedAccounts(org, 'microsoft_365', [`proxy4000@${domain}`, `person4000@${domain}`], client)).toEqual(new Map());
   });
 });

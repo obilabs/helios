@@ -30,6 +30,10 @@ export interface ProxyAuditUpdate {
   duration: number;
   /** The relay decision (allow or deny) when enforcement ran. */
   relayDecision?: unknown;
+  /** The path sent, when an account in it was given by its id instead of the name the caller wrote. */
+  sentPath?: string;
+  /** The ids of accounts read at the vendor for this call. */
+  accountIds?: string[];
 }
 
 export interface ProxyAudit {
@@ -105,6 +109,8 @@ export async function openProxyAudit(
             duration_ms: update.duration,
             response_bytes: responseSize(update.responseBody),
             ...(update.relayDecision ? { relay_decision: update.relayDecision } : {}),
+            ...(update.sentPath ? { sent_path: update.sentPath } : {}),
+            ...(update.accountIds?.length ? { account_ids: update.accountIds } : {}),
             ...(subject ? { impersonated_subject: subject } : {}),
           },
         });

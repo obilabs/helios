@@ -290,9 +290,10 @@ run('The target rule through the routes (real database)', () => {
     });
 
     it('the proxies: a path naming the owner is a target, and an API key acts as the account that made it', async () => {
-      const { proxyPathTarget } = await import('../../middleware/proxy-paths.js');
+      const { readRelayed } = await import('../../middleware/relay-reading.js');
       const { checkProxyTargets } = await import('../../lib/account-guard.js');
-      const path = proxyPathTarget('google', 'PUT', `admin/directory/v1/users/boss%40${domain}`);
+      const reading = readRelayed({ provider: 'google', method: 'PUT', path: `admin/directory/v1/users/boss%40${domain}` });
+      const path = reading.ok ? reading.accounts[0]!.key : null;
       expect(path).toBe(`boss@${domain}`);
       expect((await checkProxyTargets(ids.admin, org, [path])).code).toBe('owner_only');
       expect((await checkProxyTargets(ids.owner, org, [path])).ok).toBe(true);

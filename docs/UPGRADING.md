@@ -143,6 +143,56 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The Google and Microsoft relays read an address in one way, and send what
+  they read.** Applies to `/api/v1/google/*` and `/api/v1/microsoft/graph/*`.
+  Most ordinary calls from GAM, PSGSuite, scripts and the Developer Console need
+  no change.
+  - An address needs one plain reading. These answer 400 `refused_shape`: a
+    backslash, a dot segment, a doubled slash, an encoded slash or control
+    character, an encoded letter in a fixed word, `X-HTTP-Method-Override` and
+    similar, and a body that is a list.
+  - Google: write the path as Google documents it, letter case included.
+    Microsoft: letter case does not matter, and the path is sent as Microsoft
+    writes it.
+  - A change goes on when its path is on the list in
+    `backend/src/middleware/relay-families.ts`; others answer 400
+    `refused_shape`. Reads are not limited to the list. Not passed on:
+    Google Vault, Cloud Identity and batches, and in Microsoft Graph
+    `$batch`, Conditional Access and the rest of `identity`, `identityGovernance`,
+    `security`, `education`, and Intune beyond devices, configurations and
+    compliance policies. Use the vendor's admin center for those.
+  - A role assignment, an app assignment or a permission grant named by its own
+    id is read first and held to the rule as its holder's. Remove a group member
+    with `DELETE /groups/{id}/members/{member}/$ref`.
+  - The rule for whom an administrator may act on (only an owner acts on an
+    owner) covers every account a call names, in the path or the body: data
+    transfers, licences, group members, roles, devices, Teams members and
+    notifications too. It covers reads of backup codes, app passwords,
+    connected apps and sign-in methods.
+  - A Gmail call for `me`, and a change in Calendar or Drive, without
+    `X-Impersonate-User` acts as the account Helios connects to Google with.
+    When that account belongs to an owner, only an owner can make it.
+  - Microsoft files and sites: a change in a drive is read as its owner's when it
+    is someone's OneDrive. Use `/users/{id}/drive` for someone's OneDrive site,
+    `/sites/{id}` rather than `/sites/{host}:/{path}`, and
+    `/drives/{id}/items/{id}` rather than a sharing link (`/shares`).
+    Use `/users/{id}` for someone's mail, not `/admin/exchange/mailboxes`.
+  - An account named by an address, or that Helios has not synced, is read from
+    Google or Microsoft before it is changed, and the change is sent to its id
+    where the vendor takes one. A synced account named by its id is not read, so
+    a script that makes many changes is quicker with ids. The audit entry has
+    the address you wrote and, in `sent_path` and `account_ids`, what was sent.
+    When that read fails the answer is 502 `lookup_failed`; when the address is
+    another account's now than the one Helios has for it, 409 `address_moved`:
+    run a directory sync, or use the id. Nothing was changed in either case.
+  - One call names at most 200 accounts, Microsoft's own limit for adding Teams
+    members. Send a longer list in several calls; more answers 400 `refused_shape`.
+  - Suspending, archiving or deleting the account Helios connects to Google with
+    answers 409 `protected_admin`; the last owner or administrator 409
+    `last_owner` or `last_admin`, as on Helios's own screens.
+  - A relayed Microsoft read of a few fields (`$select=id`) no longer empties the
+    other fields in Helios's copy, and a list beneath a person (messages, groups)
+    is no longer kept as people.
 - **A person's email address changes together with their Google Workspace and
   Microsoft 365 accounts**, in Edit User or with the new
   `PUT /organization/users/{person_id}/email` (`{ email }`). The accounts change
@@ -173,8 +223,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     address is refused (409 `email_changes_separately`). `PUT /me/profile` refuses
     `email` (400 `email_not_editable`).
   - Use this route, not the Google or Microsoft 365 relay, to change a person's
-    address: a relayed rename of a person's account can be answered 409
-    `use_person_email`.
+    address: the relays answer 409 `use_person_email` to a call that gives a
+    person's account another sign-in or main address, whichever id or address
+    names the account. That covers `primaryEmail` and the primary entry of
+    `emails` at Google, and `userPrincipalName`, `mail` and `identities` at
+    Microsoft, also when an account is restored under a new name, a guest is
+    made a member, or a guest is invited again at another address. The account
+    is read first: a call that repeats the address it has at Google or Microsoft
+    goes on, and so does one for an account that is nobody's in Helios.
   - For an hour after an account's change is confirmed, a directory sync that still
     lists its old address keeps the new one. A rename back made in the vendor's own
     console within that hour reaches Helios with the first sync after it.

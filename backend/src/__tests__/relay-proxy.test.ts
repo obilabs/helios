@@ -22,7 +22,8 @@ import { auditWritesFor, isAuditWrite } from './helpers/audit-writes.js';
 type QueryResult = { rows: any[] };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
 // The target rule is tested on its own (helpers/target-rule.ts).
-jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
+// No account here is one Helios has linked.
+jest.unstable_mockModule('../lib/account-guard.js', () => ({ ...targetRuleAllowsAll, linkedAccounts: async () => new Map<string, string[]>() }));
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: { query: mockQuery },
 }));
@@ -177,10 +178,13 @@ describe('feature flag OFF — behavior identical to the legacy proxy', () => {
   });
 
   it('even a DELETE with zero configured rules passes through (no enforcement)', async () => {
+    // Google is asked whose account it is before it is deleted.
+    mockAxiosForward.mockResolvedValueOnce({ status: 200, data: { id: '101', primaryEmail: 'x@e.com' }, headers: {} });
     await request(buildApp())
       .delete('/api/v1/google/admin/directory/v1/users/x%40e.com')
       .expect(200);
-    expect(mockAxiosForward).toHaveBeenCalledTimes(1);
+    expect(mockAxiosForward).toHaveBeenCalledTimes(2);
+    expect(mockAxiosForward.mock.calls[1][0]).toMatchObject({ method: 'DELETE', url: 'https://admin.googleapis.com/admin/directory/v1/users/101' });
     expect(lastMintedScope()).toBe(FLAG_OFF_USERS_WRITE);
   });
 });

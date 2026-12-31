@@ -28,5 +28,7 @@ export const targetRuleAllowsAll = {
   guardKnownTarget: () => (_req: Request, _res: Response, next: NextFunction) => next(),
   proxyActor: async (user?: { userId?: string }) => user?.userId ?? null,
   checkProxyTargets: async () => ({ ok: true }),
+  // Every key is a linked account's own id.
+  linkedAccounts: async (_org: string, _source: string, keys: string[]) => new Map(keys.map((key) => [key.toLowerCase(), [key.toLowerCase()]])),
   TargetRefusedError: class TargetRefusedError extends Error {},
 };

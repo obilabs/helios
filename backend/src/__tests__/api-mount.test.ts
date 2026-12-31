@@ -103,7 +103,7 @@ const { authenticateApiKey } = await import('../middleware/api-key-auth.js');
 const { auditMiddleware, SENSITIVE_BODY_ROUTES } = await import('../middleware/audit.middleware.js');
 const { default: googleProxy, googleApiPathOf } = await import('../middleware/transparent-proxy.js');
 const { default: graphProxy, GRAPH_KEY_REFUSED, graphApiPathOf } = await import('../middleware/microsoft-transparent-proxy.js');
-const { proxyPathTarget } = await import('../middleware/proxy-paths.js');
+const { readRelayed } = await import('../middleware/relay-reading.js');
 const { hashApiKey } = await import('../utils/apiKey.js');
 hashOf = hashApiKey;
 
@@ -324,7 +324,7 @@ describe('the proxies read the provider path whatever the case of the prefix', (
     const rest = googleApiPathOf({ path } as any);
     expect(rest).toBe('admin/directory/v1/users/ana%40corp.test');
     // So the target rule sees the person the call acts on.
-    expect(proxyPathTarget('google', 'DELETE', rest)).toBe('ana@corp.test');
+    expect(readRelayed({ provider: 'google', method: 'DELETE', path: rest })).toMatchObject({ accounts: [{ key: 'ana@corp.test' }] });
   });
 
   it.each([
@@ -333,7 +333,7 @@ describe('the proxies read the provider path whatever the case of the prefix', (
   ])('Microsoft Graph: %s', (path) => {
     const rest = graphApiPathOf({ path } as any);
     expect(rest).toBe('v1.0/users/ana%40corp.test');
-    expect(proxyPathTarget('microsoft', 'PATCH', rest)).toBe('ana@corp.test');
+    expect(readRelayed({ provider: 'microsoft', method: 'PATCH', path: rest })).toMatchObject({ accounts: [{ key: 'ana@corp.test' }] });
   });
 
   it('a mixed-case Google path reaches the proxy with the prefix taken off', async () => {
