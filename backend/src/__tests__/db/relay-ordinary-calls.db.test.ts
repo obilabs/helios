@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { ORDINARY_CALLS } from '../helpers/relay-ordinary-calls.js';
 import { relayApp } from '../helpers/relay-app.js';
+import { withRealIds } from '../helpers/relay-ids.js';
 
 const run = process.env['HELIOS_DB_TESTS'] === '1' ? describe : describe.skip;
 jest.setTimeout(120_000);
@@ -30,12 +31,23 @@ run('Ordinary calls through the relays (real database)', () => {
     const leaver = await relay.person('leaver');
     const unsynced = relay.atVendors('unsynced');
     const unsyncedLeaver = relay.atVendors('unsynced-leaver');
-    vendors.mobile.set('phone-1', [member.email]);
+    vendors.mobile.set('member-phone', [member.email]);
     vendors.files.set('drives/member-onedrive', { id: 'member-onedrive', driveType: 'business', owner: { user: { id: member.microsoft } } });
     const group = randomUUID();
     const role = randomUUID();
     const device = randomUUID();
     const gone = randomUUID();
+    vendors.files.set('admin/directory/v1/customer/my_customer/devices/chromeos/desk-book', { deviceId: 'desk-book', annotatedUser: member.email })
+      .set(`devices/${device}/registeredOwners`, { value: [{ id: member.microsoft }] })
+      .set(`devices(deviceId='${device}')/registeredOwners`, { value: [{ id: member.microsoft }] })
+      .set('informationProtection/bitlocker/recoveryKeys/desk-key', { id: 'desk-key', deviceId: device })
+      .set('drive/v3/files/member-file', { id: 'member-file', owners: [{ emailAddress: member.email }] })
+      .set('drive/v3/files/connected-file', { id: 'connected-file', owners: [{ emailAddress: relay.connected.email }] })
+      .set('drive/v3/files/projects-file', { id: 'projects-file', driveId: 'projects-drive' })
+      .set('drive/v3/drives/projects-drive', { id: 'projects-drive' })
+      .set('chats/sales-chat/members', { value: [{ userId: member.microsoft }] })
+      .set('sites/corp.example:/sites/sales', { id: 'team-site', webUrl: 'https://corp.example/sites/sales' })
+      .set('sites/team-site/lists/list-1', { id: 'list-1' });
     vendors.deleted.push({
       id: gone, userPrincipalName: `${gone.replace(/-/g, '')}former@${domain}`, mail: null, displayName: 'former', proxyAddresses: [], accountEnabled: false,
     });
@@ -43,7 +55,7 @@ run('Ordinary calls through the relays (real database)', () => {
       domain, member: member.email, Member: member.email.replace('member', 'Member'), 'member%': encodeURIComponent(member.email), 'member.id': member.google,
       unsynced: unsynced.email, 'unsynced%': encodeURIComponent(unsynced.email), 'unsynced.id': unsynced.google,
       missing: `nobody@${domain}`, 'deleted.id': '199999999999999999999', leaver: leaver.email, 'unsyncedLeaver%': encodeURIComponent(unsyncedLeaver.email),
-      phone: 'phone-1',
+      phone: 'member-phone', 'chat%': encodeURIComponent(withRealIds('sales-chat')),
       'ms.member': member.upn, 'ms.member.id': member.microsoft, 'ms.unsynced': unsynced.upn, 'ms.unsynced.id': unsynced.microsoft,
       'ms.missing': `nobody@${domain}`, 'ms.leaver': leaver.upn, 'ms.unsyncedLeaver': unsyncedLeaver.upn,
       'ms.group': group, 'ms.role': role, 'ms.device': device, 'ms.deleted.id': gone,

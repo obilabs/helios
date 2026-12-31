@@ -57,6 +57,12 @@ export function responseSize(body: unknown): number | null {
   }
 }
 
+/** U+0000 as U+FFFD, in names and values: the database cannot keep it. */
+const storable = (value: unknown): unknown => {
+  const text = JSON.stringify(value);
+  return text === undefined ? undefined : JSON.parse(text.replace(/\\(u0000|[^])/g, (as, what) => (what === 'u0000' ? '\ufffd' : as)));
+};
+
 /** Write the request row (required) and return the call's outcome writer. */
 export async function openProxyAudit(
   req: Request,
@@ -88,8 +94,8 @@ export async function openProxyAudit(
       method: req.method,
       path: params.path,
       // Stored copies pass through the shared redaction: a password sent on is never kept.
-      body: redactSensitiveData(req.body),
-      query: redactSensitiveData(req.query),
+      body: storable(redactSensitiveData(req.body)),
+      query: storable(redactSensitiveData(req.query)),
       ...(subject ? { impersonated_subject: subject } : {}),
     },
   });

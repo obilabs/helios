@@ -34,7 +34,7 @@ import { fail, forbidden, refuse } from '../lib/api-reply.js';
 export const GRAPH_KEY_REFUSED = 'The Microsoft Graph proxy takes a signed-in session, not an API key.';
 import { proxyActor } from '../lib/account-guard.js';
 import { readRelayed, type RelayReading } from './relay-reading.js';
-import { decideRelayed } from './relay-target.js';
+import { decideRelayed, type VendorAnswer } from './relay-target.js';
 
 export const microsoftTransparentProxyRouter = Router();
 
@@ -290,6 +290,7 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
         ...('answer' in decision ? { responseBody: decision.answer } : {}),
         duration: Date.now() - startTime
       });
+      if ('answer' in decision && decision.retryAfter) res.setHeader('Retry-After', decision.retryAfter);
       if ('answer' in decision) return res.status(decision.status).json(decision.answer);
       return fail(res, decision.status, decision.code, decision.message);
     }
@@ -507,14 +508,14 @@ function requestGraph(proxyRequest: ProxyRequest, accessToken: string): Promise<
 }
 
 /** A read Helios makes for itself: any status is an answer, and it throws when there is none. */
-async function readFromGraph(path: string, query: Record<string, string> | undefined, credentials: MicrosoftCredentials): Promise<{ status: number; data: unknown }> {
+async function readFromGraph(path: string, query: Record<string, string> | undefined, credentials: MicrosoftCredentials): Promise<VendorAnswer> {
   const accessToken = await getAccessToken(credentials);
   try {
     const { status, data } = await requestGraph({ method: 'GET', path, query }, accessToken);
     return { status, data };
   } catch (error: any) {
     if (!error?.response) throw error;
-    return { status: error.response.status, data: error.response.data };
+    return { status: error.response.status, data: error.response.data, retryAfter: error.response.headers?.['retry-after'] };
   }
 }
 

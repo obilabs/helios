@@ -10,16 +10,17 @@
  * the account cannot be read, nothing is sent; when the vendor has no such
  * account its own answer goes back to the caller.
  */
-import { checkProxyTargets, linkedAccounts } from '../lib/account-guard.js';
+import { checkProxyTargets, holdsOwner, linkedAccounts } from '../lib/account-guard.js';
 import { inParallel } from '../lib/in-parallel.js';
 import { asMicrosoftAccountId, readGoogleAccount, readGoogleAccountAt, asGoogleAccountId, readMicrosoftAccount } from '../lib/vendor-account.js';
-import { isAPersons, RELAYED_RENAME, renames, type AccountNames } from './relayed-rename.js';
+import { isAPersons, RELAYED_RENAME, RENAMES_THE_ADMIN, renames, type AccountNames } from './relayed-rename.js';
 import { fromGraphAccountNames, GRAPH_ACCOUNT_NAMES_SELECT } from '../lib/microsoft-graph-user.js';
 import { assertAccountIsNotTheAdmin } from '../services/admin-protection.js';
 import type { PlatformSource } from '../lib/person-store.js';
+import type { Belongs } from './relay-families.js';
 import { withIds, type NamedAccount, type RelayReading } from './relay-reading.js';
 
-export interface VendorAnswer { status: number; data: unknown }
+export interface VendorAnswer { status: number; data: unknown; /** Its Retry-After, when it asks to wait. */ retryAfter?: string }
 
 /** The vendor, as a relay reaches it. */
 export interface RelayVendor {
@@ -50,27 +51,42 @@ export type RelayDecision =
     accountIds: string[];
   }
   | { ok: false; status: number; code: string; message: string; reason: string }
-  /** The vendor's own answer: it has no such account. */
-  | { ok: false; status: number; answer: unknown; reason: string };
+  /** The vendor's own answer: it has no such account, or asks to wait. */
+  | { ok: false; status: number; answer: unknown; retryAfter?: string; reason: string };
 
 type Lookup =
   | { found: 'yes'; id: string; primary: string; addresses: string[]; names: AccountNames }
   | { found: 'no' | 'outside'; answer: VendorAnswer | null }
+  | { found: 'busy'; answer: VendorAnswer }
   | { found: 'unread'; message: string };
 
 const GONE = 404;
+const BUSY = 429;
 /** Accounts read at the vendor at the same time, for a call that names several. */
 const READS_AT_ONCE = 10;
+/** How long a look-up may take. */
+const LOOK_UP_MS = 10_000;
 const CALENDARS = /@(?:[a-z0-9.-]+\.)?calendar\.google\.com$/i;
 
+/** The answer of a look-up, or an error when it takes too long. */
+async function inTime<T>(answer: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([answer, new Promise<never>((_done, fail) => { timer = setTimeout(() => fail(new Error('No answer in time')), LOOK_UP_MS); })]);
+  } finally { clearTimeout(timer); }
+}
+
 /** The vendor's own answer, on record as when the call itself had got it. */
-const notThere = (answer: VendorAnswer): RelayDecision =>
-  ({ ok: false, status: answer.status, answer: answer.data, reason: `Request failed with status code ${answer.status}` });
+const asAnswered = (answer: VendorAnswer): RelayDecision => ({
+  ok: false, status: answer.status, answer: answer.data, reason: `Request failed with status code ${answer.status}`,
+  ...(answer.retryAfter ? { retryAfter: answer.retryAfter } : {}),
+});
 
 export async function decideRelayed(
   reading: RelayReading, call: { actor: string | null; organizationId: string | undefined; body: unknown; vendor: RelayVendor },
 ): Promise<RelayDecision> {
-  const { actor, organizationId, body, vendor } = call;
+  const { actor, organizationId, body } = call;
+  const vendor: RelayVendor = { ...call.vendor, read: (path, query) => inTime(call.vendor.read(path, query)) };
   const google = vendor.google;
   const vendorName = google ? 'Google Workspace' : 'Microsoft 365';
 
@@ -98,29 +114,32 @@ export async function decideRelayed(
   }
   const member = reading.about === 'members' || reading.about === 'member' ? reading.accounts.find((a) => a.kind === 'member') : undefined;
   const typed = { ok: true as const, memberKey: member?.key ?? null, path: reading.path, body, userKeys: reading.user === null ? [] : [reading.user], accountIds: [] as string[] };
-  if (!reading.acts) return typed;
+  if (!reading.acts && reading.ownersOnly === null) return typed;
+  // An owner may read anyone's, so there is nothing to find out.
+  if (!reading.changes && !reading.family?.secret && await holdsOwner(actor)) return typed;
 
-  // A thing that belongs to people: whose it is.
-  if (reading.entity) {
-    const { holds = [], nobodys, someones } = reading.family!;
-    const unreadable = (why: string) => unread(`Helios could not read whose this is from ${vendorName}, so nothing was done (${why}). Try again.`);
-    let answer: VendorAnswer;
-    try { answer = await vendor.read(reading.entity.path); } catch { return unreadable('it did not answer'); }
-    if (answer.status === GONE) return notThere(answer);
-    const data = answer.data as Record<string, unknown> | null;
-    const readable = answer.status < 400 && !!data && typeof data === 'object';
-    const free = readable ? nobodys?.(data) : undefined;
-    const owners = readable && !free ? holds.flatMap((field) => fieldAt(data, field)).filter((v): v is string => typeof v === 'string' && v.trim() !== '') : [];
-    if (free === false && someones) return { ok: false, status: 400, code: 'refused_shape', message: someones, reason: 'someones-site' };
-    // Where one can be nobody's the vendor says so; elsewhere an empty field does.
-    if (!readable || (nobodys ? !free && owners.length === 0 : !holds.some((field) => fieldAt(data, field) !== undefined))) {
-      return unreadable(readable ? 'the answer does not say' : `it answered ${answer.status}`);
-    }
-    const no = await refused(owners, false);
+  // Things that belong to people: whose they are.
+  let ownersOnly = reading.ownersOnly;
+  // An owner may change anyone's file in Google Drive; elsewhere what cannot be read is not changed.
+  const things = reading.family?.path.startsWith('drive/') && await holdsOwner(actor) ? [] : reading.things;
+  const whose = await inParallel(things, READS_AT_ONCE, ({ path, id, of }) => holdersOf(vendor, of.at?.(path, id) ?? path, of, of.ownersOnly));
+  for (const holders of whose) {
+    if ('no' in holders) return holders.no === null ? unread(`Helios could not read whose this is from ${vendorName}, so nothing was done (${holders.why}). Try again.`) : asAnswered(holders.no);
+    ownersOnly ??= holders.unknown ?? null;
+    const no = await refused(holders.names, false);
     if (no) return no;
     // Its id is enough to find an account by.
-    const byId = owners.filter((key) => (google ? asGoogleAccountId(key) : asMicrosoftAccountId(key)));
-    for (const key of byId.length > 0 ? byId : owners) ask({ key, kind: 'member' });
+    const byId = holders.names.filter((key) => (google ? asGoogleAccountId(key) : asMicrosoftAccountId(key)));
+    for (const key of byId.length > 0 ? byId : holders.names) ask({ key, kind: 'member' });
+  }
+  // What is not in a shared drive is the account's Google acts as.
+  if (reading.ofSubject && !google?.actingAs && !(whose.length > 0 && whose.every((holders) => 'names' in holders && holders.names.length === 0))) {
+    const no = await refused([google?.adminEmail ?? ''], false);
+    if (no) return no;
+    ask({ key: null, kind: 'user' });
+  }
+  if (ownersOnly !== null && !(await holdsOwner(actor))) {
+    return { ok: false, status: 403, code: 'owner_only', message: ownersOnly, reason: 'target-denied: owner_only' };
   }
 
   // A linked account named by its id needs no reading, except to tell whether it
@@ -129,12 +148,13 @@ export async function decideRelayed(
   const linked = await linkedAccounts(organizationId, vendor.source, asked.map(({ key }) => key));
   const linkedTo = (key: string) => linked.get(key.toLowerCase());
   const isKnown = ({ account, key }: Asked) => linkedTo(key)?.includes(key.toLowerCase()) || (account.key === null && !google?.actingAs && !!linkedTo(key));
-  const isRemoved = (a: Asked) => a.removesAccess && !!google;
+  const isRemoved = (a: Asked) => !!google && (a.removesAccess || (reading.removesAdmin && a.account === reading.accounts[0]));
+  const verb = reading.removesAdmin ? 'take the administrator role from' : 'suspend or delete';
   const isRenamed = (a: Asked) => reading.names.length > 0 && a.account === reading.accounts[0];
-  const toRead = asked.filter((a) => (a.account.kind !== 'calendar' || (a.key.includes('@') && !CALENDARS.test(a.key)))
+  const toRead = asked.filter((a) => (a.account.kind !== 'calendar' || !CALENDARS.test(a.key))
     && (isRemoved(a) || isRenamed(a) || !isKnown(a)));
   const connected = toRead.find((a) => isRemoved(a) && a.key.toLowerCase() === google!.adminEmail.toLowerCase());
-  if (connected) return theAdmin(connected.key, [connected.key], google!.adminEmail)!;
+  if (connected) return theAdmin(connected.key, [connected.key], google!.adminEmail, verb)!;
 
   const reads = new Map<string, Promise<Lookup>>();
   const readOf = async ({ account, key }: Asked): Promise<Lookup> => {
@@ -143,13 +163,14 @@ export async function decideRelayed(
     return reads.get(name)!;
   };
   // Nothing is sent when one cannot be read, so the first of those ends the reading.
-  let unreadable: string | null = null;
+  let stopped: RelayDecision | null = null;
   await inParallel(toRead, READS_AT_ONCE, async (a) => {
-    if (unreadable !== null) return;
+    if (stopped !== null) return;
     const read = await readOf(a);
-    if (read.found === 'unread') unreadable ??= read.message;
+    if (read.found === 'unread') stopped ??= unread(read.message);
+    if (read.found === 'busy') stopped ??= asAnswered(read.answer);
   });
-  if (unreadable !== null) return unread(unreadable);
+  if (stopped !== null) return stopped;
 
   const ids = new Map<NamedAccount, string>();
   const found: Array<{ a: Asked; read: Lookup & { found: 'yes' } }> = [];
@@ -165,7 +186,7 @@ export async function decideRelayed(
     }
     // Someone elsewhere, a group or a device can be a member; an account the call is about has to be there.
     if (a.account.kind === 'member' || a.account.kind === 'calendar' || reading.family?.mayBeGone) continue;
-    if (read.found !== 'unread' && read.answer) return notThere(read.answer);
+    if (read.found === 'no' || read.found === 'outside') { if (read.answer) return asAnswered(read.answer); }
   }
   let userKeys = typed.userKeys;
   for (const removesAccess of [true, false]) {
@@ -173,10 +194,15 @@ export async function decideRelayed(
     if (no) return no;
   }
   for (const { a, read } of found) {
-    const no = isRemoved(a) ? theAdmin(read.id, read.addresses, google!.adminEmail) : null;
+    const no = isRemoved(a) ? theAdmin(read.id, read.addresses, google!.adminEmail, verb) : null;
     if (no) return no;
-    if (isRenamed(a) && renames(reading.names, read.names) && await isAPersons(organizationId, vendor.source, read.id)) {
-      return { ok: false, status: 409, code: 'use_person_email', message: RELAYED_RENAME, reason: 'use-person-email' };
+    if (isRenamed(a) && renames(reading.names, read.names)) {
+      if (await isAPersons(organizationId, vendor.source, read.id)) {
+        return { ok: false, status: 409, code: 'use_person_email', message: RELAYED_RENAME, reason: 'use-person-email' };
+      }
+      if (google && theAdmin(read.id, read.addresses, google.adminEmail, verb) && !(await holdsOwner(actor))) {
+        return { ok: false, status: 403, code: 'owner_only', message: RENAMES_THE_ADMIN, reason: 'target-denied: owner_only' };
+      }
     }
     ids.set(a.account, read.id);
     if (a.account.key !== null && a.account.key === reading.user) {
@@ -186,14 +212,49 @@ export async function decideRelayed(
   return { ok: true, ...withIds(reading, body, ids), userKeys, memberKey: (member && ids.get(member)) ?? typed.memberKey, accountIds: [...new Set(ids.values())] };
 }
 
-/** The value of a field, with a dot between levels. */
-const fieldAt = (data: unknown, field: string): unknown =>
-  field.split('.').reduce<unknown>((at, name) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[name] : undefined), data);
+/** The values of a field, with a dot between levels and [] for each of a list. */
+const valuesOf = (data: unknown, field: string): unknown[] => field.split('.').reduce<unknown[]>((at, step) => at.flatMap((holder) => {
+  const value = holder && typeof holder === 'object' ? (holder as Record<string, unknown>)[step.replace('[]', '')] : undefined;
+  return value === undefined ? [] : step.endsWith('[]') ? (Array.isArray(value) ? value : []) : [value];
+}), [data]);
+
+/** Whose something is (relay-families.ts, Belongs). `no`: it could not be read, or the vendor's own answer. */
+type Holders = { names: string[]; /** Why only an owner may go on: it is not known whose it is. */ unknown?: string } | { no: VendorAnswer | null; why: string };
+
+async function holdersOf(vendor: RelayVendor, path: string, of: Belongs, ownersOnly?: string): Promise<Holders> {
+  let answer: VendorAnswer;
+  try { answer = await vendor.read(path, of.query); } catch { return { no: null, why: 'it did not answer' }; }
+  if (answer.status === BUSY) return { no: answer, why: '' };
+  if (answer.status === GONE && of.elsewhere) return holdersOf(vendor, of.elsewhere.path, of.elsewhere.of, ownersOnly);
+  if (answer.status === GONE && !ownersOnly) return { no: answer, why: '' };
+  if (answer.status >= 400) return ownersOnly ? { names: [], unknown: ownersOnly } : { no: null, why: `it answered ${answer.status}` };
+  const silent: Holders = { no: null, why: 'the answer does not say' };
+  const data = answer.data as Record<string, any> | null;
+  if (!data || typeof data !== 'object') return silent;
+
+  const free = of.nobodys?.(data);
+  if (free) return { names: [] };
+  if (of.next) {
+    const next = free === undefined && of.nobodys ? undefined : of.next(data);
+    if (next) return holdersOf(vendor, next.path, next.of, ownersOnly);
+    return ownersOnly ? { names: [], unknown: ownersOnly } : silent;
+  }
+  const { holds = [] } = of;
+  // A list says so when it is there, empty or not; one that goes on for more pages does not.
+  const said = typeof holds === 'function' ? holds(data)
+    : holds.some((field) => (field.includes('[]') ? Array.isArray(data[field.split('[]')[0]!]) && !data['@odata.nextLink'] : valuesOf(data, field).length > 0))
+      ? holds.flatMap((field) => valuesOf(data, field)).flat() : undefined;
+  const names = (said ?? []).filter((value): value is string => typeof value === 'string' && value.trim() !== '');
+  if (names.length > 0) return said ? { names } : silent;
+  if (ownersOnly) return { names: [], unknown: ownersOnly };
+  // Where one can be nobody's the vendor says so; elsewhere an empty field does.
+  return said && !of.nobodys ? { names } : silent;
+}
 
 /** A refusal when this is the account Helios connects to Google with. */
-function theAdmin(id: string, addresses: string[], adminEmail: string): RelayDecision | null {
+function theAdmin(id: string, addresses: string[], adminEmail: string, verb: string): RelayDecision | null {
   try {
-    assertAccountIsNotTheAdmin({ id, addresses }, adminEmail, 'suspend or delete');
+    assertAccountIsNotTheAdmin({ id, addresses }, adminEmail, verb);
     return null;
   } catch (error) {
     return { ok: false, status: 409, code: 'protected_admin', message: (error as Error).message, reason: 'protected-admin' };
@@ -219,6 +280,7 @@ async function googleAccount(vendor: RelayVendor, key: string): Promise<Lookup> 
   if (read.ok === true) return { found: 'yes', id: read.account.id, primary: read.account.primaryEmail, addresses: read.addresses,
     names: { sign_in: [read.account.primaryEmail], main: [read.account.primaryEmail], local: [] } };
   if (read.code === 'account_gone') return { found: 'no', answer };
+  if ((answer as VendorAnswer | null)?.status === BUSY) return { found: 'busy', answer: answer! };
   // Google does not say anything about an address of another workspace.
   if ((answer as VendorAnswer | null)?.status === 403 && await vendor.google!.isOutside(key)) return { found: 'outside', answer };
   return { found: 'unread', message: read.message };
@@ -233,6 +295,7 @@ async function microsoftAccount(vendor: RelayVendor, account: NamedAccount, key:
     answer = await vendor.read(`v1.0/${deleted ? 'directory/deletedItems' : 'users'}/${encodeURIComponent(key)}`, deleted ? {} : { $select: `${GRAPH_ACCOUNT_NAMES_SELECT}${withIdentities ? ',identities' : ''}` });
   } catch { return unread('Microsoft 365 did not answer'); }
   if (answer.status === GONE) return { found: 'no', answer };
+  if (answer.status === BUSY) return { found: 'busy', answer };
   if (answer.status >= 400) return unread(`Microsoft 365 answered ${answer.status}`);
   const names = fromGraphAccountNames((answer.data ?? {}) as Record<string, any>);
   // A deleted group or app is nobody's account.
