@@ -16,9 +16,12 @@ import { deletionDefaultOf, loadSyncSettings } from '../lib/organizationSettings
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { GoogleDeleteChoice, describeGoogleResult } from './GoogleDeleteChoice';
 import { LinkAccountForm } from './LinkAccountForm';
-import { deletePerson, isPartiallyApplied, loadNotices, loadPeople, loadPerson, restorePerson, updatePerson } from '../lib/people';
+import { deletePerson, isPartiallyApplied, loadNotices, loadPeople, loadPerson, loadPersonDetails, restorePerson, updatePerson } from '../lib/people';
 import { useDeletionDefault } from '../hooks/queries/useUsers';
 import type { GoogleDeleteAction } from '../hooks/queries/useUsers';
+import { PLATFORM_NAMES, type EmailResult } from '../lib/emailChange';
+import type { UnfinishedEmail } from '../lib/people';
+import { useEmailChange } from './useEmailChange';
 import './UserSlideOut.css';
 import { useMicrosoftConnected } from '../hooks/useMicrosoftConnected';
 import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
@@ -518,9 +521,48 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     }
   };
 
+  // Counts finished tries: one that changed only an account leaves the person as they are in the list.
+  const [emailTries, setEmailTries] = useState(0);
+  const emailDone = (result: EmailResult) => {
+    setEmailTries((n) => n + 1);
+    setEditedUser((edited) => ({ ...edited, email: result.email ?? '' }));
+    onUserUpdated?.();
+  };
+  const { changeEmail, retry: finishEmail, busy: finishingEmail, dialogs: emailDialogs } = useEmailChange(user.id, emailDone);
+  const hasAccount = !!(user.googleWorkspaceId || user.microsoft365Id);
+
+  // What an earlier email change left with the old address.
+  const [unfinishedEmail, setUnfinishedEmail] = useState<UnfinishedEmail[] | 'unknown'>([]);
+  useEffect(() => {
+    if (!hasAccount) { setUnfinishedEmail([]); return; }
+    let current = true;
+    loadPersonDetails(user.id)
+      .then((d) => { if (current) setUnfinishedEmail(d.email_change_unfinished ?? []); })
+      .catch(() => { if (current) setUnfinishedEmail('unknown'); });
+    return () => { current = false; };
+  }, [user, hasAccount, emailTries]);
+
   const handleSaveUser = async () => {
     setIsSaving(true);
+    let emailChanged = false;
     try {
+      // The address first, on its own: it asks before it changes an account. When it is
+      // not changed, nothing else is saved and the form stays open.
+      const email = editedUser.email.trim();
+      if (email.toLowerCase() !== user.email.toLowerCase()) {
+        const result = await changeEmail(email);
+        if (!result) return;
+        if (result.kind === 'refused') throw new Error(result.message);
+        if (result.email !== result.new_email) return;
+        emailChanged = true;
+        setEditedUser((edited) => ({ ...edited, email: result.email ?? '' }));
+        if (Object.keys(changedProfileFields(user, editedUser)).length === 0) {
+          if (result.accounts.length === 0) showSuccess(result.message);
+          setIsEditing(false);
+          onUserUpdated?.();
+          return;
+        }
+      }
       try {
         // Send only what the admin changed. Sending every field from Helios's copy
         // meant any save pushed Helios's values back over newer ones in Google:
@@ -537,7 +579,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       setIsEditing(false);
       onUserUpdated?.();
     } catch (error: any) {
-      showError(error.message || 'Failed to update user');
+      const why = error.message || 'Failed to update user';
+      showError(emailChanged ? `The email address was changed, but the rest was not saved: ${why}` : why);
+      if (emailChanged) onUserUpdated?.();
     } finally {
       setIsSaving(false);
     }
@@ -939,8 +983,39 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                   )}
                 </div>
                 <div className="info-item full-width">
-                  <label>Email</label>
-                  <div>{user.email}</div>
+                  <label htmlFor="person-email">Email</label>
+                  <div className="email-change-field">
+                    {isEditing && (!hasAccount || can('accounts:write')) ? (
+                      <input
+                        id="person-email"
+                        type="email"
+                        value={editedUser.email}
+                        onChange={(e) => setEditedUser({ ...editedUser, email: e.target.value })}
+                        aria-describedby={hasAccount ? 'person-email-hint' : undefined}
+                      />
+                    ) : (
+                      <div id="person-email">{user.email}</div>
+                    )}
+                    {isEditing && hasAccount && can('accounts:write') && (
+                      <p id="person-email-hint">
+                        This is the address of their {[user.googleWorkspaceId && 'Google Workspace', user.microsoft365Id && 'Microsoft 365'].filter(Boolean).join(' and ')}{' '}
+                        {user.googleWorkspaceId && user.microsoft365Id ? 'accounts' : 'account'} too. You see what changes there before anything is saved.
+                      </p>
+                    )}
+                    {unfinishedEmail === 'unknown' && <p>Helios could not check whether an earlier change of this address is finished.</p>}
+                    {Array.isArray(unfinishedEmail) && unfinishedEmail.length > 0 && (
+                      <p>
+                        {unfinishedEmail.map(({ source, old_emails }) => (source === 'helios'
+                          ? `They still sign in to Helios with ${old_emails.join(' and ')}.`
+                          : `The ${PLATFORM_NAMES[source]} account still has ${old_emails.join(' and ')}.`)).join(' ')}{' '}
+                        {can('people:write') && can('accounts:write') && (
+                          <button type="button" className="btn-secondary" disabled={finishingEmail} onClick={() => void finishEmail(user.email)}>
+                            Finish the change
+                          </button>
+                        )}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <div className="info-item">
                   <label>Role</label>
@@ -2413,6 +2488,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         onConfirm={confirmRemoveFromGroup}
         onCancel={() => setGroupToRemove(null)}
       />
+      {emailDialogs}
       </div>
     </div>
   );

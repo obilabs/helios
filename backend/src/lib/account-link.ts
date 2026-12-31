@@ -25,7 +25,7 @@ import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { microsoftGraphService } from '../services/microsoft-graph.service.js';
 import { askedOf, decideTarget, peopleNamed, type TargetFacts } from './account-guard.js';
-import type { PlatformSource, Queryable } from './person-store.js';
+import { requeueSignature, type PlatformSource, type Queryable } from './person-store.js';
 import { asGoogleAccountId, asMicrosoftAccountId, readMicrosoftAccount } from './vendor-account.js';
 
 /** Per platform: its name, what its id looks like, and the request field that confirms an account. */
@@ -311,7 +311,11 @@ export async function storeAccountLink(
     if (error?.code !== '23505') throw error;
     throw new AccountLinkTakenError('already_linked', linkedMeanwhile(source));
   });
-  if (stored.rows.length) return;
+  if (stored.rows.length) {
+    // A person's signature is made for the mailbox of the account they have.
+    for (const id of new Set([personId, ...link.takenFrom])) await requeueSignature(q, id);
+    return;
+  }
   const own = await q.query(
     `SELECT 1 FROM platform_accounts
       WHERE person_id = $1 AND source = $2 AND platform_state <> 'deleted' AND external_id <> $3 AND external_id IS DISTINCT FROM $4::text`,
