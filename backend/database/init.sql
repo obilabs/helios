@@ -376,12 +376,8 @@ END $$;
 CREATE FUNCTION public.helios_audit_actor_erased(r public.audit_logs) RETURNS boolean
     LANGUAGE sql STABLE
     AS $$
-  SELECT EXISTS (
-    SELECT 1 FROM helios_erased_people e
-     WHERE (r.actor_type = 'account' AND r.actor_id IS NOT NULL AND r.actor_id = e.account_id)
-        OR (r.actor_type = 'provider' AND e.email_hash IS NOT NULL AND r.actor_email IS NOT NULL
-            AND helios_erased_email_hash(e.email_salt, r.actor_email) = e.email_hash)
-  );
+  SELECT (r.actor_type = 'account' AND r.actor_id IS NOT NULL AND EXISTS (SELECT 1 FROM helios_erased_people e WHERE e.account_id = r.actor_id))
+      OR (r.actor_type = 'provider' AND r.actor_email IS NOT NULL AND helios_text_names_erased(NULL, r.actor_email, r.created_at));
 $$;
 
 --
@@ -392,18 +388,9 @@ CREATE FUNCTION public.helios_audit_mentions_erased(r public.audit_logs) RETURNS
     LANGUAGE sql STABLE
     AS $$
   SELECT EXISTS (SELECT 1 FROM helios_erased_people)
-     AND (helios_audit_actor_erased(r) OR EXISTS (
-       SELECT 1
-         FROM helios_erased_people e,
-              LATERAL (SELECT concat_ws(' ', r.target_id, r.target_name, r.actor_email,
-                                        r.changes_before::text, r.changes_after::text) AS t) s
-        WHERE (r.organization_id IS NULL OR e.organization_id = r.organization_id)
-          AND (position(e.person_id::text IN s.t) > 0
-               OR (e.account_id IS NOT NULL AND position(e.account_id::text IN s.t) > 0)
-               OR (e.email_hash IS NOT NULL AND EXISTS (
-                     SELECT 1 FROM regexp_matches(s.t, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', 'g') AS m
-                      WHERE helios_erased_email_hash(e.email_salt, m[1]) = e.email_hash)))
-     ));
+     AND (helios_audit_actor_erased(r)
+          OR helios_text_names_erased(r.organization_id, concat_ws(' ', r.target_id, r.target_name, r.actor_email,
+                                                                   r.changes_before::text, r.changes_after::text), r.created_at));
 $$;
 
 --
@@ -644,56 +631,193 @@ END $_$;
 
 CREATE FUNCTION public.helios_erase_person(p_person_id uuid, p_erased_by uuid) RETURNS uuid
     LANGUAGE plpgsql
-    AS $$
+    AS $_$
 DECLARE
-  v_email text;
-  v_org   uuid;
-  v_salt  text := gen_random_uuid()::text;
+  v_org     uuid;
+  v_account uuid;
+  v_names   jsonb;
+  v_list    text[];
+  v_google  text[];
+  v_ms      text[];
 BEGIN
-  SELECT lower(email), organization_id INTO v_email, v_org FROM people WHERE id = p_person_id;
-  IF NOT EXISTS (SELECT 1 FROM people WHERE id = p_person_id AND deleted_at IS NOT NULL AND erased_at IS NULL) THEN
-    RAISE EXCEPTION 'helios_erase_person: delete the person before erasing them' USING ERRCODE = 'check_violation';
+  SELECT organization_id INTO v_org FROM people
+   WHERE id = p_person_id AND deleted_at IS NOT NULL AND erased_at IS NULL FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'helios_erase_person: delete the person before erasing them'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'helios_erase_not_deleted';
   END IF;
-  INSERT INTO helios_erased_people (person_id, organization_id, account_id, email_salt, email_hash)
-  VALUES (p_person_id, v_org, (SELECT id FROM accounts WHERE person_id = p_person_id), v_salt,
-          CASE WHEN v_email IS NULL THEN NULL ELSE helios_erased_email_hash(v_salt, v_email) END);
+  IF EXISTS (SELECT 1 FROM helios_person_holds WHERE person_id = p_person_id) THEN
+    RAISE EXCEPTION 'helios_erase_person: the details of this person are on hold'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'helios_erase_on_hold';
+  END IF;
+  IF EXISTS (SELECT 1 FROM scheduled_user_actions WHERE user_id = p_person_id AND status = 'in_progress') THEN
+    RAISE EXCEPTION 'helios_erase_person: an action for this person is being carried out'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'helios_erase_action_running';
+  END IF;
+  SELECT id INTO v_account FROM accounts WHERE person_id = p_person_id;
+  v_names := helios_person_names(p_person_id);
+  v_list := ARRAY(SELECT jsonb_object_keys(v_names));
+  v_google := ARRAY(SELECT x FROM unnest(v_list) x WHERE x ~ '^[0-9]+$');
+  v_ms := ARRAY(SELECT external_id FROM platform_accounts WHERE person_id = p_person_id AND source = 'microsoft_365');
+
+  INSERT INTO helios_erase_salts (organization_id) VALUES (v_org) ON CONFLICT DO NOTHING;
+  INSERT INTO helios_erased_people (person_id, organization_id, account_id) VALUES (p_person_id, v_org, v_account);
+  INSERT INTO helios_erased_names (organization_id, name_hash, person_id, held_from, held_until)
+  SELECT v_org, helios_erased_name_hash(s.salt, n.key), p_person_id, (n.value ->> 0)::timestamptz, (n.value ->> 1)::timestamptz
+    FROM jsonb_each(v_names) n, helios_erase_salts s WHERE s.organization_id = v_org;
+
+  -- Their profile, and what Helios keeps for their account.
+  INSERT INTO helios_erased_files (organization_id, person_id, storage_path)
+  SELECT DISTINCT v_org, p_person_id, f.path FROM user_media m, LATERAL (VALUES (m.storage_path), (m.thumbnail_path)) f(path)
+   WHERE m.user_id = p_person_id AND f.path IS NOT NULL;
+  DELETE FROM user_media WHERE user_id = p_person_id;
   DELETE FROM user_fun_facts WHERE user_id = p_person_id;
   DELETE FROM user_interests WHERE user_id = p_person_id;
   DELETE FROM user_expertise_topics WHERE user_id = p_person_id;
-  DELETE FROM user_media WHERE user_id = p_person_id;
   DELETE FROM user_field_visibility WHERE user_id = p_person_id;
   DELETE FROM user_field_drift WHERE user_id = p_person_id;
-  DELETE FROM user_google_snapshots WHERE user_id = p_person_id;
-  DELETE FROM user_dashboard_widgets WHERE user_id = p_person_id;
-  DELETE FROM helios_account_preferences WHERE account_id IN (SELECT id FROM accounts WHERE person_id = p_person_id);
-  DELETE FROM helios_account_suspensions WHERE account_id IN (SELECT id FROM accounts WHERE person_id = p_person_id);
+  DELETE FROM user_google_snapshots WHERE user_id = p_person_id OR (user_id IS NULL AND google_workspace_id = ANY (v_google));
   DELETE FROM helios_person_details WHERE person_id = p_person_id;
-  UPDATE platform_accounts SET person_id = NULL, email = NULL WHERE person_id = p_person_id;
-  -- Requests about the person keep their history, not who it was.
+  DELETE FROM user_dashboard_widgets WHERE user_id = v_account;
+  DELETE FROM helios_account_preferences WHERE account_id = v_account;
+  DELETE FROM helios_account_suspensions WHERE account_id = v_account;
+  DELETE FROM ai_chat_history WHERE user_id = v_account;
+  DELETE FROM password_setup_tokens WHERE account_id = v_account;
+  DELETE FROM workspace_members WHERE user_id = v_account;
+  UPDATE ai_usage_log SET error_message = NULL WHERE user_id = v_account AND error_message IS NOT NULL;
+  DELETE FROM auth_verifications WHERE helios_text_names(v_names, identifier || ' ' || value, created_at);
+
+  -- Signatures, assignments and rules that were for them.
+  DELETE FROM user_signature_status WHERE user_id = p_person_id;
+  DELETE FROM user_signature_assignments WHERE user_id = p_person_id;
+  DELETE FROM template_assignments WHERE target_user_id = p_person_id;
+  DELETE FROM signature_assignments WHERE organization_id = v_org AND (target_id = p_person_id OR helios_name_held(v_names, target_value, created_at));
+  DELETE FROM campaign_assignments WHERE target_id = p_person_id OR helios_name_held(v_names, target_value, created_at);
+  DELETE FROM rule_evaluation_log WHERE user_id = p_person_id;
+
+  -- What Google and Microsoft reported about their accounts.
+  DELETE FROM platform_accounts WHERE person_id = p_person_id;
+  DELETE FROM gw_synced_users g WHERE g.organization_id = v_org
+     AND (g.google_id = ANY (v_google) OR (helios_name_held(v_names, g.email, g.last_sync_at) AND NOT EXISTS (
+           SELECT 1 FROM platform_accounts x WHERE x.organization_id = v_org AND x.source = 'google_workspace' AND x.external_id = g.google_id AND x.person_id IS NOT NULL)));
+  DELETE FROM ms_synced_users m WHERE m.organization_id = v_org
+     AND (m.ms_id = ANY (v_ms) OR ((helios_name_held(v_names, m.upn, m.last_sync_at) OR helios_name_held(v_names, m.email, m.last_sync_at)) AND NOT EXISTS (
+           SELECT 1 FROM platform_accounts x WHERE x.organization_id = v_org AND x.source = 'microsoft_365' AND x.external_id = m.ms_id AND x.person_id IS NOT NULL)));
+  DELETE FROM login_activity WHERE organization_id = v_org
+     AND (user_id = ANY (v_google) OR (lower(user_email) = ANY (v_list) AND helios_name_held(v_names, user_email, login_timestamp)));
+  DELETE FROM app_access_events WHERE organization_id = v_org
+     AND (actor_profile_id = ANY (v_google) OR (lower(actor_email) = ANY (v_list) AND helios_name_held(v_names, actor_email, occurred_at)));
+  DELETE FROM user_oauth_tokens WHERE organization_id = v_org
+     AND (user_key = ANY (v_google) OR helios_name_held(v_names, user_email, COALESCE(synced_at, created_at)));
+  DELETE FROM user_initial_passwords WHERE organization_id = v_org AND helios_name_held(v_names, user_email, created_at);
+
+  -- What was done for them keeps when, what and how it ended, not who it was.
+  DELETE FROM scheduled_user_actions WHERE user_id = p_person_id
+     OR (user_id IS NULL AND organization_id = v_org AND helios_name_held(v_names, target_email, created_at));
   UPDATE user_requests
-     SET email = 'erased-' || id::text || '@erased.invalid', first_name = '', last_name = '', personal_email = NULL
-   WHERE user_id = p_person_id OR (v_email IS NOT NULL AND lower(email) = v_email);
-  IF v_email IS NOT NULL THEN
-    DELETE FROM login_activity WHERE lower(user_email) = v_email;
-    DELETE FROM user_initial_passwords WHERE lower(user_email) = v_email;
-    DELETE FROM user_oauth_tokens WHERE lower(user_email) = v_email;
-    DELETE FROM gw_synced_users WHERE lower(email) = v_email;
-    DELETE FROM ms_synced_users WHERE lower(email) = v_email OR lower(upn) = v_email;
-    DELETE FROM app_access_events WHERE lower(actor_email) = v_email;
-    DELETE FROM scheduled_user_actions WHERE lower(target_email) = v_email;
-    DELETE FROM mail_search_matches WHERE lower(mailbox) = v_email;
+     SET email = 'erased-' || id::text || '@erased.invalid', first_name = '', last_name = '', personal_email = NULL,
+         job_title_name = NULL, location = NULL, metadata = '{}', rejection_reason = NULL
+   WHERE user_id = p_person_id
+      OR (user_id IS NULL AND organization_id = v_org AND (helios_name_held(v_names, email, created_at) OR helios_name_held(v_names, personal_email, created_at)));
+  UPDATE onboarding_requests SET data = '{}', comments = NULL
+   WHERE organization_id = v_org AND helios_text_names(v_names, data::text, created_at);
+  UPDATE lifecycle_tasks SET title = 'Task for an erased person', description = NULL, completion_notes = NULL, action_config = '{}'
+   WHERE user_id = p_person_id;
+  UPDATE user_lifecycle_logs
+     SET user_email = NULL, step_description = NULL, details = '{}', error_message = NULL, error_details = NULL,
+         api_request = NULL, api_response = NULL, target_resource_id = NULL, target_resource_name = NULL, ip_address = NULL, user_agent = NULL
+   WHERE organization_id = v_org AND (user_id = p_person_id OR (user_id IS NULL AND helios_name_held(v_names, user_email, created_at)));
+  UPDATE user_lifecycle_logs SET ip_address = NULL, user_agent = NULL
+   WHERE triggered_by_user_id = v_account AND (ip_address IS NOT NULL OR user_agent IS NOT NULL);
+  UPDATE security_events
+     SET user_email = NULL, title = event_type, description = NULL, metadata = NULL, details = NULL, ip_address = NULL, user_agent = NULL,
+         resolution_notes = NULL, acknowledged_note = NULL
+   WHERE organization_id = v_org AND (user_id IN (p_person_id, v_account) OR helios_name_held(v_names, user_email, created_at));
+  UPDATE security_events SET actor_email = NULL, actor_name = NULL, ip_address = NULL, user_agent = NULL
+   WHERE organization_id = v_org AND (actor_id IN (p_person_id, v_account) OR helios_name_held(v_names, actor_email, created_at));
+
+  -- Training: the requirement stays as a count; what they answered and signed goes.
+  UPDATE training_requirements SET subject_email = 'erased@erased.invalid', reason_ref = NULL, waived_reason = NULL, metadata = '{}',
+         satisfied_by_completion_id = NULL
+   WHERE user_id = p_person_id;
+  DELETE FROM training_webhook_deliveries d USING training_requirements r WHERE r.id = d.requirement_id AND r.user_id = p_person_id;
+  UPDATE user_training_progress SET quiz_answers = NULL, signature_data = NULL, signature_ip = NULL, signature_user_agent = NULL
+   WHERE user_id = p_person_id;
+  PERFORM set_config('helios.purge_evidence', 'on', true);
+  DELETE FROM training_completions WHERE organization_id = v_org
+     AND (user_id = p_person_id OR (user_id IS NULL AND helios_name_held(v_names, actor_identifier, occurred_at)));
+  PERFORM set_config('helios.purge_evidence', 'off', true);
+
+  -- Mail: what was sent to them, waits for them, or was searched for by them.
+  UPDATE email_attempts SET to_address = 'erased@erased.invalid', subject = NULL, error_message = NULL
+   WHERE organization_id = v_org AND helios_text_names(v_names, to_address, attempted_at);
+  IF to_regclass('pgboss.job') IS NOT NULL THEN
+    EXECUTE $q$DELETE FROM pgboss.job WHERE data ->> 'organizationId' = $1::text
+                  AND (data ->> 'subjectUserId' = $2::text OR helios_text_names($3, data::text, created_on))$q$
+      USING v_org, p_person_id, v_names;
   END IF;
+  DELETE FROM mail_search_matches WHERE organization_id = v_org AND helios_name_held(v_names, mailbox, created_at);
+  UPDATE mail_search_matches SET sender = '[erased]' WHERE organization_id = v_org AND helios_text_names(v_names, sender, created_at);
+  UPDATE mail_search_jobs
+     SET created_by_email = helios_forget_text(v_names, created_by_email, created_at),
+         search_value = helios_forget_text(v_names, search_value, created_at),
+         gmail_query = helios_forget_text(v_names, gmail_query, created_at),
+         error_message = helios_forget_text(v_names, error_message, created_at)
+   WHERE organization_id = v_org AND helios_text_names(v_names, concat_ws(' ', created_by_email, search_value, gmail_query, error_message), created_at);
+
+  -- Finished work for others that names them. Work that is still to be done stays
+  -- as it was asked for.
+  UPDATE bulk_operations
+     SET input_data = helios_forget_json(v_names, input_data, created_at), parameters = helios_forget_json(v_names, parameters, created_at),
+         results = helios_forget_json(v_names, results, created_at), error_log = helios_forget_json(v_names, error_log, created_at),
+         error_message = helios_forget_text(v_names, error_message, created_at), operation_name = helios_forget_text(v_names, operation_name, created_at)
+   WHERE organization_id = v_org AND completed_at IS NOT NULL
+     AND helios_text_names(v_names, concat_ws(' ', operation_name, input_data::text, parameters::text, results::text, error_log::text, error_message), created_at);
+  UPDATE scheduled_user_actions
+     SET action_config = helios_forget_json(v_names, action_config, created_at), config_overrides = helios_forget_json(v_names, config_overrides, created_at),
+         error_details = helios_forget_json(v_names, error_details, created_at), error_message = helios_forget_text(v_names, error_message, created_at),
+         approval_notes = helios_forget_text(v_names, approval_notes, created_at), rejection_reason = helios_forget_text(v_names, rejection_reason, created_at),
+         cancellation_reason = helios_forget_text(v_names, cancellation_reason, created_at)
+   WHERE organization_id = v_org AND status IN ('completed', 'failed', 'cancelled', 'skipped')
+     AND helios_text_names(v_names, concat_ws(' ', action_config::text, config_overrides::text, error_details::text, error_message,
+                                              approval_notes, rejection_reason, cancellation_reason), created_at);
+  UPDATE user_lifecycle_logs
+     SET details = helios_forget_json(v_names, details, created_at), error_details = helios_forget_json(v_names, error_details, created_at),
+         api_request = helios_forget_json(v_names, api_request, created_at), api_response = helios_forget_json(v_names, api_response, created_at),
+         step_description = helios_forget_text(v_names, step_description, created_at), error_message = helios_forget_text(v_names, error_message, created_at),
+         target_resource_id = helios_forget_text(v_names, target_resource_id, created_at), target_resource_name = helios_forget_text(v_names, target_resource_name, created_at),
+         user_email = CASE WHEN helios_name_held(v_names, user_email, created_at) THEN NULL ELSE user_email END
+   WHERE organization_id = v_org
+     AND helios_text_names(v_names, concat_ws(' ', details::text, error_details::text, api_request::text, api_response::text,
+                                              step_description, error_message, target_resource_id, target_resource_name, user_email), created_at);
+  UPDATE security_events
+     SET title = helios_forget_text(v_names, title, created_at), description = helios_forget_text(v_names, description, created_at),
+         metadata = helios_forget_json(v_names, metadata, created_at), details = helios_forget_json(v_names, details, created_at),
+         resolution_notes = helios_forget_text(v_names, resolution_notes, created_at), acknowledged_note = helios_forget_text(v_names, acknowledged_note, created_at),
+         actor_name = CASE WHEN helios_name_held(v_names, actor_email, created_at) THEN NULL ELSE helios_forget_text(v_names, actor_name, created_at) END,
+         user_email = CASE WHEN helios_name_held(v_names, user_email, created_at) THEN NULL ELSE user_email END,
+         actor_email = CASE WHEN helios_name_held(v_names, actor_email, created_at) THEN NULL ELSE actor_email END
+   WHERE organization_id = v_org
+     AND helios_text_names(v_names, concat_ws(' ', title, description, metadata::text, details::text, resolution_notes, acknowledged_note,
+                                              user_email, actor_email, actor_name), created_at);
+  UPDATE signature_sync_logs
+     SET detailed_errors = helios_forget_json(v_names, detailed_errors, started_at), error_summary = helios_forget_text(v_names, error_summary, started_at)
+   WHERE organization_id = v_org AND helios_text_names(v_names, concat_ws(' ', detailed_errors::text, error_summary), started_at);
+  UPDATE offboarding_templates
+     SET notification_email_addresses = ARRAY(SELECT a FROM unnest(notification_email_addresses) a WHERE NOT helios_name_held(v_names, a, now()))
+   WHERE organization_id = v_org AND EXISTS (SELECT 1 FROM unnest(notification_email_addresses) a WHERE helios_name_held(v_names, a, now()));
+
   RETURN erase_person(p_person_id, p_erased_by);
-END $$;
+END $_$;
 
 --
--- Name: helios_erased_email_hash(text, text); Type: FUNCTION; Schema: public; Owner: -
+-- Name: helios_erased_name_hash(text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.helios_erased_email_hash(p_salt text, p_email text) RETURNS text
+CREATE FUNCTION public.helios_erased_name_hash(p_salt text, p_name text) RETURNS text
     LANGUAGE sql IMMUTABLE
     AS $$
-  SELECT encode(sha256(convert_to(p_salt || lower(btrim(p_email)), 'UTF8')), 'hex');
+  SELECT encode(sha256(convert_to(p_salt || lower(btrim(p_name)), 'UTF8')), 'hex');
 $$;
 
 --
@@ -735,6 +859,47 @@ BEGIN
   UPDATE groups SET last_evaluated_at = now() WHERE id = p_group;
   RETURN QUERY SELECT v_added, v_removed, COALESCE(array_length(v_match, 1), 0) - v_added;
 END $$;
+
+--
+-- Name: helios_forget_json(jsonb, jsonb, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_forget_json(p_names jsonb, p_json jsonb, p_at timestamp with time zone) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    AS $$
+BEGIN
+  IF p_json IS NULL OR NOT helios_text_names(p_names, p_json::text, p_at) THEN
+    RETURN p_json;
+  END IF;
+  IF jsonb_typeof(p_json) = 'array' THEN
+    RETURN (SELECT jsonb_agg(helios_forget_json(p_names, e.value, p_at) ORDER BY e.ordinality)
+              FROM jsonb_array_elements(p_json) WITH ORDINALITY e);
+  END IF;
+  -- An object that names the person itself is about them: its other fields too.
+  IF jsonb_typeof(p_json) = 'object' AND NOT EXISTS (
+       SELECT 1 FROM jsonb_each(p_json) e
+        WHERE helios_text_names(p_names, e.key, p_at)
+           OR (jsonb_typeof(e.value) NOT IN ('array', 'object') AND helios_text_names(p_names, e.value #>> '{}', p_at))) THEN
+    RETURN (SELECT jsonb_object_agg(e.key, helios_forget_json(p_names, e.value, p_at)) FROM jsonb_each(p_json) e);
+  END IF;
+  RETURN CASE jsonb_typeof(p_json) WHEN 'object' THEN '{"_redacted": "erased person"}'::jsonb ELSE '"[erased]"'::jsonb END;
+END $$;
+
+--
+-- Name: FUNCTION helios_forget_json(p_names jsonb, p_json jsonb, p_at timestamp with time zone); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.helios_forget_json(p_names jsonb, p_json jsonb, p_at timestamp with time zone) IS 'The same JSON without the parts that name the person: an object that holds one of their names becomes {"_redacted": "erased person"}.';
+
+--
+-- Name: helios_forget_text(jsonb, text, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_forget_text(p_names jsonb, p_text text, p_at timestamp with time zone) RETURNS text
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT CASE WHEN helios_text_names(p_names, p_text, p_at) THEN '[erased]' ELSE p_text END;
+$$;
 
 --
 -- Name: helios_group_audit(uuid, uuid, text, uuid, text, jsonb, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: -
@@ -976,6 +1141,122 @@ BEGIN
 END $$;
 
 --
+-- Name: helios_name_held(jsonb, text, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_name_held(p_names jsonb, p_name text, p_at timestamp with time zone) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT COALESCE(p_at IS NULL OR p_at BETWEEN (p_names #>> ARRAY[lower(btrim(p_name)), '0'])::timestamptz
+                                           AND (p_names #>> ARRAY[lower(btrim(p_name)), '1'])::timestamptz, false)
+     AND p_names ? lower(btrim(p_name));
+$$;
+
+--
+-- Name: helios_names_in(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_names_in(p_text text) RETURNS TABLE(name text)
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  -- An address, a Google account id, or a uuid (a Microsoft account id, a person, an account).
+  SELECT DISTINCT lower(m[1])
+    FROM regexp_matches(p_text, '([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|[0-9]{15,30})', 'g') m;
+$$;
+
+--
+-- Name: FUNCTION helios_names_in(p_text text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.helios_names_in(p_text text) IS 'What in a text can name a person: addresses, Google account ids and uuids, in lower case.';
+
+--
+-- Name: helios_person_names(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_person_names(p_person_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    AS $_$
+DECLARE
+  v_org     uuid;
+  v_left    timestamptz;
+  v_google  text[];
+  v_ms      text[];
+  v_names   jsonb;
+BEGIN
+  SELECT organization_id, COALESCE(deleted_at, now()) INTO v_org, v_left FROM people WHERE id = p_person_id;
+  v_google := ARRAY(
+    SELECT external_id FROM platform_accounts WHERE person_id = p_person_id AND source = 'google_workspace'
+    UNION SELECT google_workspace_id FROM user_google_snapshots WHERE user_id = p_person_id AND google_workspace_id IS NOT NULL
+    UNION SELECT restored_google_workspace_id FROM user_google_snapshots WHERE user_id = p_person_id AND restored_google_workspace_id IS NOT NULL);
+  v_ms := ARRAY(SELECT external_id FROM platform_accounts WHERE person_id = p_person_id AND source = 'microsoft_365');
+  WITH found AS (
+    -- An address, until when it was theirs at least, and whether it is one of their own outside the organization.
+    SELECT email AS name, v_left AS left_at, false AS private FROM people WHERE id = p_person_id
+    UNION ALL SELECT email, v_left, false FROM accounts WHERE person_id = p_person_id
+    UNION ALL SELECT email, v_left, false FROM platform_accounts WHERE person_id = p_person_id
+    UNION ALL SELECT a.name, v_left, false FROM gw_synced_users g,
+                LATERAL (SELECT g.email AS name UNION ALL SELECT jsonb_array_elements_text(CASE jsonb_typeof(g.raw_data->'aliases') WHEN 'array' THEN g.raw_data->'aliases' ELSE '[]' END)) a
+               WHERE g.organization_id = v_org AND g.google_id = ANY (v_google)
+    UNION ALL SELECT a.name, v_left, false FROM ms_synced_users m, LATERAL (VALUES (m.upn), (m.email)) a(name)
+               WHERE m.organization_id = v_org AND m.ms_id = ANY (v_ms)
+    UNION ALL SELECT a.name, v_left, false FROM user_google_snapshots s,
+                LATERAL (SELECT s.primary_email AS name UNION ALL SELECT jsonb_array_elements_text(CASE jsonb_typeof(s.snapshot #> '{profile,aliases}') WHEN 'array' THEN s.snapshot #> '{profile,aliases}' ELSE '[]' END)) a
+               WHERE s.user_id = p_person_id
+    UNION ALL SELECT target_email, v_left, false FROM scheduled_user_actions WHERE user_id = p_person_id
+    UNION ALL SELECT email, v_left, false FROM user_requests WHERE user_id = p_person_id
+    -- Written down while it was theirs.
+    UNION ALL SELECT user_email, created_at, false FROM user_lifecycle_logs WHERE user_id = p_person_id
+    UNION ALL SELECT user_email, created_at, false FROM security_events WHERE user_id = p_person_id
+    -- Changed from: theirs until then.
+    UNION ALL SELECT a.name, l.created_at, false FROM audit_logs l,
+                LATERAL (SELECT l.changes_before ->> 'email' AS name
+                         UNION ALL SELECT o.value #>> '{}'
+                           FROM jsonb_path_query(COALESCE(l.changes_before, '{}'), '$.accounts[*].old_emails[*]') o(value)) a
+               WHERE l.organization_id = v_org AND l.target_type = 'person' AND l.target_id = p_person_id::text
+                 AND l.action IN ('person.email.update', 'person.email.update.requested')
+    UNION ALL SELECT alternate_email, v_left, true FROM helios_person_details WHERE person_id = p_person_id
+    UNION ALL SELECT personal_email, v_left, true FROM user_requests WHERE user_id = p_person_id
+    UNION ALL SELECT target_personal_email, v_left, true FROM scheduled_user_actions WHERE user_id = p_person_id
+  ), names AS (
+    SELECT lower(btrim(name)) AS name, max(left_at) AS left_at, bool_and(private) AS private
+      FROM found WHERE name LIKE '%_@_%' GROUP BY 1
+  ), theirs AS (
+    SELECT n.*,
+           -- Someone else, or a group, has it now.
+           EXISTS (SELECT 1 FROM people p WHERE p.organization_id = v_org AND p.id <> p_person_id AND lower(p.email) = n.name)
+           OR EXISTS (SELECT 1 FROM helios_person_details d JOIN people p ON p.id = d.person_id
+                       WHERE p.organization_id = v_org AND p.id <> p_person_id AND lower(d.alternate_email) = n.name)
+           OR EXISTS (SELECT 1 FROM platform_accounts x WHERE x.organization_id = v_org AND x.person_id <> p_person_id AND lower(x.email) = n.name)
+           OR EXISTS (SELECT 1 FROM gw_synced_users g JOIN platform_accounts x ON x.organization_id = v_org AND x.source = 'google_workspace' AND x.external_id = g.google_id
+                       WHERE g.organization_id = v_org AND x.person_id <> p_person_id AND lower(g.email) = n.name)
+           OR EXISTS (SELECT 1 FROM ms_synced_users m JOIN platform_accounts x ON x.organization_id = v_org AND x.source = 'microsoft_365' AND x.external_id = m.ms_id
+                       WHERE m.organization_id = v_org AND x.person_id <> p_person_id AND n.name IN (lower(m.upn), lower(m.email)))
+           OR EXISTS (SELECT 1 FROM groups g WHERE g.organization_id = v_org AND lower(g.email) = n.name)
+           OR EXISTS (SELECT 1 FROM gw_groups g WHERE g.organization_id = v_org AND lower(g.email) = n.name)
+           OR EXISTS (SELECT 1 FROM ms_synced_groups g WHERE g.organization_id = v_org AND lower(g.mail) = n.name) AS taken,
+           -- Someone else had it before them.
+           (SELECT max(l.created_at) FROM audit_logs l
+             WHERE l.organization_id = v_org AND l.target_type = 'person' AND l.target_id <> p_person_id::text
+               AND l.action = 'person.email.update.requested' AND l.created_at < n.left_at
+               AND EXISTS (SELECT 1 FROM helios_names_in(l.changes_before::text) x WHERE x.name = n.name)) AS had_before
+      FROM names n
+  )
+  SELECT COALESCE(jsonb_object_agg(name, jsonb_build_array(
+           COALESCE(had_before, '-infinity'), CASE WHEN taken THEN left_at ELSE 'infinity' END)), '{}')
+    INTO v_names
+    -- A private address two people share says nothing about which of them is meant.
+    FROM theirs WHERE NOT (private AND taken);
+  RETURN v_names || COALESCE((SELECT jsonb_object_agg(lower(x), '["-infinity", "infinity"]'::jsonb) FROM unnest(v_google || v_ms) x), '{}');
+END $_$;
+
+--
+-- Name: FUNCTION helios_person_names(p_person_id uuid); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.helios_person_names(p_person_id uuid) IS 'Every address and every Google or Microsoft account id of a person, now and before, with the time it was theirs. An address someone else or a group has now counts only until the person left it.';
+
+--
 -- Name: helios_platform_suspension_reason(text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1212,6 +1493,33 @@ $_$;
 --
 
 COMMENT ON FUNCTION public.helios_sync_writer() IS 'The writer of this transaction: manual (a person or any code outside a sync), or the integration named by SET LOCAL helios.sync_source.';
+
+--
+-- Name: helios_text_names(jsonb, text, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_text_names(p_names jsonb, p_text text, p_at timestamp with time zone) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT p_text IS NOT NULL AND EXISTS (SELECT 1 FROM helios_names_in(p_text) n WHERE helios_name_held(p_names, n.name, p_at));
+$$;
+
+--
+-- Name: helios_text_names_erased(uuid, text, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_text_names_erased(p_org uuid, p_text text, p_at timestamp with time zone) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM helios_erase_salts s, helios_names_in(p_text) x
+     WHERE (p_org IS NULL OR s.organization_id = p_org)
+       AND (EXISTS (SELECT 1 FROM helios_erased_names n
+                     WHERE n.organization_id = s.organization_id AND n.name_hash = helios_erased_name_hash(s.salt, x.name)
+                       AND p_at BETWEEN n.held_from AND n.held_until)
+            OR (x.name ~ '^[0-9a-f]{8}-' AND EXISTS (SELECT 1 FROM helios_erased_people e
+                     WHERE e.organization_id = s.organization_id AND x.name IN (e.person_id::text, e.account_id::text)))));
+$$;
 
 --
 -- Name: helios_upsert_external_group(uuid, text, text, text, text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
@@ -2645,8 +2953,6 @@ CREATE TABLE public.helios_erased_people (
     person_id uuid NOT NULL,
     organization_id uuid NOT NULL,
     account_id uuid,
-    email_salt text NOT NULL,
-    email_hash text,
     erased_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -2654,7 +2960,7 @@ CREATE TABLE public.helios_erased_people (
 -- Name: TABLE helios_erased_people; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.helios_erased_people IS 'Erased people, by id and a salted hash of their address, so helios_audit_entries hides them in rows that cannot change.';
+COMMENT ON TABLE public.helios_erased_people IS 'Erased people, by id, so helios_audit_entries hides them in rows that cannot change. Their addresses are in helios_erased_names.';
 
 --
 -- Name: helios_audit_entries; Type: VIEW; Schema: public; Owner: -
@@ -2781,6 +3087,60 @@ CREATE TABLE public.helios_department_details (
 );
 
 --
+-- Name: helios_erase_salts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.helios_erase_salts (
+    organization_id uuid NOT NULL,
+    salt text DEFAULT ((gen_random_uuid())::text || (gen_random_uuid())::text) NOT NULL
+);
+
+--
+-- Name: TABLE helios_erase_salts; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.helios_erase_salts IS 'The salt of the hashes in helios_erased_names.';
+
+--
+-- Name: helios_erased_files; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.helios_erased_files (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    person_id uuid NOT NULL,
+    storage_path text NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text,
+    next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: TABLE helios_erased_files; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.helios_erased_files IS 'Stored files of erased people that are still to be removed; a row goes when its file is gone.';
+
+--
+-- Name: helios_erased_names; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.helios_erased_names (
+    organization_id uuid NOT NULL,
+    name_hash text NOT NULL,
+    person_id uuid NOT NULL,
+    held_from timestamp with time zone NOT NULL,
+    held_until timestamp with time zone NOT NULL
+);
+
+--
+-- Name: TABLE helios_erased_names; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.helios_erased_names IS 'Every address and every Google or Microsoft account id an erased person had, as a salted hash, with the time it was theirs: helios_audit_entries hides the entries of that time that hold one.';
+
+--
 -- Name: helios_group_details; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2861,6 +3221,25 @@ CREATE TABLE public.helios_organization_details (
     address text,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
+
+--
+-- Name: helios_person_holds; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.helios_person_holds (
+    person_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    reason text NOT NULL,
+    held_by uuid,
+    held_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT helios_person_holds_reason CHECK (((length(btrim(reason)) >= 1) AND (length(btrim(reason)) <= 500)))
+);
+
+--
+-- Name: TABLE helios_person_holds; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.helios_person_holds IS 'People whose details are kept: helios_erase_person() refuses them.';
 
 --
 -- Name: lifecycle_action_summary; Type: VIEW; Schema: public; Owner: -
@@ -5110,6 +5489,27 @@ ALTER TABLE ONLY public.helios_department_details
     ADD CONSTRAINT helios_department_details_pkey PRIMARY KEY (department_id);
 
 --
+-- Name: helios_erase_salts helios_erase_salts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erase_salts
+    ADD CONSTRAINT helios_erase_salts_pkey PRIMARY KEY (organization_id);
+
+--
+-- Name: helios_erased_files helios_erased_files_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erased_files
+    ADD CONSTRAINT helios_erased_files_pkey PRIMARY KEY (id);
+
+--
+-- Name: helios_erased_names helios_erased_names_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erased_names
+    ADD CONSTRAINT helios_erased_names_pkey PRIMARY KEY (organization_id, name_hash, person_id);
+
+--
 -- Name: helios_erased_people helios_erased_people_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5157,6 +5557,13 @@ ALTER TABLE ONLY public.helios_organization_details
 
 ALTER TABLE ONLY public.helios_person_details
     ADD CONSTRAINT helios_person_details_pkey PRIMARY KEY (person_id);
+
+--
+-- Name: helios_person_holds helios_person_holds_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_person_holds
+    ADD CONSTRAINT helios_person_holds_pkey PRIMARY KEY (person_id);
 
 --
 -- Name: lifecycle_tasks lifecycle_tasks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5779,6 +6186,12 @@ ALTER TABLE ONLY public.workspaces
 --
 
 CREATE INDEX helios_audit_reviews_entry_idx ON public.helios_audit_reviews USING btree (audit_log_id, seq DESC);
+
+--
+-- Name: helios_erased_people_account_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX helios_erased_people_account_id_key ON public.helios_erased_people USING btree (account_id);
 
 --
 -- Name: idx_ai_chat_org; Type: INDEX; Schema: public; Owner: -
@@ -7509,6 +7922,41 @@ ALTER TABLE ONLY public.helios_department_details
     ADD CONSTRAINT helios_department_details_department_id_fkey FOREIGN KEY (department_id) REFERENCES public.departments(id) ON DELETE CASCADE;
 
 --
+-- Name: helios_erase_salts helios_erase_salts_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erase_salts
+    ADD CONSTRAINT helios_erase_salts_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_erased_files helios_erased_files_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erased_files
+    ADD CONSTRAINT helios_erased_files_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_erased_files helios_erased_files_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erased_files
+    ADD CONSTRAINT helios_erased_files_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_erased_names helios_erased_names_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erased_names
+    ADD CONSTRAINT helios_erased_names_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.helios_erase_salts(organization_id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_erased_names helios_erased_names_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erased_names
+    ADD CONSTRAINT helios_erased_names_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.helios_erased_people(person_id) ON DELETE RESTRICT;
+
+--
 -- Name: helios_erased_people helios_erased_people_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7556,6 +8004,27 @@ ALTER TABLE ONLY public.helios_organization_details
 
 ALTER TABLE ONLY public.helios_person_details
     ADD CONSTRAINT helios_person_details_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_person_holds helios_person_holds_held_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_person_holds
+    ADD CONSTRAINT helios_person_holds_held_by_fkey FOREIGN KEY (held_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_person_holds helios_person_holds_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_person_holds
+    ADD CONSTRAINT helios_person_holds_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_person_holds helios_person_holds_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_person_holds
+    ADD CONSTRAINT helios_person_holds_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE RESTRICT;
 
 --
 -- Name: lifecycle_tasks lifecycle_tasks_assignee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

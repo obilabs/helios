@@ -52,15 +52,18 @@ minute; skipped rows are counted in the log.
 
 Rows are never changed, so erasure is applied when the log is read, by the
 `helios_audit_entries` view that the Audit log page, its search and its
-export read. `helios_erase_person` records the person in
-`helios_erased_people` (their ids, and their address only as a salted hash).
+export read. `helios_erase_person` records the person's ids in
+`helios_erased_people`, and in `helios_erased_names` a salted hash of every
+address and every Google and Microsoft account id they had, former ones too,
+with the time it was theirs. An entry from the time after somebody else was
+given the address is about that person, and stays readable.
 From then on:
 
 - as **actor**: the name reads "Deleted user" (core), the email and IP
   address are empty; a provider row whose reported person was erased shows
   the provider's name only;
-- in any row that **mentions** them (their person or account id, or their
-  address, in the target or the stored details): the target reads "Deleted
+- in any row that **mentions** them (their person or account id, or one of those
+  addresses and ids, in the target or the stored details): the target reads "Deleted
   user" (when it is them) or "[redacted]", an address used as the target id
   reads "[redacted]", and `changes_before` / `changes_after` are replaced by
   `{"_redacted": "erased person"}` (keeping the request id).

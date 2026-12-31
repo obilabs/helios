@@ -185,7 +185,7 @@ BEGIN
   ASSERT r.target_name = 'Deleted user', 'T08: target still named';
   ASSERT r.changes_after = '{"_redacted": "erased person"}'::jsonb, format('T08: details still served: %s', r.changes_after);
   ASSERT (SELECT changes_after ->> 'note' FROM audit_logs WHERE id = v_about) LIKE 'asked by%', 'T08: the stored row changed';
-  ASSERT (SELECT email_hash IS NOT NULL FROM helios_erased_people WHERE person_id = bo), 'T08: erasure not recorded';
+  ASSERT EXISTS (SELECT 1 FROM helios_erased_people WHERE person_id = bo) AND EXISTS (SELECT 1 FROM helios_erased_names WHERE person_id = bo), 'T08: erasure not recorded';
   RAISE NOTICE 'T08 passed (erased person reads Deleted user)';
 
   -- T09: the whole chain verifies after the mixed writes above (and the

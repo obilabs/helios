@@ -23,6 +23,7 @@ import GoogleWorkspaceRoutes from './routes/google-workspace.routes.js';
 import microsoftRoutes from './routes/microsoft.routes.js';
 import modulesRoutes from './routes/modules.routes.js';
 import organizationRoutes from './routes/organization.routes.js';
+import deletedPeopleRoutes from './routes/deleted-people.routes.js';
 import apiKeysRoutes from './routes/api-keys.routes.js';
 import labelsRoutes from './routes/labels.routes.js';
 import workspacesRoutes from './routes/workspaces.routes.js';
@@ -262,6 +263,7 @@ export function mountApi(app: Express): void {
   apiRouter.use('/organization/locations', locationsRoutes);
   apiRouter.use('/organization/cost-centers', costCentersRoutes);
   apiRouter.use('/organization/job-titles', jobTitlesRoutes);
+  apiRouter.use('/organization/deleted-people', deletedPeopleRoutes);
   apiRouter.use('/organization/licenses', licensesRoutes);
   apiRouter.use('/organization/data-quality', dataQualityRoutes);
   apiRouter.use('/organization', orgChartRoutes);

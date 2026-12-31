@@ -40,6 +40,7 @@ import { startScheduledActionProcessor, stopScheduledActionProcessor } from './j
 import { startSignatureSyncJob, stopSignatureSyncJob } from './jobs/signature-sync.job.js';
 import { startCampaignSchedulerJob, stopCampaignSchedulerJob } from './jobs/campaign-scheduler.job.js';
 import { startTrackingRetentionJob, stopTrackingRetentionJob } from './jobs/tracking-retention.job.js';
+import { startErasedFilesJob, stopErasedFilesJob } from './services/erased-files.service.js';
 import { syncScheduler } from './services/sync-scheduler.service.js';
 import { geoipService } from './services/geoip.service.js';
 import { telemetryService } from './services/telemetry.service.js';
@@ -581,6 +582,9 @@ async function startServer(): Promise<void> {
       logger.info('🗑️ Tracking retention job disabled');
     }
 
+    // Files of erased people that storage has not removed yet.
+    startErasedFilesJob();
+
     // Initialize telemetry service (opt-in anonymous usage tracking)
     try {
       await telemetryService.init();
@@ -686,6 +690,7 @@ process.on('SIGTERM', async () => {
   stopSignatureSyncJob();
   stopCampaignSchedulerJob();
   stopTrackingRetentionJob();
+  stopErasedFilesJob();
   syncScheduler.stopAll();
   geoipService.stop();
   telemetryService.shutdown();
@@ -702,6 +707,7 @@ process.on('SIGINT', async () => {
   stopSignatureSyncJob();
   stopCampaignSchedulerJob();
   stopTrackingRetentionJob();
+  stopErasedFilesJob();
   syncScheduler.stopAll();
   geoipService.stop();
   telemetryService.shutdown();

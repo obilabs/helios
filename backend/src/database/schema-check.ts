@@ -19,6 +19,9 @@ export const REQUIRED_OBJECTS: ReadonlyArray<{ kind: 'table' | 'view' | 'functio
   { kind: 'view', name: 'helios_audit_review_state' },
   { kind: 'table', name: 'helios_audit_reviews' },
   { kind: 'table', name: 'helios_erased_people' },
+  { kind: 'table', name: 'helios_erased_names' },
+  { kind: 'table', name: 'helios_erased_files' },
+  { kind: 'table', name: 'helios_person_holds' },
 ];
 
 /** Tables of an earlier audit design that this build does not use. */
@@ -47,7 +50,7 @@ export async function assertSchemaCurrent(client: Queryable): Promise<void> {
   const problems = await schemaProblems(client);
   if (problems.length) {
     throw new Error(
-      `This database was made by an earlier Helios build and lacks this build's audit log (${problems.join('; ')}). ` +
+      `This database was made by an earlier Helios build and lacks what this build needs (${problems.join('; ')}). ` +
         'Helios starts from an empty database before 1.0.0; see docs/UPGRADING.md.',
     );
   }
