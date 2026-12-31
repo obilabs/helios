@@ -167,6 +167,7 @@ export class OAuthTokenSyncService {
               display_name = COALESCE(EXCLUDED.display_name, user_oauth_tokens.display_name),
               scopes = EXCLUDED.scopes,
               native_app = EXCLUDED.native_app,
+              user_key = EXCLUDED.user_key,
               synced_at = NOW()
           `, [
             organizationId,

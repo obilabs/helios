@@ -67,6 +67,8 @@ import { GRANTABLE_BUILT_IN_ROLES, type BuiltInRoleName } from '../lib/roles.js'
 import { checkTarget } from '../lib/account-guard.js';
 import { asGoogleAccountId, asMicrosoftAccountId, NOT_AN_ACCOUNT_ID, type GoogleAccount, type GoogleAccountId, type GooglePrimaryAddress } from '../lib/vendor-account.js';
 import { linkedMailboxes, mailDelegate, namedMailbox, personMailbox, refusedOnAccount, type MailboxRefusal } from '../lib/mailbox-account.js';
+import { unfinishedChange } from '../lib/account-address.js';
+import { changeEmail } from '../lib/email-change.js';
 import { AccountLinkTakenError, checkAccountLink, storeAccountLink, type CheckedAccount } from '../lib/account-link.js';
 import { refuseForbidden, refusePermission, refuseTarget } from '../lib/refusals.js';
 import { restoreOrgUnit } from '../lib/restore-org-unit.js';
@@ -1306,7 +1308,9 @@ router.get('/users/:person_id/details', requirePermission('people:read'), async 
     const notices = noticesFor(organizationId, row.id).filter(
       (n) => n.code !== 'initial_password_available' || sessionHolds(req.user, 'passwords:write'),
     );
-    return ok(res, { ...details!, alternate_email: row.alternate_email ?? null, notices });
+    // An account the latest change of the person's email left with the old address (lib/email-change.ts).
+    const unfinished = await unfinishedChange(organizationId, row.id, row.email ?? null);
+    return ok(res, { ...details!, alternate_email: row.alternate_email ?? null, notices, email_change_unfinished: unfinished });
   } catch (error: any) {
     logger.error('Failed to fetch user details', { error: error.message });
     return serverError(res, 'Failed to fetch user details');
@@ -2076,6 +2080,12 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
 
     const currentRole = existingUser.rows[0].role;
 
+    // An address is changed on its own: it can be the name of the person's
+    // Google Workspace or Microsoft 365 account too.
+    if (email !== undefined && email !== null && String(email).trim().toLowerCase() !== String(existingUser.rows[0].email ?? '').toLowerCase()) {
+      return fail(res, 409, 'email_changes_separately', 'The email address is changed on its own, with PUT /organization/users/{person_id}/email. Nothing was changed.');
+    }
+
     // Some fields here are more than a profile edit, and ask more than
     // people:write: whether the account is active is accounts:write; lifting
     // a block, and which Google Workspace / Microsoft 365 account is this
@@ -2154,7 +2164,6 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
     // manager, start date, end date and bio, which are written whenever sent.
     const given = (v: unknown) => v !== undefined && v !== null;
     const personFields: Record<string, unknown> = {};
-    if (given(email)) personFields.email = email;
     if (given(firstName)) personFields.first_name = firstName;
     if (given(lastName)) personFields.last_name = lastName;
     if (given(job_title_name)) personFields.job_title_name = job_title_name;
@@ -2188,7 +2197,7 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       return fail(res, 409, 'account_blocked', BLOCKED_MESSAGE);
     }
 
-    const links = await linksToStore(req, res, organizationId, { id: userId, email: email ?? existingUser.rows[0].email });
+    const links = await linksToStore(req, res, organizationId, { id: userId, email: existingUser.rows[0].email });
     if (!links) return;
 
     let purposeChanged = false;
@@ -2462,6 +2471,101 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       return fail(res, 400, 'invalid_id', 'Name the person by their Helios id, not by an address or another id.');
     }
     return serverError(res, 'Failed to update user');
+  }
+});
+
+/**
+ * @openapi
+ * /organization/users/{person_id}/email:
+ *   put:
+ *     operationId: change_person_email
+ *     summary: Change a person's email address
+ *     description: |
+ *       Changes the address of a person, and of their Google Workspace and
+ *       Microsoft 365 accounts, which change first. When an account would
+ *       change, the first call changes nothing and answers 409
+ *       `account_confirmation_required`: `details.accounts` says what happens
+ *       to each account and `details.confirm_email_change` is the value to send
+ *       back as `confirm_email_change`. If an account or address is different by then,
+ *       the question is asked again. A person without a linked account needs
+ *       no confirmation.
+ *
+ *       Needs `people:write`, and `accounts:write` too for a person with a
+ *       linked account. Without `accounts:write` the address the person signs
+ *       in to Helios with stays as it is, and the reply says so.
+ *
+ *       Send the same address again to finish a change that was made in part.
+ *     tags: [Users]
+ *     parameters:
+ *       - in: path
+ *         name: person_id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email]
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 description: The new address. It is stored in lower case.
+ *               confirm_email_change:
+ *                 type: array
+ *                 description: The value of `details.confirm_email_change` from the 409 reply, unchanged.
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     source: { type: string, enum: [google_workspace, microsoft_365] }
+ *                     external_id: { type: string }
+ *                     names: { type: array, items: { type: string, enum: [email, sign_in_name] } }
+ *                     old_emails: { type: array, items: { type: string } }
+ *                     new_email: { type: string }
+ *     responses:
+ *       200:
+ *         description: |
+ *           Everything was changed: `{ data: { person_id, email, old_email, accounts, helios_sign_in, message } }`.
+ *           Each account has its `outcome`: `changed`, `already_there` or `stays`.
+ *       400:
+ *         description: "`invalid_request`: not an email address, or one Microsoft 365 does not take"
+ *       403:
+ *         description: "`forbidden`, or the target rule refused the person or one of their accounts"
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ *       409:
+ *         description: |
+ *           Nothing was changed: `account_confirmation_required`, `email_held`, `domain_not_verified`,
+ *           `protected_admin`, `account_not_found`, `account_not_changeable`, `not_configured`, `not_linked`,
+ *           `email_change_running`, `last_owner`, `sign_in_rule`, `person_deleted` or `account_link_changed`.
+ *           `vendor_refused`: Google or Microsoft refused, and the address in Helios is the old one; `details.accounts` has each outcome.
+ *       502:
+ *         description: |
+ *           `partially_applied`: some of it was changed; `outcome_unknown`: the platform did not answer the change;
+ *           both with each account's outcome in `details.accounts`. `upstream_error`: an account could not be read, and nothing was changed.
+ */
+router.put('/users/:person_id/email', requirePermission('people:write'), guardTarget('person_id'), async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
+    const personId = req.params.person_id;
+    if (!isUuid(personId)) return fail(res, 400, 'invalid_id', 'Name the person by their Helios id, not by an address or another id.');
+    const { email, confirm_email_change: confirmed } = req.body ?? {};
+    const answer = await changeEmail({
+      organizationId, actorAccountId: req.user!.userId, personId, newEmail: email, confirmed,
+      mayChangeAccounts: sessionHolds(req.user, 'accounts:write'),
+      audit: async (change) => {
+        const audit = await beginAudit(req, change);
+        if (audit) closeAuditOnFinish(res, audit);
+        return audit;
+      },
+    });
+    return answer.ok === true ? ok(res, answer.result) : fail(res, answer.status, answer.code, answer.message, answer.details);
+  } catch (error: any) {
+    logger.error('Failed to change an email address', { error: error.message });
+    return serverError(res, 'Failed to change the email address');
   }
 });
 

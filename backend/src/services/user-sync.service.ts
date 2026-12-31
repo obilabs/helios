@@ -1,6 +1,7 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { isMicrosoftGuest, microsoftProxyAddresses } from '../lib/microsoft-graph-user.js';
+import { correctStaleCopies } from '../lib/account-address.js';
 import { linkDirectoryAccount } from '../lib/directory-link.js';
 
 /**
@@ -73,6 +74,7 @@ export class UserSyncService {
         if (result.created) created++;
         else if (result.personId) linked++;
       }
+      await correctStaleCopies(organizationId, 'microsoft_365');
     }).catch((error: any) => {
       logger.error('Failed to reconcile Microsoft 365 users into the directory', {
         organizationId,

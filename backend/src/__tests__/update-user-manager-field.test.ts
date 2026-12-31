@@ -27,7 +27,7 @@ const updatePerson = jest.fn<any>(async () => true);
 jest.unstable_mockModule('../lib/person-store.js', () => ({
   updatePerson, PersonWriteError,
   createPerson: jest.fn(), deletePerson: jest.fn(), restorePerson: jest.fn(),
-  upsertPlatformAccount: jest.fn(), unlinkPlatformAccount: jest.fn(), setPlatformState: jest.fn(),
+  upsertPlatformAccount: jest.fn(), unlinkPlatformAccount: jest.fn(), setPlatformState: jest.fn(), requeueSignature: jest.fn(),
 }));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },

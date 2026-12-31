@@ -69,7 +69,12 @@ export interface PersonDetails {
   alternate_email?: string | null;
   /** Single-person details only: what the latest create, delete or restore left for the admin. */
   notices?: PersonNotice[];
+  /** Single-person details only: what the change to the person's email address left with an old one. */
+  email_change_unfinished?: UnfinishedEmail[];
 }
+
+/** What still has an address the person was changed from: an account, or (`helios`) what they sign in to Helios with. */
+export interface UnfinishedEmail { source: 'google_workspace' | 'microsoft_365' | 'helios'; old_emails: string[] }
 
 /**
  * A note the latest write on a person left for the admin (backend
@@ -366,9 +371,8 @@ export function isPartiallyApplied(err: unknown): { personId: string | null; mes
   return { personId: typeof id === 'string' ? id : null, message: err.message };
 }
 
-/** What PUT /organization/users/:id takes. A name the server does not know is refused or not read, so it is typed here. */
+/** What PUT /organization/users/:id takes. A name the server does not know is refused or not read, so it is typed here. The email address changes on its own (lib/emailChange.ts). */
 export interface PersonUpdateBody {
-  email?: string;
   first_name?: string | null;
   last_name?: string | null;
   role?: string | null;
