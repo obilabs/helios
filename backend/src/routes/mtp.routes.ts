@@ -422,7 +422,7 @@ router.post(
         }
         try {
           const asked = await userOffboardingService.transferDrive(orgId, account, receiver.account.id,
-            action === 'delete' ? Math.max(0, waitUntil - Date.now()) : 0);
+            action === 'delete' ? waitUntil : 0);
           transfer = { ...asked };
           if (!asked.transfer_confirmed) {
             unconfirmed = `Google has not confirmed that the Drive transfer${asked.transfer_id ? ` (${asked.transfer_id})` : ''} is complete. ${followTransfer(asked.transfer_id)}`;

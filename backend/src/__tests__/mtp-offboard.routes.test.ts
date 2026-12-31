@@ -49,7 +49,7 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 type GwResult = { success: boolean; error?: string };
 const mockSuspendUser = jest.fn<(organizationId: string, googleId: string) => Promise<GwResult>>();
 const mockDeleteUser = jest.fn<(organizationId: string, googleId: string) => Promise<GwResult>>();
-const mockTransferDrive = jest.fn<(organizationId: string, from: { id: string }, to: string, maxWaitMs: number) => Promise<object>>();
+const mockTransferDrive = jest.fn<(organizationId: string, from: { id: string }, to: string, waitUntil: number) => Promise<object>>();
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: {
     suspendUser: mockSuspendUser,
@@ -58,7 +58,7 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   GoogleWorkspaceService: class {},
 }));
 jest.unstable_mockModule('../services/user-offboarding.service.js', () => ({
-  userOffboardingService: { transferDrive: mockTransferDrive },
+  userOffboardingService: { transferDrive: mockTransferDrive, unfinishedTransfer: async (): Promise<string | null> => null },
   PartlyDoneError: class extends Error {},
 }));
 /** The account at Google an address names: the target, or the one who gets the files. */
@@ -351,19 +351,19 @@ describe('successful offboard', () => {
 // ---------------------------------------------------------------------------
 
 describe('failure paths', () => {
-  it('aborts on failed Drive transfer: 502 drive_transfer_failed, no suspend/delete', async () => {
+  it.each(['suspend', 'delete'])('failed Drive transfer on %s: 502 drive_transfer_failed, suspended and never deleted', async (action) => {
     mockTransferDrive.mockRejectedValue(new Error('x'));
 
     const res = await offboard(buildApp(), {
       user_email: TARGET_EMAIL,
-      action: 'suspend',
+      action,
       transfer_drive_to: 'boss@corp.com',
     });
 
     expect(res.status).toBe(502);
     expect(res.body.kind).toBe('drive_transfer_failed');
     // Data is never destroyed after a failed preservation step.
-    expect(mockSuspendUser).not.toHaveBeenCalled();
+    expect(mockSuspendUser).toHaveBeenCalledWith(ORG_ID, 'g1');
     expect(mockDeleteUser).not.toHaveBeenCalled();
     expect(mockAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({

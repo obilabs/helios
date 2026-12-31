@@ -31,7 +31,7 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
   let world: Awaited<ReturnType<typeof linkedPeople>>;
   let app: Express;
   /** A pairing key by who made it: the owner, an admin, or nobody. */
-  const keys = {} as Record<'owner' | 'admin' | 'nobody', string>;
+  const keys: Record<string, string> = {};
   let receiver: TestPerson;
 
   /** Files the account in the synced copy, as MTP lists it. */
@@ -42,10 +42,10 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
     await synced(p.googleId, p.email);
     return p;
   }
-  const offboard = (body: object, by: keyof typeof keys = 'owner') => request(app)
+  const offboard = (body: object, by: string = 'owner') => request(app)
     .post('/mtp/actions/offboard-user')
     .set({ Authorization: `Bearer ${keys[by]}`, 'X-Actor-Email': 'tech@msp.example', 'X-Actor-Name': 'Tech' }).send(body);
-  const remove = (p: { email: string }, more: object = {}, by: keyof typeof keys = 'owner') =>
+  const remove = (p: { email: string }, more: object = {}, by: string = 'owner') =>
     offboard({ user_email: p.email, action: 'delete', ...more }, by);
   const toReceiver = () => ({ transfer_drive_to: receiver.email });
   /** What was changed at Google: the method, and the account. */
@@ -59,11 +59,11 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
     world = await linkedPeople(org, domain, vendors);
     const { mtpPairingService } = await import('../../services/mtp-pairing.service.js');
     const { hashApiKey } = await import('../../utils/apiKey.js');
-    const makers: Record<string, TestPerson | null> = { owner: world.owner, admin: world.admin, nobody: null };
+    const makers: Record<string, TestPerson | null> = { owner: world.owner, admin: world.admin, nobody: null, revoked: world.admin };
     for (const [by, maker] of Object.entries(makers)) {
       const { key } = await mtpPairingService.issuePairing(org, { name: by, scopes: ['mtp:read', 'people:offboard'], createdBy: maker?.id });
       await mtpPairingService.completeHandshake(hashApiKey(key), { ip: null, userAgent: null });
-      keys[by as keyof typeof keys] = key;
+      keys[by as string] = key;
     }
     await synced(world.owner.googleId, world.owner.email);
     receiver = await person('receiver');
@@ -170,7 +170,8 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
 
     describe('what changed while the files moved', () => {
       /** Offboards, and does `change` when Google is asked how the transfer goes. */
-      async function meanwhile(change: (p: TestPerson) => Promise<unknown>, by: keyof typeof keys = 'owner', action = 'delete') {
+      async function meanwhile(change: (p: TestPerson) => Promise<unknown>, by: string = 'owner', action = 'delete') {
+        vendors.clear();
         const leaver = await person('leaver');
         let done = false;
         vendors.state.onCall = async (method: string) => { if (method === 'transfers.get' && !done) { done = true; await change(leaver); } };
@@ -196,16 +197,15 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       it('the account was unlinked, or the person is an owner now', async () => {
         const unlinked = await meanwhile(sql(`DELETE FROM platform_accounts WHERE person_id = $1`));
         expect([unlinked.status, unlinked.body.kind]).toEqual([502, 'workspace_error']);
-        const owner = await meanwhile(sql(`INSERT INTO account_roles (account_id, role_id, organization_id)
-          SELECT a.id, r.id, a.organization_id FROM accounts a JOIN roles r ON r.organization_id = a.organization_id AND r.name = 'owner' WHERE a.id = $1`), 'admin');
+        const { bootstrapOwner } = await import('../../lib/accounts.js');
+        const owner = await meanwhile((p) => bootstrapOwner(p.id, org), 'admin');
         expect([owner.status, owner.body.kind]).toEqual([403, 'target_refused']);
       });
 
       it('the pairing was revoked', async () => {
-        const id = (await world.db.query(`SELECT id FROM api_keys WHERE organization_id = $1 AND name = 'admin'`, [org])).rows[0].id;
-        const res = await meanwhile(() => world.db.query('UPDATE api_keys SET revoked_at = now() WHERE id = $1', [id]), 'admin');
+        const id = (await world.db.query(`SELECT id FROM api_keys WHERE organization_id = $1 AND name = 'revoked'`, [org])).rows[0].id;
+        const res = await meanwhile(() => world.db.query('UPDATE api_keys SET revoked_at = now() WHERE id = $1', [id]), 'revoked');
         expect([res.status, res.body.kind, res.body.revoked]).toEqual([403, 'revoked', true]);
-        await world.db.query('UPDATE api_keys SET revoked_at = NULL WHERE id = $1', [id]);
       });
     });
 
@@ -226,8 +226,9 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       let [ahead, looks] = [0, 0];
       const clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + ahead);
       process.env['HELIOS_TRANSFER_POLL_WINDOW_MS'] = '120000';
-      // What comes before the transfer takes `before` ms.
-      vendors.state.onCall = async (method: string) => { if (method === 'transfers.insert') ahead += before; };
+      // The first read and the request for the transfer take `before` ms each.
+      const slow = new Set(['users.get', 'transfers.insert']);
+      vendors.state.onCall = async (method: string) => { if (slow.delete(method)) ahead += before; };
       vendors.state.transferStatus = () => { ahead += step; return vendors.transferThrough(++looks < complete ? 'inProgress' : 'completed'); };
       try {
         const res = await remove(leaver, toReceiver());
@@ -277,15 +278,16 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
     });
 
     it('a pairing whose maker is suspended or removed: refused for a person in Helios, and the reply says what to do', async () => {
+      const { suspendAccount } = await import('../../lib/accounts.js');
       const id = world.admin.id;
       const leaver = await person('leaver');
-      for (const [off, on] of [[`UPDATE accounts SET status = 'suspended' WHERE id = $1`, `UPDATE accounts SET status = 'active' WHERE id = $1`],
-        ['UPDATE people SET deleted_at = now() WHERE id = $1', 'UPDATE people SET deleted_at = NULL WHERE id = $1']]) {
-        await world.db.query(off!, [id]);
+      for (const [off, on] of [[() => suspendAccount(id, null, 'stand-in'), 'SELECT helios_reinstate_account($1, false)'],
+        [() => world.db.query(`SELECT helios_delete_person($1, NULL, 'stand-in')`, [id]), 'SELECT helios_restore_person($1, NULL)']] as const) {
+        await off();
         const res = await remove(leaver, {}, 'admin');
         await refused(res, leaver.email);
         expect(res.body.message).toMatch(/who made this pairing is suspended or no longer in Helios.*Make a new pairing in Helios\.$/);
-        await world.db.query(on!, [id]);
+        await world.db.query(on, [id]);
       }
       expect((await remove(leaver, { action: 'suspend' }, 'admin')).status).toBe(200);
     });

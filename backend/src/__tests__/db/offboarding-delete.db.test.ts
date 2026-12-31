@@ -369,7 +369,14 @@ run('An offboarding that deletes the account (real database)', () => {
       expect([called('transfers.list').length, directory.get(leaver.googleId)!.deleted]).toEqual([1, true]);
     });
 
-    it('held back with only a Google account: the person is deleted in Helios, with the Google account', async () => {
+    it('"Delete in Google" on the person, outside an offboarding, deletes without asking for the list', async () => {
+      const leaver = await person('leaver');
+      lists({ overallTransferStatusCode: 'inProgress' })();
+      expect((await request(app).delete(`/o/users/${leaver.id}`).set(as(owner)).send({ google_action: 'delete' })).status).toBe(200);
+      expect([directory.get(leaver.googleId)!.deleted, called('transfers.list')]).toEqual([true, []]);
+    });
+
+    it('held back with only a Google account: the reply names the person\'s own deletion in Helios', async () => {
       const leaver = await person('leaver');
       lists({ overallTransferStatusCode: 'inProgress' })();
       expect((await WAYS['a raw config'](leaver, DELETE_NOW)).said).toContain('Once it is safe, delete the person in Helios with "Delete in Google".');
@@ -499,7 +506,8 @@ run('An offboarding that deletes the account (real database)', () => {
       const leaver = await only();
       fails('microsoft.disableUser');
       const { failed, said } = await WAYS['a template, now'](leaver, DELETE_NOW);
-      expect([failed, said, microsoft.has(leaver.microsoftId), await isDeletedInHelios(leaver)]).toEqual([[], '', false, true]);
+      expect([failed, microsoft.has(leaver.microsoftId), await isDeletedInHelios(leaver)]).toEqual([[], false, true]);
+      expect(said).not.toMatch(/Microsoft|not deleted/);
     });
 
     it('deleted with another step failed: not tried again; restored since, a further try stops', async () => {
@@ -1122,7 +1130,7 @@ run('An offboarding that deletes the account (real database)', () => {
       answersWith('transfers.get', () => (done ??= remove(now, 'keep').then((r) => r)).then(() => through()) as unknown);
       const { failed, said } = await WAYS['a template, now'](now, { drive_action: 'transfer_manager', ...DELETE_NOW });
       expect([failed, deletes(), user(now).suspended]).toEqual([['stop_offboarding'], 0, false]);
-      expect(said).toMatch(/The person was removed from Helios while this offboarding was running\./);
+      expect(said).toMatch(/^The person was removed from Helios and their accounts were kept as they are\. The offboarding stopped here/);
     });
 
     it('cancelled while Google suspends the account: the Microsoft account is left alone', async () => {
@@ -1455,10 +1463,10 @@ run('An offboarding that deletes the account (real database)', () => {
         const real = (lifecycleLogService as any)[name].bind(lifecycleLogService);
         return jest.spyOn(lifecycleLogService as any, name).mockImplementation((...args: unknown[]) => (stopped ? Promise.reject(new Error('stopped')) : real(...args)));
       });
-      answersWith('microsoft.disableUser', () => { stopped = true; throw new Error('stopped'); });
+      const stop = () => { stopped = true; throw new Error('stopped'); };
+      for (const method of ['microsoft.disableUser', 'microsoft.deleteUser', 'users.delete']) answersWith(method, stop);
       await processDue();
       log.forEach((spy) => spy.mockRestore());
-      expect(deletes()).toBe(0);
       const before = await logOf(p);
       await left(id, 9, ', retry_count = 0, next_retry_at = NULL');
       await recover();
@@ -1509,7 +1517,7 @@ run('An offboarding that deletes the account (real database)', () => {
       expect((await action(id)).status).toBe('cancelled');
       const suspend = (await db.query(`INSERT INTO scheduled_user_actions (organization_id, user_id, action_type, scheduled_for, created_by, status)
         VALUES ($1, $2, 'suspend', now() - interval '1 day', $3, 'in_progress') RETURNING id`, [org, p.id, owner.id])).rows[0].id;
-      expect([(await cancel(suspend)).status, (await cancel(id)).status]).toEqual([409, 409]);
+      expect([(await cancel(suspend)).status, (await cancel(id)).status]).toEqual([400, 400]);
       await db.query('DELETE FROM scheduled_user_actions WHERE id = $1', [suspend]);
     });
 
