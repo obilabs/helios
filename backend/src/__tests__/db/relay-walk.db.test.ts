@@ -178,7 +178,7 @@ run('Every family, about an owner and about a colleague (real database)', () => 
         const mail = ['messages', `messages/${SOME}`, `messages/${SOME}/attachments/${SOME}`, 'threads', 'drafts', 'labels', 'history', 'profile', 'settings/filters', 'settings/delegates', 'settings/sendAs', 'settings/cse/identities', 'somethingNew'];
         const calendar = ['', '/events', '/events/moved-event', '/events/moved-event/instances', '/acl', '/acl/user:x@corp.example', '/somethingNew'];
         return [...mail.flatMap((own) => [google(`GET gmail/v1/users/${email}/${own}`), google(`GET gmail/v1/users/me/${own}`, undefined, email)]), ...calendar.map((own) => google(`GET calendar/v3/calendars/${encodeURIComponent(email)}${own}`)),
-          google('GET calendar/v3/users/me/calendarList', undefined, email), google('GET drive/v3/files', undefined, email), google('GET drive/v3/about', undefined, email), google('POST calendar/v3/freeBusy', { items: [{ id: email }] })];
+          google('GET calendar/v3/users/me/calendarList', undefined, email), google(`GET upload/gmail/v1/users/${email}/messages`), google('GET drive/v3/files', undefined, email), google('GET drive/v3/about', undefined, email), google('POST calendar/v3/freeBusy', { items: [{ id: email }] })];
       });
     });
     it('a file, whatever is done with it', async () => {
@@ -190,7 +190,7 @@ run('Every family, about an owner and about a colleague (real database)', () => 
       }));
     });
     it('what does not name anyone', async () => {
-      expect((await sendAll(['v1/matters', 'v1/spaces', 'v1/people/me/connections', 'tasks/v1/users/@me/lists', 'somethingNew/v1/x'].map((path) => google(`GET ${path}`, undefined, relay.owner.email)))).went).toEqual([]);
+      expect((await sendAll(['v1/matters', 'v1/spaces', 'v1/people/me/connections', 'tasks/v1/users/@me/lists', 'somethingNew/v1/x'].map((path) => google(`GET ${path}`)))).went).toEqual([]);
       expect((await sendAll([`${DIR}/users`, `${DIR}/users/${relay.owner.google}`, `${DIR}/users/${relay.owner.google}/aliases`, `${DIR}/groups`, 'drive/v3/files/generateIds', 'drive/v3/drives', 'calendar/v3/colors', 'v1/groups', 'apps/licensing/v1/product/p/users', 'admin/reports/v1/activity/users/all/applications/drive',
         'groups/v1/groups/x@corp.example', 'v1/policies', 'v1/customers/c/devices'].map((path) => google(`GET ${path}`)))).kept).toEqual([]);
     });

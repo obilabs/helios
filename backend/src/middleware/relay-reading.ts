@@ -496,7 +496,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
   // A file in Google Drive is its owner's, whatever is done with it.
   const [, , kind, id] = provider === 'google' && family?.path.startsWith('drive/') ? segments.map(({ text }) => text) : [];
   const only = (name: string) => query.filter(([key]) => key === name).map(([, value]) => value)[0];
-  if (kind === 'files' && id && !/^(generateIds|generateCseToken|trash)$/.test(id)) reading.things.push({ path: reading.path, id, of: ofAFile(id, only('useDomainAdminAccess') === 'true') });
+  if (kind === 'files' && id && !/^(generateCseToken|trash)$/.test(id)) reading.things.push({ path: reading.path, id, of: ofAFile(id, only('useDomainAdminAccess') === 'true') });
 
   if (!changes) {
     if (family?.secret) reading.acts = true;

@@ -231,8 +231,9 @@ describe('what counts as an action', () => {
     expect(read(graph('GET', 'beta/deviceManagement/deviceShellScripts/s1/deviceRunStates/r1/managedDevice/getFileVaultKey')).ownersOnly).toContain('only an owner');
   });
   it('Microsoft: the name of a type before an id is not the id', () => {
+    expect(read(graph('GET', 'v1.0/users/a1/todo/lists/l1/tasks/t1')).things).toEqual([]);
     expect(read(graph('GET', "users('a1')/contacts"))).toMatchObject({ acts: true, accounts: [{ key: 'a1' }] });
-    for (const path of ['users/microsoft.graph.user/a1/messages', 'users/graph.user/a1/messages', 'directoryObjects/microsoft.graph.user/a1/messages', 'users/a1/graph.user/messages', 'users/a1/planner/tasks', 'users/a1/outlook/masterCategories', 'users/a1/aNewOne']) {
+    for (const path of ['users/microsoft.graph.user/a1/messages', 'users/graph.user/a1/messages', 'directoryObjects/microsoft.graph.user/a1/messages', 'users/a1/graph.user/messages', 'users/a1/planner/tasks', 'users/a1/outlook/masterCategories', 'users/a1/teamwork/installedApps/i1/chat/messages', 'users/a1/aNewOne']) {
       expect([path, read(graph('GET', `v1.0/${path}`))]).toEqual([path, expect.objectContaining({ acts: true, refused: null, accounts: [expect.objectContaining({ key: 'a1' })] })]);
     }
   });
