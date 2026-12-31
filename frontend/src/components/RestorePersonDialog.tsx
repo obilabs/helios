@@ -75,6 +75,9 @@ export function RestorePersonDialog({ person, hasAccounts, microsoftOnly = false
             ))}
           </ul>
         )}
+        {notices?.length === 0 && hasAccounts && (
+          <p role="status" className="text-sm">Helios could not load how it went at Google Workspace and Microsoft 365. Look at the Connections tab of the person.</p>
+        )}
         {error && <p role="alert" className="text-sm text-red-600 break-words">{error}</p>}
         <AlertDialogFooter className="flex-wrap gap-2">
           {notices ? (

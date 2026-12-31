@@ -12,6 +12,13 @@ const notice = (provider: string, outcome: string, message: string) =>
 const refused = (code: string, message: string, details?: object) => ({ status: 409, body: { error: { code, message, details } } });
 
 describe('the restore dialog', () => {
+  it('says so when the result at the providers could not be loaded', async () => {
+    fakeApi({ [PATCH]: ok({ id: 'p1' }), [DETAILS]: { status: 500, body: { error: { code: 'internal_error', message: 'no' } } } });
+    const { user } = renderPage(<RestorePersonDialog person={person} hasAccounts onClose={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/could not load how it went/);
+  });
+
   it('shows each provider apart, and closes as restored', async () => {
     const api = fakeApi({ [PATCH]: ok({ id: 'p1' }), [DETAILS]: ok({ id: 'p1', notices: [
       notice('google_workspace', 'restored', 'Google is back.'), notice('microsoft_365', 'not_possible', 'The permission is missing.')] }) });
