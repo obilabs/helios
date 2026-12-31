@@ -31,7 +31,7 @@ import { isEmailFormat } from '../utils/email-format.js';
 import { logger } from '../utils/logger.js';
 import {
   addressesLeftBehind, EMAIL_CHANGE_ACTION, formerAddresses, moveKeptByAddress, storeAccountNames,
-  type AccountNameKind, type AccountNamesNow, type AccountToChange, type HeldAddress,
+  type AccountNameKind, type AccountNamesNow, type AccountToChange, type HeldAddress, type RemovedEntries,
 } from './account-address.js';
 import { askedOf, decideTarget, peopleNamed } from './account-guard.js';
 import { AUDIT_REFUSAL, type AuditedChange, type OpenAudit } from './audited-change.js';
@@ -450,7 +450,7 @@ class Rehearsed extends Error {}
 interface ToStore { person: Person; newEmail: string; signInChanges: boolean; held: HeldAddress[]; former: string[]; accounts: Array<{ source: PlatformSource; externalId: string; now: AccountNamesNow }> }
 
 /** Everything Helios keeps of the address, in one transaction. */
-async function store(organizationId: string, change: ToStore): Promise<void> {
+async function store(organizationId: string, change: ToStore): Promise<RemovedEntries> {
   const { person, newEmail } = change;
   // As storeAccountLink: a link is not corrected meanwhile.
   await db.query(`SELECT pg_advisory_xact_lock(hashtext('helios.account_link:' || $1))`, [organizationId]);
@@ -464,7 +464,7 @@ async function store(organizationId: string, change: ToStore): Promise<void> {
   }
   if (lower(person.email) !== newEmail) await updatePerson(person.id, { email: newEmail });
   if (change.signInChanges) await db.query(`UPDATE accounts SET email = $2 WHERE person_id = $1 AND status <> 'deleted'`, [person.id, newEmail]);
-  await moveKeptByAddress({
+  return moveKeptByAddress({
     organizationId, personId: person.id, googleId: person.links.google_workspace ?? null, held: change.held, former: change.former, newEmail,
     arrives: lower(person.email) !== newEmail,
   });
@@ -479,11 +479,10 @@ async function storeWhatVendorsHave(organizationId: string, accounts: ToStore['a
 }
 
 /** Runs `store`, again when the database asked for that (another write held the same rows). */
-async function storeNow(organizationId: string, change: ToStore): Promise<void> {
+async function storeNow(organizationId: string, change: ToStore): Promise<RemovedEntries> {
   for (let attempt = 1; ; attempt++) {
     try {
-      await db.inTransaction(() => store(organizationId, change));
-      return;
+      return await db.inTransaction(() => store(organizationId, change));
     } catch (error: any) {
       if (attempt === 3 || !['40P01', '40001'].includes(error?.code)) throw error;
     }
@@ -670,8 +669,9 @@ async function makeChange(
 
   const summary = results.map(({ source, external_id, outcome, names, old_emails, new_email, message }) =>
     ({ source, external_id, outcome, names, old_emails, new_email, message }));
+  let removed: RemovedEntries | undefined;
   const record = (outcome: Outcome, saved: boolean, error?: string) => audit.done(outcome, {
-    changesAfter: { email: saved ? newEmail : person.email, saved_in_helios: saved, accounts: summary, ...(signIn && saved ? { helios_sign_in: signIn.email } : {}) },
+    changesAfter: { email: saved ? newEmail : person.email, saved_in_helios: saved, accounts: summary, ...(signIn && saved ? { helios_sign_in: signIn.email } : {}), ...(removed ? { removed_entries: removed } : {}) },
     ...(error ? { errorMessage: error } : {}),
   });
   const parts = results.filter((r) => r.outcome !== 'stays').map((r) => `${NAME[r.source]}: ${r.message}`);
@@ -689,7 +689,7 @@ async function makeChange(
   }
 
   try {
-    await storeNow(organizationId, { ...change, accounts: toStore });
+    removed = await storeNow(organizationId, { ...change, accounts: toStore });
   } catch (error: any) {
     logger.error('The email changed at the vendor but not in Helios', { personId: person.id, error: error?.message });
     if (error instanceof LinkChangedError) await storeWhatVendorsHave(organizationId, toStore);

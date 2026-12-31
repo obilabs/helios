@@ -105,36 +105,54 @@ export interface KeptByAddress {
   arrives: boolean;
 }
 
+/** How many entries were removed because they are not known to be this person's. */
+export interface RemovedEntries { first_passwords: number; app_grants: number }
+
 /**
  * Moves what Helios keeps under a person's old addresses to the new one: the
  * first Google password an administrator can still reveal, the outside apps
  * the person allowed, messages a mail search found in their mailbox, and
  * scheduled actions that have not run. An address can have had other holders,
- * so only what is shown to be this person's goes with them. History (sign-ins,
- * logs, snapshots) keeps the address it was written with.
+ * so only what is shown to be this person's goes with them. A first password or
+ * app grant that cannot be shown to be anyone's is removed, so it does not wait
+ * for the next holder. History (sign-ins, logs, snapshots) keeps the address it
+ * was written with.
  */
-export async function moveKeptByAddress(kept: KeptByAddress, q: Queryable = db): Promise<void> {
+export async function moveKeptByAddress(kept: KeptByAddress, q: Queryable = db): Promise<RemovedEntries> {
   const { organizationId, personId, googleId, newEmail } = kept;
   const held = kept.held.map((h) => ({ ...h, email: lower(h.email) }))
     .filter((h, i, everyone) => h.email && h.email !== lower(newEmail) && everyone.findIndex((e) => e.email === h.email) === i);
   const params = [organizationId, personId, newEmail, held.map((h) => h.email), held.map((h) => h.before)];
   const from = 'unnest($4::text[], $5::timestamptz[]) WITH ORDINALITY AS h(email, before, place)';
-  /** The entry was made while the person had the address, and nobody else had it since. */
-  const theirs = (made: string) => `(h.before IS NULL OR ${made} <= h.before) AND NOT EXISTS (
-    SELECT 1 FROM people o WHERE o.organization_id = $1 AND o.id <> $2 AND lower(o.email) = h.email AND (o.deleted_at IS NULL OR o.deleted_at >= ${made}))`;
+  /** The entry was made while the person had the address, and nobody else had it since, or since `cleared`. */
+  const theirs = (made: string, cleared = 'NULL') => `(h.before IS NULL OR ${made} <= h.before) AND NOT EXISTS (
+    SELECT 1 FROM people o WHERE o.organization_id = $1 AND o.id <> $2 AND lower(o.email) = h.email
+       AND (o.deleted_at IS NULL OR o.deleted_at >= GREATEST(${made}, ${cleared})))`;
+  /** When Helios gave the person this address: what former holders had left there was removed then (below). */
+  const arrived = `(SELECT max(l.created_at) FROM audit_logs l
+    WHERE l.organization_id = $1 AND l.target_type = 'person' AND l.target_id = $2::uuid::text AND l.action = '${EMAIL_CHANGE_ACTION}'
+      AND l.changes_after->'saved_in_helios' = 'true' AND lower(l.changes_after->>'email') = h.email
+      AND lower(l.changes_before->>'email') IS DISTINCT FROM h.email)`;
+  const removed: RemovedEntries = { first_passwords: 0, app_grants: 0 };
 
   if (kept.arrives) {
-    await q.query('DELETE FROM user_initial_passwords WHERE organization_id = $1 AND lower(user_email) = lower($2)', [organizationId, newEmail]);
-    await q.query('DELETE FROM user_oauth_tokens WHERE organization_id = $1 AND lower(user_email) = lower($2) AND user_key IS DISTINCT FROM $3',
-      [organizationId, newEmail, googleId]);
+    removed.first_passwords += (await q.query(
+      'DELETE FROM user_initial_passwords WHERE organization_id = $1 AND lower(user_email) = lower($2) RETURNING id', [organizationId, newEmail])).rows.length;
+    removed.app_grants += (await q.query(
+      `DELETE FROM user_oauth_tokens WHERE organization_id = $1 AND lower(user_email) = lower($2) AND (user_key IS NULL OR user_key IS DISTINCT FROM $3)
+       RETURNING id`, [organizationId, newEmail, googleId])).rows.length;
   }
   if (held.length > 0) {
     // Where both addresses have an entry, the latest one stays.
-    for (const { table, time, own, same, more } of [
-      { table: 'user_initial_passwords', time: 'created_at', own: theirs('mine.created_at'), same: '', more: [] as unknown[] },
+    for (const { table, time, own, same, more, count, unnamed } of [
+      {
+        table: 'user_initial_passwords', time: 'created_at', own: theirs('mine.created_at', arrived), same: '', more: [] as unknown[],
+        count: 'first_passwords' as const, unnamed: '',
+      },
       {
         table: 'user_oauth_tokens', time: 'synced_at', same: 'AND mine.client_id = other.client_id', more: [googleId],
-        own: `(mine.user_key = $6 OR (mine.user_key IS NULL AND ${theirs('mine.synced_at')}))`,
+        own: `(mine.user_key = $6 OR (mine.user_key IS NULL AND ${theirs('mine.synced_at', arrived)}))`,
+        count: 'app_grants' as const, unnamed: 'AND (mine.user_key IS NULL OR mine.user_key = $5)',
       },
     ]) {
       const mine = `FROM ${table} mine JOIN ${from} ON lower(mine.user_email) = h.email WHERE mine.organization_id = $1 AND ${own} ${same}`;
@@ -145,6 +163,12 @@ export async function moveKeptByAddress(kept: KeptByAddress, q: Queryable = db):
         `UPDATE ${table} other SET user_email = $3
           WHERE other.organization_id = $1 AND other.id = (SELECT mine.id ${mine} ORDER BY h.place LIMIT 1)
             AND NOT EXISTS (SELECT 1 FROM ${table} mine WHERE mine.organization_id = $1 AND lower(mine.user_email) = lower($3) ${same})`, [...params, ...more]);
+      // Left there: another's, or nobody can tell. It stays only for someone who has the address now.
+      removed[count] += (await q.query(
+        `DELETE FROM ${table} mine USING unnest($3::text[], $4::timestamptz[]) AS h(email, before)
+          WHERE mine.organization_id = $1 AND lower(mine.user_email) = h.email AND (h.before IS NULL OR mine.${time} <= h.before) ${unnamed}
+            AND NOT EXISTS (SELECT 1 FROM people o WHERE o.organization_id = $1 AND o.id <> $2 AND lower(o.email) = h.email AND o.deleted_at IS NULL)
+          RETURNING mine.id`, [organizationId, personId, params[3], params[4], ...more])).rows.length;
     }
     await q.query(
       `UPDATE mail_search_matches found SET mailbox = $3 FROM ${from}
@@ -156,6 +180,7 @@ export async function moveKeptByAddress(kept: KeptByAddress, q: Queryable = db):
       WHERE organization_id = $1 AND user_id = $2 AND status = 'pending' AND lower(target_email) = ANY($3::text[])`,
     [organizationId, personId, kept.former.map(lower).filter((e) => e && e !== lower(newEmail)), newEmail],
   );
+  return removed;
 }
 
 const addressesOf = (asked: { email?: string; accounts?: AccountToChange[] } | null): string[] =>

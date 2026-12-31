@@ -270,6 +270,8 @@ type Fields = Record<string, any>;
       const has = (what: string | null) => ({ password: what, app: what });
       const moveTo = (p: TestPerson, email: string) => world.db.query('UPDATE people SET email = $2 WHERE id = $1', [p.id, email]);
       const drop = (p: TestPerson) => world.db.query('UPDATE people SET deleted_at = now() WHERE id = $1', [p.id]);
+      /** Deleted, with no Helios account that would go on holding the address. */
+      const gone = async (p: TestPerson) => { await drop(p); await world.db.query(`UPDATE accounts SET status = 'deleted', deleted_at = now() WHERE person_id = $1`, [p.id]); };
       const google = () => world.person('holder', { google: true });
 
       it.each(['live', 'deleted since'])('a former address someone else has had: %s', async (how) => {
@@ -293,7 +295,38 @@ type Fields = Record<string, any>;
         if (how !== 'live') await drop(other);
         const email = at('new');
         expect((await confirmed(world.admin, p, email)).status).toBe(200);
-        expect([await keptAt(other.email), await keptAt(email)]).toEqual([has('theirs'), has(null)]);
+        // Someone who is there now keeps it. After a deletion nobody can tell, so it does not wait for the next holder.
+        expect([await keptAt(other.email), await keptAt(email)]).toEqual([has(how === 'live' ? 'theirs' : null), has(null)]);
+      });
+
+      it('an address whose earlier holder was deleted: what the person brought there goes on with them', async () => {
+        const p = await google();
+        await keep(p.email, 'mine');
+        const earlier = await world.person('earlier');
+        await keep(earlier.email, 'of the earlier holder');
+        await gone(earlier);
+        const removed = async () => (await audits(p)).at(-1).changes_after.removed_entries;
+        expect((await confirmed(world.admin, p, earlier.email)).status).toBe(200);
+        expect([await keptAt(earlier.email), await removed()]).toEqual([has('mine'), { first_passwords: 1, app_grants: 1 }]);
+        const next = at('next');
+        expect((await confirmed(world.admin, p, next)).status).toBe(200);
+        expect([await keptAt(earlier.email), await keptAt(next), await removed()]).toEqual([has(null), has('mine'), { first_passwords: 0, app_grants: 0 }]);
+      });
+
+      it('an address whose earlier holder was deleted, when a sync gave it: nobody can tell whose it is, so no one gets it', async () => {
+        const p = await google();
+        const earlier = await world.person('earlier');
+        await keep(earlier.email, 'someone\'s');
+        await gone(earlier);
+        vendors.renameGoogle(vendors.google.get(p.googleId)!, earlier.email);
+        await moveTo(p, earlier.email);
+        // Saving the address they have already removes nothing, and is no proof.
+        expect((await change(world.admin, p, { email: earlier.email })).status).toBe(200);
+        expect(await keptAt(earlier.email)).toEqual(has('someone\'s'));
+        const next = at('next');
+        expect((await confirmed(world.admin, p, next)).status).toBe(200);
+        expect([await keptAt(earlier.email), await keptAt(next)]).toEqual([has(null), has(null)]);
+        expect((await audits(p)).at(-1).changes_after.removed_entries).toEqual({ first_passwords: 1, app_grants: 1 });
       });
 
       it('a change that a sync brought in: what was there before it began is theirs, what came later is not', async () => {
@@ -328,6 +361,22 @@ type Fields = Record<string, any>;
         const email = at('new');
         await keep(email, 'of a former holder');
         expect((await confirmed(world.admin, p, email)).status).toBe(200);
+        expect(await keptAt(email)).toEqual(has(null));
+      });
+
+      it('their own app under the new address stays when they arrive', async () => {
+        const p = await google();
+        const email = at('new');
+        await keep(email, 'mine already', p.googleId);
+        expect((await confirmed(world.admin, p, email)).status).toBe(200);
+        expect(await keptAt(email)).toEqual({ password: null, app: 'mine already' });
+      });
+
+      it('a person without a Google account gets nothing of a former holder either', async () => {
+        const p = await world.person('plain');
+        const email = at('new');
+        await keep(email, 'of a former holder');
+        expect((await change(world.admin, p, { email })).status).toBe(200);
         expect(await keptAt(email)).toEqual(has(null));
       });
     });
@@ -440,6 +489,9 @@ type Fields = Record<string, any>;
       expect(res.body.error.message).toContain('To finish Microsoft 365, save the same address again.');
       expect(await stored(p)).toEqual({ ...all(email), microsoft: p.email });
       expect((await audits(p)).at(-1)).toMatchObject({ outcome: 'partial', changes_after: { email } });
+      expect(await unfinished(p)).toEqual([{ source: 'microsoft_365', old_emails: [p.email] }]);
+      // Google confirmed its change, so a list that is behind does not bring it back into the question.
+      await world.db.query(`UPDATE platform_accounts SET email = $2 WHERE person_id = $1 AND source = 'google_workspace'`, [p.id, p.email]);
       expect(await unfinished(p)).toEqual([{ source: 'microsoft_365', old_emails: [p.email] }]);
 
       vendors.clear();

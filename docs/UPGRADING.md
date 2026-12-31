@@ -178,6 +178,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - For an hour after an account's change is confirmed, a directory sync that still
     lists its old address keeps the new one. A rename back made in the vendor's own
     console within that hour reaches Helios with the first sync after it.
+  - A stored first password, or a connected app without a Google account id, goes
+    with the person to the new address. One that is not known to be theirs is
+    removed, unless someone else has that address now; `removed_entries` in the
+    audit result has the counts.
   - Audit actions: `person.email.update.requested` and `person.email.update`.
 - **An offboarding asked for by a paired MTP follows the rules of an offboarding
   in Helios.** The shape of requests and replies has not changed.
