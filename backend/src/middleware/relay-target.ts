@@ -64,7 +64,17 @@ const GONE = 404;
 const BUSY = 429;
 /** Accounts read at the vendor at the same time, for a call that names several. */
 const READS_AT_ONCE = 10;
+/** How long a look-up may take. */
+const LOOK_UP_MS = 10_000;
 const CALENDARS = /@(?:[a-z0-9.-]+\.)?calendar\.google\.com$/i;
+
+/** The answer of a look-up, or an error when it takes too long. */
+async function inTime<T>(answer: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([answer, new Promise<never>((_done, fail) => { timer = setTimeout(() => fail(new Error('No answer in time')), LOOK_UP_MS); })]);
+  } finally { clearTimeout(timer); }
+}
 
 /** The vendor's own answer, on record as when the call itself had got it. */
 const asAnswered = (answer: VendorAnswer): RelayDecision => ({
@@ -75,7 +85,8 @@ const asAnswered = (answer: VendorAnswer): RelayDecision => ({
 export async function decideRelayed(
   reading: RelayReading, call: { actor: string | null; organizationId: string | undefined; body: unknown; vendor: RelayVendor },
 ): Promise<RelayDecision> {
-  const { actor, organizationId, body, vendor } = call;
+  const { actor, organizationId, body } = call;
+  const vendor: RelayVendor = { ...call.vendor, read: (path, query) => inTime(call.vendor.read(path, query)) };
   const google = vendor.google;
   const vendorName = google ? 'Google Workspace' : 'Microsoft 365';
 
@@ -103,13 +114,15 @@ export async function decideRelayed(
   }
   const member = reading.about === 'members' || reading.about === 'member' ? reading.accounts.find((a) => a.kind === 'member') : undefined;
   const typed = { ok: true as const, memberKey: member?.key ?? null, path: reading.path, body, userKeys: reading.user === null ? [] : [reading.user], accountIds: [] as string[] };
-  if (!reading.acts) return typed;
+  if (!reading.acts && reading.ownersOnly === null) return typed;
   // An owner may read anyone's, so there is nothing to find out.
   if (!reading.changes && !reading.family?.secret && await holdsOwner(actor)) return typed;
 
   // Things that belong to people: whose they are.
   let ownersOnly = reading.ownersOnly;
-  const whose = await inParallel(reading.things, READS_AT_ONCE, ({ path, id, of }) => holdersOf(vendor, of.at?.(path, id) ?? path, of, of.ownersOnly));
+  // An owner may change anyone's file in Google Drive; elsewhere what cannot be read is not changed.
+  const things = reading.family?.path.startsWith('drive/') && await holdsOwner(actor) ? [] : reading.things;
+  const whose = await inParallel(things, READS_AT_ONCE, ({ path, id, of }) => holdersOf(vendor, of.at?.(path, id) ?? path, of, of.ownersOnly));
   for (const holders of whose) {
     if ('no' in holders) return holders.no === null ? unread(`Helios could not read whose this is from ${vendorName}, so nothing was done (${holders.why}). Try again.`) : asAnswered(holders.no);
     ownersOnly ??= holders.unknown ?? null;

@@ -5,10 +5,21 @@
  */
 import { jest } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
+import net from 'node:net';
 import express, { Express } from 'express';
 import request from 'supertest';
 import { relayVendors } from './relay-vendors.js';
+import { withRealIds } from './relay-ids.js';
 import type { OrdinaryCall } from './relay-ordinary-calls.js';
+
+/** The tests reach this machine only: a connection to anywhere else fails. */
+const connect = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function (this: net.Socket, ...args: any[]) {
+  const [first] = Array.isArray(args[0]) ? args[0] : args;
+  const host = typeof first === 'object' && first !== null ? first.host ?? 'localhost' : typeof args[1] === 'string' ? args[1] : 'localhost';
+  if (!/^(127\.0\.0\.1|localhost|::1|)$/.test(host)) throw new Error(`A test tried to reach ${host}`);
+  return (connect as any).apply(this, args);
+} as typeof connect;
 
 export interface RelayPerson { id: string; email: string; google: string; microsoft: string; upn: string }
 
@@ -113,11 +124,11 @@ export async function relayApp() {
   async function send(who: { id: string }, call: OrdinaryCall & { headers?: Record<string, string> }) {
     vendors.sent.length = 0;
     const [method, ...rest] = call.call.split(' ');
-    const path = rest.join(' ');
+    const path = withRealIds(rest.join(' '));
     let req = (request(app) as any)[method!.toLowerCase()](`/api/v1/${call.to}/${path}`).set('Cookie', `session=${who.id}`);
     if (call.as) req = req.set('X-Impersonate-User', call.as);
     for (const [name, value] of Object.entries(call.headers ?? {})) req = req.set(name, value);
-    const res = await (call.body === undefined ? req : req.send(call.body));
+    const res = await (call.body === undefined ? req : req.send(JSON.parse(withRealIds(JSON.stringify(call.body)))));
     return { status: res.status as number, body: res.body, ...(res.headers['retry-after'] ? { retryAfter: res.headers['retry-after'] as string } : {}), sent: structuredClone(vendors.sent), audit: await newAudit() };
   }
 

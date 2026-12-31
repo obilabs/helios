@@ -8,6 +8,7 @@
  */
 import axios from 'axios';
 import { generateKeyPairSync } from 'node:crypto';
+import { ByRealId } from './relay-ids.js';
 
 export interface SentCall {
   method: string;
@@ -32,14 +33,13 @@ export function relayVendors() {
   /** Accounts deleted at Microsoft that can be restored. */
   const deleted: RelayMicrosoftUser[] = [];
   /** Mobile devices at Google: the resource id, and the addresses of the people on it. */
-  const mobile = new Map<string, string[]>();
+  const mobile = new ByRealId<string[]>();
   /** Drives, sites, chats and devices, by their address (without Graph's version): what a read of one gives. */
-  const files = new Map<string, Record<string, unknown>>([
-    ['drives/library', { id: 'library', driveType: 'documentLibrary', owner: { group: { id: 'g1', displayName: 'Sales' } } }],
-    ['sites/team-site', { id: 'team-site', webUrl: 'https://corp.sharepoint.example/sites/sales' }],
-  ]);
+  const files = new ByRealId<Record<string, unknown>>()
+    .set('drives/sales-library', { id: 'sales-library', driveType: 'documentLibrary', owner: { group: { id: '11111111-0000-4000-8000-000000000001', displayName: 'Sales' } } })
+    .set('sites/team-site', { id: 'team-site', webUrl: 'https://corp.sharepoint.example/sites/sales' });
   /** Answers given instead of the usual one: the first whose test matches `METHOD url`. */
-  const instead: Array<{ when: RegExp; answer: Answer | 'no answer' }> = [];
+  const instead: Array<{ when: RegExp; answer: Answer | 'no answer' | 'never' }> = [];
   /** How long a vendor takes to answer (ms), and the most calls it had at the same time. */
   const atOnce = { wait: 0, now: 0, most: 0 };
   const tokens = new Map<string, { subject: string; scopes: string }>();
@@ -114,6 +114,9 @@ export function relayVendors() {
       const found = deleted.find((u) => same(u.id, item[1]!));
       return found ? { status: 200, data: { '@odata.type': '#microsoft.graph.user', ...found } } : gone;
     }
+    const object = path.match(/^directoryObjects\/([^/]+)$/i);
+    const someone = object && microsoftUser(decodeURIComponent(object[1]!));
+    if (someone && method === 'GET') return { status: 200, data: { '@odata.type': '#microsoft.graph.user', ...someone } };
     const whole = files.get(decodeURIComponent(path));
     if (whole && method === 'GET') return { status: 200, data: whole };
     if (method === 'GET' && /^(chats\/[^/]+\/members|devices.*\/registeredOwners|deviceManagement\/managedDevices\/[^/]+)$/.test(path)) return gone;
@@ -152,6 +155,7 @@ export function relayVendors() {
         atOnce.now -= 1;
       }
       const other = instead.find((i) => i.when.test(`${method} ${url.href}`));
+      if (other?.answer === 'never') return new Promise<never>(() => undefined);
       if (other?.answer === 'no answer') throw new Error('socket hang up');
       if (other) return reply(other.answer as Answer);
       return reply(url.hostname === 'graph.microsoft.com' ? answerGraph(method, url, body) : answerGoogle(method, url, body));

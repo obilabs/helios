@@ -191,23 +191,30 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     members. Send a longer list in several calls; more answers 400 `refused_shape`.
   - Google reads of a person's mail, calendar (events, sharing and free/busy
     times) and files follow the same rule: an owner's are for an owner. A file
-    read by its id is its owner's, whoever it is shared with. Read as before:
+    read, copied, shared, changed or deleted by its id is its owner's, whoever it
+    is shared with. Vault (`v1/matters`) is for an owner. Read as before:
     shared drives and what is in them (for a list, send `corpora=drive` and
     `driveId`), shared calendars, rooms and holidays, and the directory. A calendar
     is named by its address or `primary`.
   - Microsoft reads of a person's mail, calendar, contacts, chats, tasks,
-    notebooks and files follow it too. A drive, a OneDrive site, a
-    sharing link or a chat is read first to see whose it is. When
-    Microsoft does not say, as in `POST /search/query` over mail
-    or files, only an owner can make the call. Profiles, groups, licences and
-    sign-in activity, group and Teams content, shared mailboxes and SharePoint
-    sites are read as before.
+    notebooks and files follow it too. A drive, a OneDrive site, a sharing link,
+    a chat or a Planner plan is read first to see whose it is, for a change as
+    well; a chat is everybody's who is in it. When Microsoft does not say, and
+    where a call covers many people at once (`/chats`, `/chats/getAllMessages`,
+    `/communications/onlineMeetings`, `/admin/exchange/mailboxes`, `/copilot`,
+    eDiscovery, virtual events, and `POST /search/query` over mail or files), only
+    an owner can make it. Profiles, groups, licences and sign-in activity, group
+    and Teams content, shared mailboxes and SharePoint sites are read as before.
+  - `getSchedule` asks the rule about each person in `schedules`. A change
+    notification (`/subscriptions`) is its resource's: the person's, the drive's
+    or the chat's.
   - Devices: a change to a Microsoft Entra, Intune or ChromeOS device is held to
     the rule as its registered or annotated user's, or the most recent one's. So
     are reads of local administrator passwords, BitLocker keys and FileVault keys;
     for a device of nobody, those are for an owner.
   - When Google or Microsoft asks to wait (429) while Helios reads an account, the
-    answer is that 429 with its `Retry-After`.
+    answer is that 429 with its `Retry-After`. A look-up that takes longer than ten
+    seconds answers 502 `lookup_failed`.
   - Suspending, archiving or deleting the account Helios connects to Google with,
     or taking its administrator role (`makeAdmin`), answers 409 `protected_admin`;
     the last owner or administrator 409

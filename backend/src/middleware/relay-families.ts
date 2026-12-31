@@ -114,6 +114,21 @@ const OF_A_CHAT: Belongs = {
 };
 /** A device in Microsoft Entra: the people it is registered to. */
 const OF_A_DEVICE: Belongs = { at: (device) => `${device}/registeredOwners`, holds: ['value[].id'] };
+/** A directory object can be a device. A person is judged by the id itself. */
+export const OF_AN_OBJECT: Belongs = {
+  nobodys: (object) => (typeof object['@odata.type'] === 'string' ? !/\.device$/i.test(object['@odata.type']) : undefined),
+  next: (object) => (object['id'] ? { path: `v1.0/devices/${encodeURIComponent(String(object['id']))}/registeredOwners`, of: { holds: ['value[].id'] } } : undefined),
+};
+/** A plan in Planner: a group's, or someone's own. */
+export const OF_A_PLAN: Belongs = {
+  nobodys: (plan) => (plan['container']?.type === 'group' ? true : undefined),
+  holds: (plan) => (plan['container']?.type === 'user' ? [String(plan['container'].containerId)] : undefined),
+  ownersOnly: 'Microsoft does not say whose plan this is, so only an owner can use it.',
+};
+const OF_A_TASK: Belongs = {
+  next: (task) => (task['planId'] ? { path: `v1.0/planner/plans/${encodeURIComponent(String(task['planId']))}`, of: OF_A_PLAN } : undefined),
+  ownersOnly: OF_A_PLAN.ownersOnly!,
+};
 const WHOSE_DEVICE = 'Microsoft does not say whose device this is, so only an owner can read this.';
 const ofDevice = (deviceId: unknown) => ({
   path: `v1.0/devices(deviceId='${encodeURIComponent(String(deviceId ?? '').replace(/'/g, "''"))}')/registeredOwners`, of: { holds: ['value[].id'] },
@@ -232,13 +247,13 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'users/validateProperties|validatePassword' },
   { path: 'users/{user}', body: ['id'], itself: true, names: NAMES },
   { path: 'users/{user}/convertExternalToInternalMemberUser', names: NAMES },
-  { path: 'users/{user}/drives/{entity}/**', ...OF_A_DRIVE },
   { path: 'users/{user}/chats', body: ['members[].user@bind'], required: true },
   { path: 'users/{user}/chats/{any}' },
   { path: 'users/{user}/chats/{any}/members', body: ['user@bind'], required: true },
-  { path: 'users/{user}/chats/{any}/members/{entity}', holds: ['userId', 'email'] },
-  { path: 'users/{user}/chats/{entity}/messages|pinnedMessages/**', reads: true, ...OF_A_CHAT },
-  { path: 'users/{user}/chats/{any}/tabs|installedApps|sendActivityNotification/**' },
+  { path: 'users/{user}/chats/{any}/members/add|remove', body: ['values[].user@bind'], required: true },
+  { path: 'users/{user}/chats/{any}/members/{any}' },
+  { path: 'users/{user}/chats/{any}/messages|pinnedMessages|tabs|installedApps|sendActivityNotification/**' },
+  { path: 'users/{user}/managedDevices/executeAction', things: 'deviceIds[]', ...OF_AN_INTUNE_DEVICE },
   { path: `users/{user}/${OF_A_USER}/**` },
   { path: 'users/{user}/manager|sponsors/$ref' },
   { path: 'users/{user}/sponsors/{any}/$ref' },
@@ -257,8 +272,6 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'groups/{group}/team/members', body: ['user@bind'], required: true },
   { path: 'groups/{group}/team/members/{entity}', holds: ['userId', 'email'] },
   { path: 'groups/{group}/appRoleAssignments/**', body: ['principalId'] },
-  { path: 'groups/{group}/drives/{entity}/**', ...OF_A_DRIVE },
-  { path: 'groups/{group}/sites/{entity}/**', ...OF_A_SITE },
   { path: `groups/{group}/${OF_A_GROUP}/**` },
   // Directory objects, whatever their kind
   { path: 'directoryObjects/getByIds|validateProperties|getAvailableExtensionProperties' },
@@ -287,13 +300,11 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'directory/deletedItems/{deleted}' },
   { path: 'directory/deletedItems/{deleted}/restore', names: { newUserPrincipalName: 'sign_in' } },
   { path: 'directory/customSecurityAttributeDefinitions|attributeSets|onPremisesSynchronization/**' },
-  { path: 'directory/deviceLocalCredentials/{entity}', secret: true, refused: IN_ENTRA, at: (_info, id) => ofDevice(id).path, ...ofDevice('').of, ownersOnly: WHOSE_DEVICE },
-  { path: 'informationProtection/bitlocker/recoveryKeys/{entity}', secret: true, refused: IN_ENTRA, next: (key) => (key['deviceId'] ? ofDevice(key['deviceId']) : undefined), ownersOnly: WHOSE_DEVICE },
   { path: 'directory/**', refused: IN_ENTRA },
   // Apps, devices and consent
   { path: 'applications|servicePrincipals|devices' },
   { path: 'applications|servicePrincipals/{any}' },
-  { path: 'devices/{entity}', ...OF_A_DEVICE },
+  { path: 'devices/{any}' },
   { path: 'applications|servicePrincipals/{any}/owners/$ref', body: ['@id'], required: true },
   { path: 'applications|servicePrincipals/{any}/owners/{member}/$ref' },
   { path: 'devices/{any}/registeredOwners|registeredUsers/$ref', body: ['@id'], required: true },
@@ -327,30 +338,28 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'chats', body: ['members[].user@bind'], required: true },
   { path: 'chats/{any}' },
   { path: 'chats/{any}/members', body: ['user@bind'], required: true },
-  { path: 'chats/{any}/members/{entity}', holds: ['userId', 'email'] },
-  { path: 'chats/{entity}/messages|pinnedMessages/**', reads: true, ...OF_A_CHAT },
-  { path: 'chats/{any}/tabs|installedApps|sendActivityNotification/**' },
+  { path: 'chats/{any}/members/add|remove', body: ['values[].user@bind'], required: true },
+  { path: 'chats/{any}/members/{any}' },
+  { path: 'chats/{any}/messages|pinnedMessages|tabs|installedApps|sendActivityNotification/**' },
   // Notifications about someone's data
   { path: 'subscriptions', body: ['resource'], required: true },
   { path: 'subscriptions/{any}/**' },
   // Devices in Intune
   { path: 'deviceManagement/managedDevices/executeAction', things: 'deviceIds[]', ...OF_AN_INTUNE_DEVICE },
-  { path: 'deviceManagement/managedDevices|comanagedDevices/{entity}/getFileVaultKey', secret: true, ownersOnly: WHOSE_DEVICE, ...OF_AN_INTUNE_DEVICE },
   { path: 'deviceManagement/managedDevices/bulkReprovisionCloudPc|bulkRestoreCloudPc|bulkSetCloudPcReviewStatus|moveDevicesToOU', refused: 'Change this in the Microsoft Intune admin center.' },
-  { path: 'deviceManagement/managedDevices/{entity}/**', ...OF_AN_INTUNE_DEVICE },
+  { path: 'deviceManagement/managedDevices/{any}/**' },
   { path: 'deviceManagement/deviceConfigurations|deviceCompliancePolicies|deviceCategories|configurationPolicies|deviceManagementScripts/**' },
   { path: 'deviceManagement/**', refused: 'Change this in the Microsoft Intune admin center.' },
   // Files and sites
-  { path: 'drives/{entity}/**', ...OF_A_DRIVE },
+  { path: 'drives/{any}/**' },
   { path: 'sites' },
-  { path: 'sites/{any}/drives/{entity}/**', ...OF_A_DRIVE },
-  { path: 'sites/{entity}/**', ...OF_A_SITE },
+  { path: 'sites/{any}/**' },
   { path: 'shares/**', refused: 'A sharing link does not say whose file it is. Use /drives/{id}/items/{id}; reading /shares/{id}/driveItem gives both.' },
   { path: 'admin/exchange/**', refused: 'A mailbox id does not say whose it is. Use /users/{id}/messages or /users/{id}/mailFolders.' },
   // Naming nobody
   { path: 'me/**' },
   { path: 'contacts|contracts|organization|domains|subscribedSkus|schemaExtensions|groupSettings|groupSettingTemplates|groupLifecyclePolicies/**' },
-  { path: 'places|planner|search|external|connections|workbooks|storage|termStore/**' },
+  { path: 'places|planner|search|external|connections|storage|termStore/**' },
   { path: 'appCatalogs|deviceAppManagement|admin|print|policies|identityProviders|authenticationMethodsPolicy|certificateBasedAuthConfiguration|teamsTemplates/**' },
   // Not passed on
   { path: '$batch', refused: 'Microsoft Graph $batch is not passed on. Send each call on its own.' },
@@ -374,14 +383,100 @@ export const LEADS_TO_PEOPLE = new Set([
 export const PEOPLE_IN_BODY = new Set(['members', 'owners', 'directreports', 'memberof', 'transitivememberof', 'registeredowners', 'registeredusers', 'scopedrolemembers']);
 
 /**
- * What a person has of their own in Graph that shows their mail, calendar,
- * contacts, chats or files. A read of it is held to the target rule, as in
- * Gmail; a read of their profile, groups, licences or sign-ins is not.
+ * Steps of a Graph path that name something of a person's by the id after
+ * them. Whatever follows the id, however many steps, belongs to whoever has
+ * it. `root` is where it is read by its id.
  */
+export const HELD: Record<string, {
+  root: string;
+  of: Belongs;
+  /** Reads are held to the rule too: all of them, or those of its recovery secrets. */
+  reads?: 'all' | 'secrets';
+}> = {
+  drives: { root: 'drives', of: OF_A_DRIVE, reads: 'all' },
+  sites: { root: 'sites', of: OF_A_SITE, reads: 'all' },
+  followedsites: { root: 'sites', of: OF_A_SITE, reads: 'all' },
+  shares: { root: 'shares', of: OF_A_SHARE, reads: 'all' },
+  chats: { root: 'chats', of: OF_A_CHAT, reads: 'all' },
+  plans: { root: 'planner/plans', of: OF_A_PLAN, reads: 'all' },
+  tasks: { root: 'planner/tasks', of: OF_A_TASK, reads: 'all' },
+  buckets: { root: 'planner/buckets', of: OF_A_TASK, reads: 'all' },
+  devices: { root: 'devices', of: OF_A_DEVICE },
+  manageddevices: { root: 'deviceManagement/managedDevices', of: OF_AN_INTUNE_DEVICE, reads: 'secrets' },
+  comanageddevices: { root: 'deviceManagement/comanagedDevices', of: OF_AN_INTUNE_DEVICE, reads: 'secrets' },
+  devicelocalcredentials: {
+    root: 'directory/deviceLocalCredentials', of: { at: (_info, id) => ofDevice(id).path, ...ofDevice('').of, ownersOnly: WHOSE_DEVICE }, reads: 'all',
+  },
+  recoverykeys: {
+    root: 'informationProtection/bitlocker/recoveryKeys',
+    of: { next: (key) => (key['deviceId'] ? ofDevice(key['deviceId']) : undefined), ownersOnly: WHOSE_DEVICE }, reads: 'all',
+  },
+};
+/** The secrets of a device nobody has are for an owner; such a device can be changed. */
+export const secretsOf = (of: Belongs): Belongs => ({ ...of, ownersOnly: WHOSE_DEVICE });
+
+/** Words that name a recovery secret of a device, in a path or in $select. */
+export const SECRET_OF_A_DEVICE = /filevaultkey|localadminaccount|activationlockbypass|recoverykey|localcredential/i;
+/** What is read beneath an Intune device that is no secret of it. */
+export const OPEN_OF_A_DEVICE = new Set([
+  'devicecategory', 'devicecompliancepolicystates', 'deviceconfigurationstates', 'devicehealthscriptstates', 'windowsprotectionstate', 'users', 'detectedapps',
+  'assignmentfilterevaluationstatusdetails', 'manageddevicemobileappconfigurationstates', 'securitybaselinestates', 'logcollectionrequests', 'cloudpcremoteactionresults',
+]);
+
+/**
+ * What is read beneath a person in Graph as part of the directory: their
+ * profile, groups, licences and devices. Everything else beneath a person is
+ * held to the target rule, as in Gmail.
+ */
+export const OPEN_OF_A_PERSON = new Set([
+  'manager', 'directreports', 'transitivereports', 'sponsors', 'invitedby', 'memberof', 'transitivememberof', 'joinedteams', 'scopedrolememberof',
+  'owneddevices', 'registereddevices', 'devices', 'manageddevices', 'cloudpcs', 'ownedobjects', 'createdobjects', 'licensedetails', 'usagerights',
+  'approleassignments', 'approleassignedresources', 'approleassignedto', 'getmembergroups', 'getmemberobjects', 'checkmembergroups', 'checkmemberobjects',
+  'photo', 'photos', 'profile', 'extensions', 'presence', 'settings', 'followedsites', 'teamwork', 'employeeexperience', 'agreementacceptances',
+  'manageddeviceappregistrations', 'managedappregistrations', 'mobileappintentandstates', 'mobileapptroubleshootingevents', 'devicemanagementtroubleshootingevents',
+  'windowsinformationprotectiondeviceregistrations', 'deviceenrollmentconfigurations', 'onpremisessyncbehavior', 'approvals', 'pendingaccessreviewinstances',
+]);
+
+/** What a person has of their own in Graph, as named past someone else or in $expand and $select. */
 export const THEIR_OWN = new Set([
-  'messages', 'mailfolders', 'inferenceclassification', 'mailboxsettings', 'calendar', 'calendars', 'calendargroups', 'calendarview', 'reminderview',
-  'events', 'contacts', 'contactfolders', 'onlinemeetings', 'chats', 'drive', 'drives', 'onenote', 'todo', 'insights',
+  'messages', 'mailfolders', 'inferenceclassification', 'mailboxsettings', 'outlook', 'calendar', 'calendars', 'calendargroups', 'calendarview', 'reminderview',
+  'events', 'contacts', 'contactfolders', 'people', 'onlinemeetings', 'chats', 'chat', 'lastmessagepreview', 'drive', 'drives', 'onenote', 'todo', 'planner', 'insights', 'activities', 'analytics',
+]);
+
+/**
+ * The areas of Graph that are nobody's own mail, calendar, contacts, chats,
+ * notes, tasks, files or recovery secrets: the directory, groups, teams,
+ * SharePoint and the settings and reports of the organization. A read in an
+ * area that is not here, and that does not name whose it is, is for an owner.
+ */
+export const NOBODYS = new Set([
+  // Directory
+  'users', 'groups', 'directoryobjects', 'directoryroles', 'directoryroletemplates', 'directory', 'devices', 'contacts', 'contracts', 'organization', 'domains', 'domaindnsrecords',
+  'subscribedskus', 'schemaextensions', 'groupsettings', 'groupsettingtemplates', 'settings', 'settingtemplates', 'directorysettings', 'directorysettingtemplates',
+  'grouplifecyclepolicies', 'rolemanagement', 'scopedrolememberships', 'invitations', 'subscriptions', 'administrativeunits', 'me', '$metadata',
+  // Apps, sign-in and policies
+  'applications', 'applicationtemplates', 'serviceprincipals', 'oauth2permissiongrants', 'permissiongrants', 'approleassignments', 'policies', 'identity', 'identitygovernance',
+  'identityprotection', 'identityproviders', 'riskdetections', 'riskyusers', 'authenticationmethodspolicy', 'authenticationmethodconfigurations', 'certificatebasedauthconfiguration',
+  'agreements', 'agreementacceptances', 'auditlogs', 'reports', 'networkaccess', 'onpremisespublishingprofiles', 'privilegedaccess', 'privilegedroles', 'privilegedroleassignments',
+  'privilegedoperationevents', 'programs', 'programcontrols', 'accessreviews', 'accessreviewdecisions', 'businessflowtemplates', 'trustframework', 'tenantrelationships', 'monitoring',
+  'mobilitymanagementpolicies', 'datapolicyoperations', 'dataclassification', 'allowedvalues', 'functions', 'filteroperators',
+  // Teams, SharePoint and what the organization shares
+  'teams', 'teamstemplates', 'teamtemplatedefinition', 'appcatalogs', 'sites', 'drive', 'termstore', 'storage', 'external', 'connections', 'places', 'print', 'education', 'employeeexperience',
+  'search', 'bookingbusinesses', 'bookingcurrencies',
+  // Devices
+  'devicemanagement', 'deviceappmanagement',
+  // Of these, only what is named
+  'admin/sharepoint', 'admin/serviceannouncement', 'admin/people', 'admin/reportsettings', 'admin/edge', 'admin/microsoft365apps', 'admin/forms', 'admin/todo', 'admin/dynamics',
+  'admin/windows', 'admin/teams', 'admin/entra', 'admin/configurationmanagement',
+  'communications/callrecords', 'communications/presences',
+  'informationprotection/bitlocker', 'informationprotection/policy', 'informationprotection/sensitivitylabels', 'informationprotection/datalossprevention',
+  'security/alerts', 'security/alerts_v2', 'security/incidents', 'security/securescores', 'security/securescorecontrolprofiles', 'security/identities', 'security/attacksimulation',
+  'security/threatintelligence', 'security/labels', 'security/triggers', 'security/triggertypes', 'security/partner', 'security/rules', 'security/tiindicators', 'security/securityactions',
+  'security/hostsecurityprofiles', 'security/usersecurityprofiles', 'security/domainsecurityprofiles', 'security/ipsecurityprofiles', 'security/filesecurityprofiles',
+  'security/cloudappsecurityprofiles', 'security/informationprotection', 'security/datasecurityandgovernance', 'security/auditlog',
+  'solutions/bookingbusinesses', 'solutions/bookingcurrencies', 'solutions/businessscenarios',
+  'teamwork/', 'teamwork/deletedteams', 'teamwork/teamsappsettings', 'teamwork/workforceintegrations', 'teamwork/devices', 'teamwork/teamtemplates',
 ]);
 
 /** What a Microsoft search can look for that is nobody's mail, chats or files. */
-export const SEARCHED_BY_ANYONE = new Set(['externalitem', 'acronym', 'bookmark', 'qna', 'person', 'site']);
+export const SEARCHED_BY_ANYONE = new Set(['externalitem', 'acronym', 'bookmark', 'qna', 'person', 'site', 'list']);
