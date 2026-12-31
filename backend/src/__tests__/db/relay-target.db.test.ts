@@ -443,6 +443,8 @@ run('Relayed calls and the target rule (real database)', () => {
       const [one, two] = [{ id: owner.microsoft, userPrincipalName: owner.upn, proxyAddresses: ['smtp:both@corp.example'] }, { id: member.microsoft, userPrincipalName: colleague, proxyAddresses: ['smtp:both@corp.example'] }];
       const nobody = await ask('nobody@corp.example');
       expect([nobody.status, went(nobody)]).toEqual([200, ['GET v1.0/users', `POST v1.0/users/${member.microsoft}/calendar/getSchedule`]]);
+      const stranger = relay.atVendors('unknown').microsoft;
+      expect(went(await ask(stranger))).toEqual([`GET v1.0/users/${stranger}`, `POST v1.0/users/${member.microsoft}/calendar/getSchedule`]);
       const GIVEN: Array<[given: { status: number; data: unknown }, status: number, code?: string]> = [[{ status: 200, data: { value: [one] } }, 403, 'owner_only'], [{ status: 200, data: { value: [two] } }, 200], [{ status: 200, data: { value: [two, one] } }, 502, 'lookup_failed'], [{ status: 200, data: {} }, 502, 'lookup_failed'],
         [{ status: 500, data: {} }, 502, 'lookup_failed'], [{ status: 429, data: { asked: 'to wait' } }, 429]];
       for (const [given, status, code] of GIVEN) {

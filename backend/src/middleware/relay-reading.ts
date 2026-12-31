@@ -277,7 +277,7 @@ function whoseIn(segments: Segment[], typed: (end: number) => string, reads: { s
   const words = graphWords(segments);
   const things: Thing[] = [];
   // A list of keys says which there are, not what they are.
-  const listed = /^(devicelocalcredentials|recoverykeys)$/.test(wordOf(segments.at(-1))) && segments.at(-1)!.key === undefined;
+  const listed = /^(devicelocalcredentials|recoverykeys)$/.test(wordOf(segments.at(-1)));
   const secret = [...words.slice(0, listed ? -1 : undefined), ...shown].some((word) => SECRET_OF_A_DEVICE.test(word)) || (listed && shown.some((word) => /^(key|credentials)$/.test(word)));
   for (const { held, id, raw, end } of heldIn(segments)) {
     const next = wordOf(segments[pastTypes(segments, end + 1)] ?? segments[end + 1]);

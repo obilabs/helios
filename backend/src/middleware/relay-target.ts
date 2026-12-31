@@ -68,16 +68,13 @@ const READS_AT_ONCE = 10;
 const LOOK_UPS_MS = 15_000;
 const CALENDARS = /@(?:[a-z0-9.-]+\.)?calendar\.google\.com$/i;
 
-/** Runs the look-ups of one call: each gets what is left of the time they share, and none starts after it. */
+/** Runs the look-ups of one call: each gets what is left of the time they share. */
 function sharedTime() {
   const end = Date.now() + LOOK_UPS_MS;
   return async <T>(lookUp: () => Promise<T>): Promise<T> => {
-    const late = () => new Error('No answer in time');
-    const left = end - Date.now();
-    if (left <= 0) throw late();
     let timer: NodeJS.Timeout | undefined;
     try {
-      return await Promise.race([lookUp(), new Promise<never>((_done, fail) => { timer = setTimeout(() => fail(late()), left); })]);
+      return await Promise.race([lookUp(), new Promise<never>((_done, fail) => { timer = setTimeout(() => fail(new Error('No answer in time')), Math.max(0, end - Date.now())); })]);
     } finally { clearTimeout(timer); }
   };
 }
