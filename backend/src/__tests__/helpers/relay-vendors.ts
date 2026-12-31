@@ -40,6 +40,8 @@ export function relayVendors() {
   ]);
   /** Answers given instead of the usual one: the first whose test matches `METHOD url`. */
   const instead: Array<{ when: RegExp; answer: Answer | 'no answer' }> = [];
+  /** How long a vendor takes to answer (ms), and the most calls it had at the same time. */
+  const atOnce = { wait: 0, now: 0, most: 0 };
   const tokens = new Map<string, { subject: string; scopes: string }>();
 
   const googleUser = (key: string) => google.find((u) => [u.id, u.primaryEmail, ...u.aliases].some((v) => same(v, key)));
@@ -138,6 +140,11 @@ export function relayVendors() {
       }
       const as = tokens.get(String(config.headers?.['Authorization'] ?? '').replace('Bearer ', ''));
       sent.push({ method, url: url.href, ...(as ?? {}), ...(body === undefined ? {} : { body }) });
+      if (atOnce.wait) {
+        atOnce.most = Math.max(atOnce.most, ++atOnce.now);
+        await new Promise((done) => { setTimeout(done, atOnce.wait); });
+        atOnce.now -= 1;
+      }
       const other = instead.find((i) => i.when.test(`${method} ${url.href}`));
       if (other?.answer === 'no answer') throw new Error('socket hang up');
       if (other) return reply(other.answer as Answer);
@@ -146,7 +153,7 @@ export function relayVendors() {
   });
 
   return {
-    sent, google, microsoft, deleted, mobile, files, instead, http,
+    sent, google, microsoft, deleted, mobile, files, instead, atOnce, http,
     clear: () => { sent.length = 0; instead.length = 0; },
     privateKey: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
   };

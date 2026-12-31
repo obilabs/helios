@@ -50,7 +50,7 @@ run('Relayed calls and the target rule (real database)', () => {
       .set('sites/nameless', { id: 'x' });
     relay.vendors.mobile.set('owner-phone', [boss]).set('member-phone', [colleague]);
   });
-  beforeEach(async () => { relay.vendors.clear(); relay.state.domains = [relay.domain]; await connectAs(relay.connected.email); });
+  beforeEach(async () => { relay.vendors.clear(); relay.vendors.atOnce.wait = 0; relay.state.domains = [relay.domain]; await connectAs(relay.connected.email); });
   afterAll(async () => { await relay.db.close(); });
 
   const GOOGLE_ON_OWNER: Array<[string, () => Promise<Reply>]> = [
@@ -180,6 +180,41 @@ run('Relayed calls and the target rule (real database)', () => {
       forgetAllowedImpersonationDomains(relay.org);
       expect(answer(await add())).toEqual([502, 'lookup_failed']);
       forgetAllowedImpersonationDomains(relay.org);
+    });
+  });
+
+  describe('a call that names many accounts', () => {
+    const many = (n: number, last?: string) => {
+      const names = Array.from({ length: n }, (_, i) => relay.atVendors(`many-${n}-${i}`).upn);
+      if (last) names[n - 1] = last;
+      return { values: names.map((name) => ({ '@odata.type': 'microsoft.graph.aadUserConversationMember', roles: [], 'user@odata.bind': `https://graph.microsoft.com/v1.0/users('${name}')` })) };
+    };
+    const add = (body: object) => graph(admin, 'POST v1.0/teams/t1/members/add', body);
+
+    it('they are read a few at a time, and all sent by id', async () => {
+      relay.vendors.atOnce.most = 0;
+      relay.vendors.atOnce.wait = 20;
+      const r = await add(many(200));
+      expect(r.status).toBe(200);
+      expect(r.sent).toHaveLength(201);
+      expect(relay.vendors.atOnce.most).toBeGreaterThan(1);
+      expect(relay.vendors.atOnce.most).toBeLessThanOrEqual(10);
+      const sent = (r.sent.at(-1)!.body as ReturnType<typeof many>).values.map((v) => v['user@odata.bind']);
+      expect(sent.every((to) => /^https:\/\/graph\.microsoft\.com\/v1\.0\/directoryObjects\/[0-9a-f-]{36}$/.test(to))).toBe(true);
+      expect(new Set(sent).size).toBe(200);
+    });
+    it('an owner among them is found; one that cannot be read stops the reading', async () => {
+      const r = await add(many(30, msBoss));
+      expect([answer(r), changes(r)]).toEqual([[403, 'owner_only'], []]);
+      relay.vendors.instead.push({ when: /^GET /, answer: { status: 500, data: {} } });
+      const unread = await add(many(100));
+      expect(answer(unread)).toEqual([502, 'lookup_failed']);
+      expect(unread.sent.length).toBeLessThanOrEqual(10);
+    });
+    it('more than 200 are not passed on, whether Helios knows them or not', async () => {
+      const r = await add(many(201));
+      expect([answer(r), r.sent]).toEqual([[400, 'refused_shape'], []]);
+      expect(r.body.error.message).toContain('200');
     });
   });
 

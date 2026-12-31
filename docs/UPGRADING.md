@@ -183,6 +183,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     is changed, and the change is sent to its id. The audit entry has the
     address you wrote and, in `sent_path` and `account_ids`, what was sent. When
     that read fails the answer is 502 `lookup_failed` and nothing was changed.
+  - One call names at most 200 accounts, Microsoft's own limit for adding Teams
+    members. Send a longer list in several calls; more answers 400 `refused_shape`.
   - Suspending, archiving or deleting the account Helios connects to Google with
     answers 409 `protected_admin`; the last owner or administrator 409
     `last_owner` or `last_admin`, as on Helios's own screens.

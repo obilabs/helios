@@ -67,6 +67,9 @@ export interface NameSet { of: 'sign_in' | 'main' | 'local'; to: string }
 
 export type RelayReadingResult = ({ ok: true } & RelayReading) | { ok: false; message: string };
 
+/** The most accounts one call may name: Microsoft's own limit for adding members (conversationMember: add). */
+const MOST_ACCOUNTS = 200;
+
 const PLAIN_PATH = 'This path shape is not passed on. Use a plain path.';
 const BY_ITS_ID = 'Name the site or drive by its own id: /sites/{id} or /drives/{id}. Reading /sites/{host}:/{path} gives the id of a site.';
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -418,6 +421,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
           }
         }
         if (family.required && valuesFound(family, body) === 0) throw new Refused(`Name the account in the body (${family.body!.join(' or ').replace(/@bind/g, '@odata.bind').replace('@id', '@odata.id')}).`);
+        if (named.length > MOST_ACCOUNTS) throw new Refused(`One call names at most ${MOST_ACCOUNTS} accounts. Send them in smaller groups.`);
         reading.accounts.push(...named);
       } catch (error) {
         if (!(error instanceof Refused)) throw error;

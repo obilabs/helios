@@ -438,6 +438,9 @@ export async function proxyActor(
   return (r.rows[0]?.created_by as string | null | undefined) ?? null;
 }
 
+/** From this many names on, one query about all of them costs less than one each. */
+const FEW_NAMES = 5;
+
 /**
  * The target rule for the people a proxied call acts on. A person Helios does
  * not know is not protected here (a new or unsynced mailbox). A call made
@@ -448,53 +451,72 @@ export async function checkProxyTargets(
   actor: string | null, organizationId: string | undefined, targets: Array<string | null | undefined>,
   options: TargetOptions = {}, q: Queryable = db,
 ): Promise<TargetDecision> {
-  for (const raw of targets) {
-    const target = String(raw ?? '').trim();
-    if (!target) continue;
-    if (!actor) {
-      if (await knownPerson(organizationId, target, q)) {
-        return { ok: false, status: 403, code: 'target_refused', error: 'This API key cannot act on this person.' };
-      }
-      continue;
-    }
-    const d = await checkTarget(actor, target, options, q);
-    if (!d.ok && d.status !== 404) return d;
+  const names = targets.map((raw) => String(raw ?? '').trim()).filter(Boolean);
+  const asks = names.length > 0 ? actor ?? await anyAccount(organizationId, q) : null;
+  if (!asks) return { ok: true };
+  // A few names are asked about one by one, a long list in one query: each is cheaper for its own.
+  const together = names.length > FEW_NAMES ? await targetFactsOfEach(asks, names, q) : null;
+  for (const [i, name] of names.entries()) {
+    const people = together ? together[i]! : await targetFacts(asks, name, q);
+    if (people.length === 0) continue;
+    if (!actor) return { ok: false, status: 403, code: 'target_refused', error: 'This API key cannot act on this person.' };
+    const d = decideTarget(people, options);
+    if (!d.ok) return d;
   }
   return { ok: true };
 }
 
 /**
- * Whether `key`, as the vendor would read it, is an account Helios has linked
- * to a person: for Google its id or any address, for Microsoft its id or
- * sign-in name (Graph finds an account by no other). An account on record as
+ * The synced accounts that have one of the names are found first, and only
+ * those are matched with the linked ones: the work grows in step with the
+ * organization, whatever the planner knows of it.
+ */
+export const LINKED_SQL = `
+  WITH held AS MATERIALIZED (
+    SELECT id, names FROM (
+      SELECT lower(google_id) AS id, ARRAY[lower(email)] || ARRAY(SELECT lower(alias) FROM jsonb_array_elements_text(
+               CASE WHEN jsonb_typeof(raw_data->'aliases') = 'array' THEN raw_data->'aliases' ELSE '[]'::jsonb END
+               || CASE WHEN jsonb_typeof(raw_data->'nonEditableAliases') = 'array' THEN raw_data->'nonEditableAliases' ELSE '[]'::jsonb END
+             ) AS alias) AS names
+        FROM gw_synced_users WHERE $2 = 'google_workspace' AND organization_id = $1 OFFSET 0) AS google
+     WHERE names && $3
+    UNION ALL
+    SELECT lower(ms_id), ARRAY[lower(upn)] FROM ms_synced_users
+     WHERE $2 = 'microsoft_365' AND organization_id = $1 AND lower(upn) = ANY ($3)),
+  linked AS MATERIALIZED (
+    SELECT lower(external_id) AS id, CASE WHEN source = 'google_workspace' THEN lower(email) END AS address
+      FROM platform_accounts
+     WHERE organization_id = $1 AND source = $2 AND person_id IS NOT NULL AND platform_state <> 'deleted'
+       AND (lower(external_id) = ANY ($3) OR (source = 'google_workspace' AND lower(email) = ANY ($3))
+            OR lower(external_id) = ANY (ARRAY(SELECT id FROM held))))
+  SELECT named.name, array_agg(DISTINCT named.id) AS ids
+    FROM (SELECT id, id AS name FROM linked
+          UNION ALL SELECT id, address FROM linked
+          UNION ALL SELECT id, unnest(held.names) FROM held JOIN linked USING (id)) AS named
+   WHERE named.name = ANY ($3)
+   GROUP BY named.name`;
+
+/**
+ * Which of `keys`, as the vendor would read them, are accounts Helios has
+ * linked to a person: for Google an id or any address, for Microsoft an id or
+ * sign-in name (Graph finds an account by no other). The answer has the key in
+ * lower case, and the ids of the accounts it names. An account on record as
  * deleted does not count: its address may be someone else's now.
  */
-export async function isLinkedAccount(
-  organizationId: string | undefined, source: PlatformSource, key: string, q: Queryable = db,
-): Promise<boolean> {
-  if (!organizationId || !key) return false;
+export async function linkedAccounts(
+  organizationId: string | undefined, source: PlatformSource, keys: string[], q: Queryable = db,
+): Promise<Map<string, string[]>> {
+  if (!organizationId || keys.length === 0) return new Map();
   const r = await q.query(
-    `SELECT 1 FROM platform_accounts pa
-       LEFT JOIN gw_synced_users g ON pa.source = 'google_workspace' AND g.organization_id = pa.organization_id AND g.google_id = pa.external_id
-       LEFT JOIN ms_synced_users m ON pa.source = 'microsoft_365' AND m.organization_id = pa.organization_id AND lower(m.ms_id) = lower(pa.external_id)
-      WHERE pa.organization_id = $1 AND pa.source = $2 AND pa.person_id IS NOT NULL AND pa.platform_state <> 'deleted'
-        AND (lower(pa.external_id) = lower($3) OR lower(m.upn) = lower($3)
-             OR (pa.source = 'google_workspace' AND (lower(pa.email) = lower($3) OR lower(g.email) = lower($3)
-               OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(
-                    CASE WHEN jsonb_typeof(g.raw_data->'aliases') = 'array' THEN g.raw_data->'aliases' ELSE '[]'::jsonb END
-                    || CASE WHEN jsonb_typeof(g.raw_data->'nonEditableAliases') = 'array' THEN g.raw_data->'nonEditableAliases' ELSE '[]'::jsonb END
-                  ) AS alias WHERE lower(alias) = lower($3)))))
-      LIMIT 1`,
-    [organizationId, source, key],
+    LINKED_SQL,
+    [organizationId, source, keys.map((key) => key.toLowerCase())],
   );
-  return r.rows.length > 0;
+  return new Map(r.rows.map((row: { name: string; ids: string[] }) => [row.name, row.ids]));
 }
 
-/** True when `target` names a person of the organization (same lookup as the rule). */
-async function knownPerson(organizationId: string | undefined, target: string, q: Queryable): Promise<boolean> {
-  if (!organizationId) return false;
-  const anyAccount = await q.query('SELECT id FROM accounts WHERE organization_id = $1 LIMIT 1', [organizationId]);
-  const actor = anyAccount.rows[0]?.id as string | undefined;
-  if (!actor) return false;
-  return (await targetFacts(actor, target, q)).length > 0;
+/** An account of the organization, to ask on behalf of nobody in particular. */
+async function anyAccount(organizationId: string | undefined, q: Queryable): Promise<string | null> {
+  if (!organizationId) return null;
+  const r = await q.query('SELECT id FROM accounts WHERE organization_id = $1 LIMIT 1', [organizationId]);
+  return (r.rows[0]?.id as string | undefined) ?? null;
 }

@@ -8,7 +8,8 @@
  * where the vendor takes one. When the vendor has no such account its own
  * answer goes back to the caller; when it cannot be read, nothing is sent.
  */
-import { checkProxyTargets, isLinkedAccount } from '../lib/account-guard.js';
+import { checkProxyTargets, linkedAccounts } from '../lib/account-guard.js';
+import { inParallel } from '../lib/in-parallel.js';
 import { asMicrosoftAccountId, readGoogleAccount, readGoogleAccountAt, asGoogleAccountId, readMicrosoftAccount } from '../lib/vendor-account.js';
 import { isAPersons, RELAYED_RENAME, renames, type AccountNames } from './relayed-rename.js';
 import { fromGraphAccountNames, GRAPH_ACCOUNT_NAMES_SELECT } from '../lib/microsoft-graph-user.js';
@@ -56,6 +57,8 @@ type Lookup =
   | { found: 'unread'; message: string };
 
 const GONE = 404;
+/** Accounts read at the vendor at the same time, for a call that names several. */
+const READS_AT_ONCE = 10;
 const CALENDARS = /@(?:[a-z0-9.-]+\.)?calendar\.google\.com$/i;
 
 /** The vendor's own answer, on record as when the call itself had got it. */
@@ -87,8 +90,8 @@ export async function decideRelayed(
   };
   const unread = (message: string): RelayDecision => ({ ok: false, status: 502, code: 'lookup_failed', message, reason: 'target-unread' });
 
-  for (const { key, removesAccess } of asked) {
-    const no = await refused([key], removesAccess);
+  for (const removesAccess of [true, false]) {
+    const no = await refused(asked.filter((a) => a.removesAccess === removesAccess).map(({ key }) => key), removesAccess);
     if (no) return no;
   }
   const member = reading.about === 'members' || reading.about === 'member' ? reading.accounts.find((a) => a.kind === 'member') : undefined;
@@ -117,43 +120,55 @@ export async function decideRelayed(
     }
   }
 
-  const lookups = new Map<string, Lookup>();
-  const lookup = async (account: NamedAccount, key: string): Promise<Lookup> => {
-    const known = lookups.get(key.toLowerCase());
-    if (known) return known;
-    const read = google ? await googleAccount(vendor, key) : await microsoftAccount(vendor, account, key, reading.names.some(({ of }) => of === 'local'));
-    for (const name of read.found === 'yes' ? [key, read.id, ...read.addresses] : [key]) lookups.set(name.toLowerCase(), read);
-    return read;
+  // Whether an account is the one Helios connects with is asked of Google each
+  // time, and the address an account has before it is given one. The others
+  // are read when Helios does not know them.
+  const linked = await linkedAccounts(organizationId, vendor.source, asked.map(({ key }) => key));
+  const isRemoved = (a: Asked) => a.removesAccess && !!google;
+  const isRenamed = (a: Asked) => reading.names.length > 0 && a.account === reading.accounts[0];
+  const toRead = asked.filter((a) => (a.account.kind !== 'calendar' || (a.key.includes('@') && !CALENDARS.test(a.key)))
+    && (isRemoved(a) || isRenamed(a) || !linked.has(a.key.toLowerCase())));
+  const connected = toRead.find((a) => isRemoved(a) && a.key.toLowerCase() === google!.adminEmail.toLowerCase());
+  if (connected) return theAdmin(connected.key, [connected.key], google!.adminEmail)!;
+
+  const reads = new Map<string, Promise<Lookup>>();
+  const readOf = async ({ account, key }: Asked): Promise<Lookup> => {
+    const name = key.toLowerCase();
+    if (!reads.has(name)) reads.set(name, google ? googleAccount(vendor, key) : microsoftAccount(vendor, account, key, reading.names.some(({ of }) => of === 'local')));
+    return reads.get(name)!;
   };
+  // Nothing is sent when one cannot be read, so the first of those ends the reading.
+  let unreadable: string | null = null;
+  await inParallel(toRead, READS_AT_ONCE, async (a) => {
+    if (unreadable !== null) return;
+    const read = await readOf(a);
+    if (read.found === 'unread') unreadable ??= read.message;
+  });
+  if (unreadable !== null) return unread(unreadable);
 
   const ids = new Map<NamedAccount, string>();
+  const found: Array<{ a: Asked; read: Lookup & { found: 'yes' } }> = [];
+  for (const a of toRead) {
+    const read = await readOf(a);
+    if (read.found === 'yes') { found.push({ a, read }); continue; }
+    // Someone elsewhere, a group or a device can be a member; an account the call is about has to be there.
+    if (a.account.kind === 'member' || a.account.kind === 'calendar' || reading.family?.mayBeGone) continue;
+    if (read.found !== 'unread' && read.answer) return notThere(read.answer);
+  }
   let userKeys = typed.userKeys;
-  for (const { account, key, removesAccess } of asked) {
-    if (account.kind === 'calendar' && (!key.includes('@') || CALENDARS.test(key))) continue;
-    // Whether an account is the one Helios connects with is asked of Google each
-    // time, and the address an account has before it is given one.
-    const isRenamed = reading.names.length > 0 && account === reading.accounts[0];
-    const isRemoved = removesAccess && !!google;
-    if (isRemoved && key.toLowerCase() === google!.adminEmail.toLowerCase()) return theAdmin(key, [key], google!.adminEmail)!;
-    if (!isRemoved && !isRenamed && await isLinkedAccount(organizationId, vendor.source, key)) continue;
-
-    const read = await lookup(account, key);
-    if (read.found === 'unread') return unread(read.message);
-    if (read.found !== 'yes') {
-      // Someone elsewhere, a group or a device can be a member; an account the call is about has to be there.
-      if (account.kind === 'member' || account.kind === 'calendar' || reading.family?.mayBeGone) continue;
-      if (!read.answer) continue;
-      return notThere(read.answer);
-    }
-    const no = await refused([read.id, ...read.addresses], removesAccess)
-      ?? (isRemoved ? theAdmin(read.id, read.addresses, google!.adminEmail) : null);
+  for (const removesAccess of [true, false]) {
+    const no = await refused(found.filter(({ a }) => a.removesAccess === removesAccess).flatMap(({ read }) => [read.id, ...read.addresses]), removesAccess);
     if (no) return no;
-    if (isRenamed && renames(reading.names, read.names) && await isAPersons(organizationId, vendor.source, read.id)) {
+  }
+  for (const { a, read } of found) {
+    const no = isRemoved(a) ? theAdmin(read.id, read.addresses, google!.adminEmail) : null;
+    if (no) return no;
+    if (isRenamed(a) && renames(reading.names, read.names) && await isAPersons(organizationId, vendor.source, read.id)) {
       return { ok: false, status: 409, code: 'use_person_email', message: RELAYED_RENAME, reason: 'use-person-email' };
     }
-    ids.set(account, read.id);
-    if (account.key !== null && account.key === reading.user) {
-      userKeys = key.toLowerCase() === read.primary.toLowerCase() ? [key, read.id] : [read.id];
+    ids.set(a.account, read.id);
+    if (a.account.key !== null && a.account.key === reading.user) {
+      userKeys = a.key.toLowerCase() === read.primary.toLowerCase() ? [a.key, read.id] : [read.id];
     }
   }
   return { ok: true, ...withIds(reading, body, ids), userKeys, memberKey: (member && ids.get(member)) ?? typed.memberKey, accountIds: [...new Set(ids.values())] };
