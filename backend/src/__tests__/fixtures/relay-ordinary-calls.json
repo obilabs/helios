@@ -1556,6 +1556,69 @@
    ]
   },
   {
+   "call": "google PUT admin/directory/v1/users/{member}",
+   "status": 200,
+   "body": {
+    "kind": "admin#directory#user",
+    "id": "100000000000000000003",
+    "primaryEmail": "member@relay-TAG.example",
+    "aliases": [],
+    "suspended": false,
+    "isAdmin": false,
+    "orgUnitPath": "/Staff",
+    "name": {
+     "givenName": "Given",
+     "familyName": "Family"
+    },
+    "includeInGlobalAddressList": true
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "PUT",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user",
+     "body": {
+      "primaryEmail": "member@relay-TAG.example",
+      "orgUnitPath": "/Staff"
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.put.requested",
+     "target_id": "admin/directory/v1/users/member@relay-TAG.example",
+     "target_name": "PUT admin/directory/v1/users/member@relay-TAG.example",
+     "outcome": "success",
+     "body": {
+      "orgUnitPath": "/Staff",
+      "primaryEmail": "member@relay-TAG.example"
+     },
+     "path": "admin/directory/v1/users/member@relay-TAG.example",
+     "query": {},
+     "method": "PUT"
+    },
+    {
+     "action": "google_api.put",
+     "target_id": "admin/directory/v1/users/member@relay-TAG.example",
+     "target_name": "PUT admin/directory/v1/users/member@relay-TAG.example",
+     "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003",
+     "account_ids": [
+      "100000000000000000003"
+     ],
+     "status_code": 200,
+     "response_bytes": 262
+    }
+   ]
+  },
+  {
    "call": "google POST admin/directory/v1/groups",
    "status": 200,
    "body": {
@@ -5004,7 +5067,7 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/users/unsynced%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled"
+     "url": "https://graph.microsoft.com/v1.0/users/unsynced%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
     },
     {
      "method": "PATCH",
@@ -5051,7 +5114,7 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000006?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled"
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000006?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
     },
     {
      "method": "PATCH",
@@ -5099,7 +5162,7 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/users/nobody%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled"
+     "url": "https://graph.microsoft.com/v1.0/users/nobody%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
     }
    ],
    "audit": [
@@ -5465,7 +5528,7 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/users/unsynced-leaver%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled"
+     "url": "https://graph.microsoft.com/v1.0/users/unsynced-leaver%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
     },
     {
      "method": "DELETE",
@@ -5491,6 +5554,51 @@
      "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000007",
      "account_ids": [
       "00000000-0000-4000-8000-000000000007"
+     ],
+     "status_code": 204,
+     "response_bytes": 0
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph PATCH v1.0/users/{ms.member.id}",
+   "status": 204,
+   "body": {},
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
+     "method": "PATCH",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003",
+     "body": {
+      "userPrincipalName": "member@relay-TAG.example",
+      "jobTitle": "Clerk"
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.patch.requested",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003",
+     "target_name": "PATCH v1.0/users/00000000-0000-4000-8000-000000000003",
+     "outcome": "success",
+     "body": {
+      "jobTitle": "Clerk",
+      "userPrincipalName": "member@relay-TAG.example"
+     },
+     "path": "v1.0/users/00000000-0000-4000-8000-000000000003",
+     "query": {},
+     "method": "PATCH"
+    },
+    {
+     "action": "microsoft_graph.patch",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003",
+     "target_name": "PATCH v1.0/users/00000000-0000-4000-8000-000000000003",
+     "outcome": "success",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000003"
      ],
      "status_code": 204,
      "response_bytes": 0
@@ -5729,7 +5837,7 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000006?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled"
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000006?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
     },
     {
      "method": "POST",
@@ -6887,7 +6995,7 @@
       "aliases": [],
       "suspended": false,
       "isAdmin": false,
-      "orgUnitPath": "/Staff/Sales",
+      "orgUnitPath": "/Staff",
       "name": {
        "givenName": "Given",
        "familyName": "Family"
@@ -6952,7 +7060,7 @@
      "target_name": "GET admin/directory/v1/users",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 1055
+     "response_bytes": 1049
     }
    ]
   },
@@ -6982,7 +7090,7 @@
       "aliases": [],
       "suspended": false,
       "isAdmin": false,
-      "orgUnitPath": "/Staff/Sales",
+      "orgUnitPath": "/Staff",
       "name": {
        "givenName": "Given",
        "familyName": "Family"
@@ -7048,7 +7156,7 @@
      "target_name": "GET admin/directory/v1/users",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 1055
+     "response_bytes": 1049
     }
    ]
   },
@@ -7078,7 +7186,7 @@
       "aliases": [],
       "suspended": false,
       "isAdmin": false,
-      "orgUnitPath": "/Staff/Sales",
+      "orgUnitPath": "/Staff",
       "name": {
        "givenName": "Given",
        "familyName": "Family"
@@ -7144,7 +7252,7 @@
      "target_name": "GET admin/directory/v1/users",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 1055
+     "response_bytes": 1049
     }
    ]
   },
@@ -7182,7 +7290,8 @@
        "SMTP:member@relay-TAG.example"
       ],
       "accountEnabled": true,
-      "department": "Sales"
+      "department": "Sales",
+      "jobTitle": "Clerk"
      },
      {
       "id": "00000000-0000-4000-8000-000000000004",
@@ -7243,7 +7352,7 @@
      "target_name": "GET v1.0/users",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 1572
+     "response_bytes": 1591
     }
    ]
   },
@@ -7360,7 +7469,8 @@
        "SMTP:member@relay-TAG.example"
       ],
       "accountEnabled": true,
-      "department": "Sales"
+      "department": "Sales",
+      "jobTitle": "Clerk"
      },
      {
       "id": "00000000-0000-4000-8000-000000000004",
@@ -7425,7 +7535,7 @@
      "target_name": "GET v1.0/users",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 1572
+     "response_bytes": 1591
     }
    ]
   }

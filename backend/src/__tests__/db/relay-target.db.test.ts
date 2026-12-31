@@ -291,6 +291,21 @@ run('Relayed calls and the target rule (real database)', () => {
       personEmail(await graph(admin, `PATCH v1.0/users/${member.microsoft}`, { mail: ms.userPrincipalName }));
     });
 
+    it('Microsoft: an account with no mail address has its sign-in name; its local identities are compared with the ones it has', async () => {
+      const { mail } = msUser();
+      const local = (issuerAssignedId: string) => ({ identities: [{ signInType: 'emailAddress', issuer: 'corp.test', issuerAssignedId }] });
+      Object.assign(msUser(), { mail: null, ...local(`local@${relay.domain}`) });
+      try {
+        for (const body of [{ mail: null }, { mail: msUser().userPrincipalName }, local(`local@${relay.domain}`)]) {
+          const r = await graph(admin, `PATCH v1.0/users/${member.microsoft}`, body);
+          expect([r.status, changes(r)]).toEqual([204, [`PATCH v1.0/users/${member.microsoft}`]]);
+        }
+        for (const body of [{ mail: fresh() }, local(fresh())]) personEmail(await graph(admin, `PATCH v1.0/users/${member.microsoft}`, body));
+      } finally {
+        Object.assign(msUser(), { mail, identities: undefined });
+      }
+    });
+
     it('an account deleted at Microsoft is restored under its own name, not another', async () => {
       const gone = await relay.person('restored');
       const ms = relay.vendors.microsoft.find((u) => u.id === gone.microsoft)!;
