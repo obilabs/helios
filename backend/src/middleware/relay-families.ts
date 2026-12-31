@@ -257,6 +257,7 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'sites/{any}/drives/{entity}/**', ...OF_A_DRIVE },
   { path: 'sites/{entity}/**', ...OF_A_SITE },
   { path: 'shares/**', refused: 'A sharing link does not say whose file it is. Use /drives/{id}/items/{id}; reading /shares/{id}/driveItem gives both.' },
+  { path: 'admin/exchange/**', refused: 'A mailbox id does not say whose it is. Use /users/{id}/messages or /users/{id}/mailFolders.' },
   // Naming nobody
   { path: 'me/**' },
   { path: 'contacts|contracts|organization|domains|subscribedSkus|schemaExtensions|groupSettings|groupSettingTemplates|groupLifecyclePolicies/**' },

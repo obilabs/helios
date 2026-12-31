@@ -254,6 +254,9 @@ const GRAPH: Row[] = [
   ['POST sites/h,1,2/sites/h,1,3/lists', 'refused', {}],
   ["POST sites/root/getByPath(path='x')/lists", 'refused', {}],
   ['POST sites/corp.example:/sites/sales:/lists', 'refused', {}],
+  ['POST sites/corp.example:/teams/sales:/lists', 'refused', {}],
+  ['POST admin/exchange/mailboxes/m1/exportItems', 'refused', {}],
+  ['PATCH admin/sharepoint/settings', [], {}],
   ['POST shares/u!1/permission/grant', 'refused', {}],
   // Intune
   ['POST deviceManagement/managedDevices/d1/wipe', ['its owner'], {}],

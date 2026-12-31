@@ -178,6 +178,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     is someone's OneDrive. Use `/users/{id}/drive` for someone's OneDrive site,
     `/sites/{id}` rather than `/sites/{host}:/{path}`, and
     `/drives/{id}/items/{id}` rather than a sharing link (`/shares`).
+    Use `/users/{id}` for someone's mail, not `/admin/exchange/mailboxes`.
   - An account Helios has not synced is read from Google or Microsoft before it
     is changed, and the change is sent to its id. The audit entry has the
     address you wrote and, in `sent_path` and `account_ids`, what was sent. When
