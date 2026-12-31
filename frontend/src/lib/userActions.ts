@@ -44,19 +44,26 @@ export interface StatusChange {
   is_active: boolean;
   reassigned: unknown;
   platforms: unknown[];
-  /** The offboardings that making the person active stopped, planned or under way (ids of scheduled actions). */
+  /** The offboardings under way that making the person active stopped (ids of scheduled actions). */
   cancelled_offboardings: string[];
   /** Whether it stopped any, one asked for at once included. */
   offboarding_cancelled: boolean;
+  /** The offboardings that are planned for later and stay, the next one first. */
+  planned_offboardings: Array<{ id: string; scheduled_for: string }>;
 }
 
-/** What to tell the admin who made people active when that stopped an offboarding; null when it did not. */
-export function cancelledOffboardingsNote(changes: StatusChange[]): string | null {
-  const people = changes.filter((c) => c.offboarding_cancelled).length;
-  if (people === 0) return null;
-  return people === 1 && changes.length === 1
-    ? 'The offboarding planned or under way for this person was cancelled.'
-    : `The offboarding planned or under way for ${people} of them was cancelled.`;
+/** What to tell the admin who made people active about their offboardings: the ones stopped, and the ones still planned. */
+export function offboardingsNote(changes: StatusChange[]): string | null {
+  const one = changes.length === 1;
+  const stopped = changes.filter((c) => c.offboarding_cancelled).length;
+  const planned = changes.filter((c) => c.planned_offboardings?.length > 0);
+  const next = planned.map((c) => c.planned_offboardings[0].scheduled_for).sort()[0];
+  const notes = [
+    stopped > 0 && `The offboarding that was under way for ${one ? 'this person' : `${stopped} of them`} was cancelled.`,
+    planned.length > 0 && `An offboarding of ${one ? 'this person' : `${planned.length} of them`} is still planned${one ? '' : ', the first'} for `
+      + `${new Date(next).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}. If they are to stay, cancel it under Scheduled Actions.`,
+  ].filter(Boolean);
+  return notes.length > 0 ? notes.join(' ') : null;
 }
 
 /**

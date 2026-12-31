@@ -28,6 +28,7 @@ export type PersonNoticeCode =
   | 'restored_relinked'
   | 'recreated_from_snapshot'
   | 'offboarding_cancelled'
+  | 'offboarding_planned'
   | 'microsoft_not_restored'
   | 'still_suspended';
 

@@ -850,7 +850,7 @@ class ScheduledActionService {
       return { success: false, error: 'User ID required' };
     }
 
-    await reinstateAccount(action.person_id, { by: action.created_by, asked: true, decidedAt: action.created_at });
+    await reinstateAccount(action.person_id, { by: action.created_by, asked: true });
 
     await lifecycleLogService.logSuccess(
       action.organization_id,
@@ -878,7 +878,7 @@ class ScheduledActionService {
     const personId = action.person_id;
     await db.inTransaction(async () => {
       await deletePerson(personId, action.created_by ?? null, null);
-      await stopOffboardings(personId, { reason: REMOVED_ACCOUNTS_KEPT, by: action.created_by });
+      await stopOffboardings(personId, { reason: REMOVED_ACCOUNTS_KEPT, by: action.created_by, notBegun: true });
     });
 
     await lifecycleLogService.logSuccess(
@@ -904,7 +904,7 @@ class ScheduledActionService {
     const personId = action.person_id;
     await db.inTransaction(async () => {
       if (await restorePerson(personId, action.created_by ?? null)) {
-        await stopOffboardings(personId, { reason: RESTORED, by: action.created_by, decidedAt: action.created_at });
+        await stopOffboardings(personId, { reason: RESTORED, by: action.created_by });
       }
     });
 

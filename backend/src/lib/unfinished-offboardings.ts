@@ -47,11 +47,17 @@ export interface StopOffboardings {
   reason: string;
   /** Who made the change behind it; null when nobody did (a scheduled action). */
   by?: string | null;
-  /** When it was decided, for a decision that is carried out later: an offboarding planned after it stays. */
-  decidedAt?: Date | null;
+  /**
+   * The ones that have not begun as well. Without it only a run under way or
+   * waiting for its next try is stopped: one planned for a later day still runs.
+   */
+  notBegun?: boolean;
 }
 
-/** Stops every offboarding of the person: planned, under way, or waiting for its next try. Returns the ids of the actions it cancelled. */
+/** Under way or between tries. Of a recurring one, the next occurrence has not begun. */
+const BEGUN = `(status = 'in_progress' OR (retry_count > 0 AND (is_recurring IS NOT TRUE OR scheduled_for <= now())))`;
+
+/** Returns the ids of the actions it cancelled. */
 export async function stopOffboardings(personId: string, options: StopOffboardings, q: Queryable = db): Promise<string[]> {
   for (const run of running.get(personId.toLowerCase()) ?? []) run.stopped ??= options.reason;
   const r = await q.query(
@@ -59,7 +65,7 @@ export async function stopOffboardings(personId: string, options: StopOffboardin
        UPDATE scheduled_user_actions
           SET status = 'cancelled', cancelled_at = now(), cancelled_by = $2, cancellation_reason = $3
         WHERE user_id = $1 AND action_type = 'offboard' AND status IN ('pending', 'in_progress')
-          AND ($4::timestamptz IS NULL OR created_at <= $4 OR status = 'in_progress' OR retry_count > 0)
+          AND ($4 OR ${BEGUN})
         RETURNING id, organization_id, user_id, target_email
      )
      INSERT INTO user_lifecycle_logs
@@ -69,7 +75,26 @@ export async function stopOffboardings(personId: string, options: StopOffboardin
             CASE WHEN $2::uuid IS NULL THEN 'system' ELSE 'user' END, $2
        FROM stopped s
      RETURNING action_id`,
-    [personId, options.by ?? null, options.reason, options.decidedAt ?? null],
+    [personId, options.by ?? null, options.reason, options.notBegun === true],
   );
   return (r?.rows ?? []).map((row: { action_id: string }) => row.action_id);
+}
+
+export interface PlannedOffboarding { id: string; scheduled_for: string }
+
+/** The person's offboardings that are planned and have not begun, the next one first. */
+export async function plannedOffboardings(personId: string, q: Queryable = db): Promise<PlannedOffboarding[]> {
+  const r = await q.query(
+    `SELECT id, scheduled_for FROM scheduled_user_actions
+      WHERE user_id = $1 AND action_type = 'offboard' AND status = 'pending' AND NOT ${BEGUN} ORDER BY scheduled_for`,
+    [personId],
+  );
+  return (r?.rows ?? []).map((row: { id: string; scheduled_for: Date | string }) => ({ id: row.id, scheduled_for: new Date(row.scheduled_for).toISOString() }));
+}
+
+/** Said to the admin who makes someone active: what is planned stays, for its date was set on purpose. */
+export function stillPlanned(planned: PlannedOffboarding[]): string | null {
+  if (planned.length === 0) return null;
+  const on = planned.map((p) => `${p.scheduled_for.slice(0, 16).replace('T', ' ')} UTC`).join(', ');
+  return `An offboarding of this person is still planned for ${on}. If they are to stay, cancel it under Scheduled Actions.`;
 }

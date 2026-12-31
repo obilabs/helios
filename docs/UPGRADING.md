@@ -214,20 +214,27 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   cannot be read, the account is suspended and not deleted, and the reply says
   why. A transfer that failed does not hold the deletion back.
   - The list needs the optional Google permission "Hand over Drive and Calendar".
-    Without it no offboarding deletes a Google account: grant it, or suspend with
-    the offboarding and delete the person in Helios with "Delete in Google".
+    Without it, an offboarding that hands over no files or calendar still deletes
+    the account, and its result, log and security event say that transfers started
+    outside Helios could not be looked at. For a paired MTP the audit log says so.
+    One that was to hand something over suspends the account: grant the permission.
 - **Making someone active says what it stopped, and what each provider did.**
-  - `PATCH /organization/users/{id}/status` has `cancelled_offboardings`, the ids
-    of the offboardings it cancelled. The Users page and the person's panel say
-    so too, and restoring a person adds the notice `offboarding_cancelled`.
+  - Making someone active cancels an offboarding that is under way or waits for its
+    next try, whatever the providers answer. `PATCH /organization/users/{id}/status`
+    has `cancelled_offboardings`, the ids of the offboardings it cancelled. The
+    Users page and the person's panel say so too, and restoring a person adds the
+    notice `offboarding_cancelled`.
     `offboarding_cancelled` in the reply is true when it stopped any, also one
     that was asked for at once and has no scheduled action.
   - When one provider makes the account active and the other refuses, the reply is
-    still 502. Its message says which one did it, that account's state is
+    still 502. Its message says which one did it, and that account's state is
     recorded.
-  - Every offboarding of the person is cancelled, planned or under way, whatever
-    the providers answer; a restore does the same. Schedule it again if it is
-    still wanted.
+  - An offboarding planned for a later time that has not begun stays. The reply
+    (`planned_offboardings`, each with `id` and `scheduled_for`) and the screens
+    say so with its date. If the person is to stay, cancel it under Scheduled
+    Actions.
+  - Restoring a deleted person cancels an offboarding that has begun once the
+    restore is done, and leaves a planned one, as before.
   - Activating or suspending several people on the Users page lists who was not
     changed, and why.
 - **"Delete now" for someone with only a Microsoft 365 account deletes the

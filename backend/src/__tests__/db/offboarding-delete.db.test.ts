@@ -37,6 +37,11 @@ const instead = new Map<string, { answer: () => unknown; only?: (args: any) => b
 const error = (code: number, message: string) => Object.assign(new Error(message), { code, response: { status: code, data: { error: { code, message } } } });
 const fails = (method: string, code = 503, over: { only?: (args: any) => boolean; times?: number } = {}) =>
   instead.set(method, { answer: () => { throw error(code, `stand-in ${code}`); }, ...over });
+/** Google's answer to a request for a token with a permission nobody authorised. */
+const NOT_AUTHORISED = 'unauthorized_client: Client is unauthorized to retrieve access tokens using this method, or client not authorized for any of the scopes requested.';
+const notAuthorised = (method: string) => instead.set(method, { answer: () => {
+  throw Object.assign(new Error(NOT_AUTHORISED), { status: 401, response: { status: 401, data: { error: 'unauthorized_client', error_description: NOT_AUTHORISED.slice(21) } } });
+} });
 const answersWith = (method: string, answer: () => unknown, only?: (args: any) => boolean) => instead.set(method, { answer, only });
 const answers = (method: string, answer: unknown) => answersWith(method, () => answer);
 const answersFor = (method: string, only: (args: any) => boolean, answer: unknown) => answersWith(method, () => answer, only);
@@ -359,6 +364,48 @@ run('An offboarding that deletes the account (real database)', () => {
         expect([directory.get(leaver.googleId)!.suspended, called('microsoft.disableUser').length, await isDeletedInHelios(leaver), await statusOf(leaver)]).toEqual([true, 1, false, 'suspended']);
       });
     }
+
+    const NOT_SEEN = /^Helios could not look at transfers of files that were started outside Helios: the permission "Hand over Drive and Calendar" is not granted\.$/m;
+    it.each(Object.entries(WAYS))('%s, the permission for transfers not granted, and none asked for: deleted, and the reply, the log and the event say what was not looked at', async (_way, start) => {
+      const leaver = await person('leaver', { microsoft: true });
+      notAuthorised('transfers.list');
+      const { said } = await start(leaver, DELETE_NOW);
+      expect([directory.get(leaver.googleId)!.deleted, microsoft.has(leaver.microsoftId)]).toEqual([true, false]);
+      expect(said).toMatch(NOT_SEEN);
+      expect(await logOf(leaver, 'delete_account')).toEqual([expect.objectContaining({
+        status: 'success', step_description: expect.stringMatching(NOT_SEEN), details: expect.objectContaining({ transfers_checked: false }) })]);
+      const event = await db.query(`SELECT metadata FROM security_events WHERE user_id = $1 AND event_type = 'user.offboarded'`, [leaver.id]);
+      expect(event.rows).toEqual([{ metadata: expect.objectContaining({ success: true, transfersNotSeen: expect.stringMatching(NOT_SEEN) }) }]);
+    });
+
+    it.each<[string, object]>([
+      ['the files', { drive_action: 'transfer_manager' }], ['the calendar', { calendar_transfer_meeting_ownership: true }],
+    ])('the permission is not granted, and the run was to hand over %s: suspended, not deleted', async (_what, settings) => {
+      const leaver = await person('leaver', { microsoft: true });
+      for (const method of ['transfers.list', 'transfers.insert']) notAuthorised(method);
+      const { said } = await WAYS['a raw config'](leaver, { ...settings, ...DELETE_NOW });
+      expect([deletes(), directory.get(leaver.googleId)!.suspended]).toEqual([0, true]);
+      expect(said).not.toMatch(NOT_SEEN);
+    });
+
+    it('a transfer that was confirmed, and then the permission is gone: suspended, not deleted', async () => {
+      const leaver = await person('leaver');
+      notAuthorised('transfers.list');
+      const { said } = await WAYS['a raw config'](leaver, { ...TRANSFER, ...DELETE_NOW });
+      expect([deletes(), directory.get(leaver.googleId)!.suspended]).toEqual([0, true]);
+      expect(said).toMatch(/could not ask Google whether files/);
+    });
+
+    it.each<[string, () => void]>([
+      ['a refusal that only mentions it', () => { throw Object.assign(new Error(NOT_AUTHORISED), { code: 401, response: { status: 401, data: { error: { message: NOT_AUTHORISED } } } }); }],
+      ['another refusal of the token', () => { throw Object.assign(new Error('invalid_grant: Invalid email or User ID'), { response: { status: 400, data: { error: 'invalid_grant' } } }); }],
+      ['a token that lacks the permission', () => { throw Object.assign(new Error('Insufficient Permission'), { code: 403, response: { status: 403, data: { error: { errors: [{ reason: 'insufficientPermissions' }] } } } }); }],
+    ])('any other failure to read the list, %s: suspended, not deleted', async (_what, answer) => {
+      const leaver = await person('leaver');
+      answersWith('transfers.list', answer);
+      await WAYS['a raw config'](leaver, DELETE_NOW);
+      expect([deletes(), directory.get(leaver.googleId)!.suspended]).toEqual([0, true]);
+    });
 
     it('transfers that are over do not hold it back, and without a deletion nobody asks', async () => {
       const leaver = await person('leaver');
@@ -888,7 +935,7 @@ run('An offboarding that deletes the account (real database)', () => {
       refuses();
       const { status, body } = await patch(p, 'active');
       expect([status, body.error.details.cancelled_offboardings]).toEqual([502, [id]]);
-      expect(body.error.message).toMatch(new RegExp(`${said} The offboarding planned or under way for this person was cancelled\\.$`));
+      expect(body.error.message).toMatch(new RegExp(`${said} The offboarding that was under way for this person was cancelled\\.$`));
       expect(await stateOf(p)).toEqual(state);
       expect(await whole(id)).toMatchObject({ status: 'cancelled', cancellation_reason: 'The person was made active again.' });
       const audited = await db.query(`SELECT changes_after FROM audit_logs WHERE target_id = $1 AND outcome = 'partial'`, [p.id]);
@@ -906,7 +953,7 @@ run('An offboarding that deletes the account (real database)', () => {
       expect([status, body.error.details.cancelled_offboardings, body.error.details.offboarding_cancelled]).toEqual([502, [id], true]);
       expect(await stateOf(p)).toMatchObject({ google_workspace: 'suspended' });
       expect(body.error.message).not.toMatch(/did it/);
-      expect(body.error.message).toMatch(/The offboarding planned or under way for this person was cancelled\.$/);
+      expect(body.error.message).toMatch(/The offboarding that was under way for this person was cancelled\.$/);
       expect((await db.query(`SELECT changes_after FROM audit_logs WHERE target_id = $1 AND outcome = 'failure'`, [p.id])).rows)
         .toEqual([{ changes_after: expect.objectContaining({ cancelled_offboardings: [id] }) }]);
       expect(await whole(id)).toMatchObject({ status: 'cancelled', cancellation_reason: 'The person was made active again.' });
@@ -949,7 +996,7 @@ run('An offboarding that deletes the account (real database)', () => {
       const { p, id } = await halfDone({}, {});
       await db.query(`UPDATE platform_accounts SET platform_state = 'active' WHERE person_id = $1`, [p.id]);
       const { reinstateAccount } = await import('../../lib/accounts.js');
-      const change = db.inTransaction(async () => { expect(await reinstateAccount(p.id)).toEqual({ active: true, stopped: [id] }); throw new Error('stand-in'); });
+      const change = db.inTransaction(async () => { expect(await reinstateAccount(p.id)).toEqual({ active: true, asked: true, stopped: [id] }); throw new Error('stand-in'); });
       await expect(change).rejects.toThrow('stand-in');
       expect([(await whole(id)).status, await statusOf(p)]).toEqual(['pending', 'suspended']);
     });
@@ -977,26 +1024,66 @@ run('An offboarding that deletes the account (real database)', () => {
       expect(user(again).deleted).toBe(true);
     });
 
-    it('planned for later when a suspended person is made active: cancelled, and the screen can say so', async () => {
-      const p = await person('leaver');
+    const plan = async (p: Person) => (await offboard({ person_id: p.id, template_id: templateId, scheduled_for: '2031-01-01T09:00:00Z' })).body.data.id;
+    const PLANNED = 'An offboarding of this person is still planned for 2031-01-01 09:00 UTC. If they are to stay, cancel it under Scheduled Actions.';
+
+    it.each<[string, () => void, number]>([
+      ['every provider does it', () => undefined, 200], ['both providers refuse', () => { GOOGLE_REFUSES(); MICROSOFT_REFUSES(); }, 502],
+    ])('an offboarding planned for later stays when the person is made active and %s; the reply says so, and it runs on its day', async (_what, arrange, expected) => {
+      const p = await person('leaver', { microsoft: true });
       expect((await patch(p, 'suspended')).status).toBe(200);
-      const id = (await offboard({ person_id: p.id, template_id: templateId, scheduled_for: '2031-01-01T09:00:00Z' })).body.data.id;
-      const { body } = await patch(p, 'active');
-      expect([body.data.cancelled_offboardings, body.data.offboarding_cancelled]).toEqual([[id], true]);
-      expect(await whole(id)).toMatchObject({ status: 'cancelled', cancellation_reason: 'The person was made active again.' });
+      const id = await plan(p);
+      arrange();
+      const { status, body } = await patch(p, 'active');
+      const said = body.data ?? body.error.details;
+      expect([status, said.cancelled_offboardings, said.offboarding_cancelled, said.planned_offboardings])
+        .toEqual([expected, [], false, [{ id, scheduled_for: '2031-01-01T09:00:00.000Z' }]]);
+      if (body.error) expect(body.error.message).toMatch(new RegExp(`\\. ${PLANNED.replace(/\./g, '\\.')}$`));
+      expect((await whole(id)).status).toBe('pending');
+      instead.clear();
       await makeDue(id);
       await later();
-      expect([untouched(), await statusOf(p)]).toEqual([[], 'active']);
+      expect([(await action(id)).status, user(p).suspended]).toEqual(['completed', true]);
     });
 
-    it('made active by a scheduled action: an offboarding planned after that was decided stays', async () => {
+    it('one between tries and one planned for later: the first is cancelled, the other stays, and both are said', async () => {
+      const { p, id } = await halfDone();
+      const later1 = await plan(p);
+      GOOGLE_REFUSES();
+      const { body } = await patch(p, 'active');
+      expect([body.error.details.cancelled_offboardings, body.error.details.planned_offboardings.map((a: any) => a.id)]).toEqual([[id], [later1]]);
+      expect(body.error.message.endsWith(`The offboarding that was under way for this person was cancelled. ${PLANNED}`)).toBe(true);
+    });
+
+    it('made active by an edit of the person: what is planned stays, and their details say so', async () => {
       const p = await person('leaver');
-      const plan = async () => (await offboard({ person_id: p.id, template_id: templateId, scheduled_for: '2031-01-01T09:00:00Z' })).body.data.id;
-      const before = await plan();
-      await db.query(`INSERT INTO scheduled_user_actions (organization_id, user_id, action_type, scheduled_for, created_by) VALUES ($1, $2, 'unsuspend', now() - interval '2 days', $3)`, [org, p.id, owner.id]);
-      const after = await plan();
-      await processDue();
-      expect([(await action(before)).status, (await action(after)).status]).toEqual(['cancelled', 'pending']);
+      expect((await patch(p, 'suspended')).status).toBe(200);
+      user(p).suspended = false;
+      await db.query(`UPDATE platform_accounts SET platform_state = 'active' WHERE person_id = $1`, [p.id]);
+      const id = await plan(p);
+      const edit = () => request(app).put(`/o/users/${p.id}`).set(as(owner)).send({ is_active: true });
+      const notices = async () => (await request(app).get(`/o/users/${p.id}/details`).set(as(owner))).body.data.notices.filter((n: any) => n.action === 'status');
+      expect((await edit()).status).toBe(200);
+      expect([(await action(id)).status, await notices()]).toEqual(['pending', [expect.objectContaining({ code: 'offboarding_planned', message: PLANNED })]]);
+      // Saving someone who is active says nothing about it.
+      expect((await edit()).status).toBe(200);
+      expect(await notices()).toEqual([]);
+    });
+
+    it('made active or restored by a scheduled action, or restored by an admin: what is planned stays', async () => {
+      const p = await person('leaver');
+      const id = await plan(p);
+      const act = async (type: string) => {
+        await db.query(`INSERT INTO scheduled_user_actions (organization_id, user_id, action_type, scheduled_for, created_by) VALUES ($1, $2, $3, now() - interval '2 days', $4)`, [org, p.id, type, owner.id]);
+        await processDue();
+      };
+      await act('unsuspend');
+      expect((await action(id)).status).toBe('pending');
+      for (const restore of [() => act('restore'), () => request(app).patch(`/o/users/${p.id}/restore`).set(as(owner)).send({})]) {
+        expect((await remove(p, 'suspend')).status).toBe(200);
+        await restore();
+        expect([await isDeletedInHelios(p), (await action(id)).status]).toEqual([false, 'pending']);
+      }
     });
 
     it('made active for a person who is offboarded at once: that run stops too, and the reply says so', async () => {
@@ -1010,7 +1097,7 @@ run('An offboarding that deletes the account (real database)', () => {
       expect((await patch(p, 'active')).body.data.offboarding_cancelled).toBe(false);
     });
 
-    it('restore that Google refuses: the offboarding is cancelled too, and the reply says so', async () => {
+    it('a restore that Google refuses changes nothing, and the offboarding between tries stays', async () => {
       const p = await person('leaver', { microsoft: true });
       fails('microsoft.deleteUser', 503, { times: 1 });
       const id = await schedule(p, DELETE_NOW);
@@ -1018,8 +1105,8 @@ run('An offboarding that deletes the account (real database)', () => {
       expect(await isDeletedInHelios(p)).toBe(true);
       fails('users.undelete', 503);
       const { status, body } = await request(app).patch(`/o/users/${p.id}/restore`).set(as(owner)).send({});
-      expect([status >= 400, (await action(id)).status]).toEqual([true, 'cancelled']);
-      expect(body.error.message).toMatch(/The offboarding planned or under way for this person was cancelled\.$/);
+      expect([status >= 400, (await action(id)).status, await isDeletedInHelios(p)]).toEqual([true, 'pending', true]);
+      expect(body.error.message).not.toMatch(/cancelled/);
     });
 
     it('suspended by one provider and refused by the other: their sessions and open sockets end', async () => {

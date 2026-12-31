@@ -185,11 +185,12 @@ export async function suspendAccount(
  * Workspace or Microsoft 365, the person's deletion) keeps the account
  * suspended. `active`: the account is no longer suspended.
  *
- * Someone who is to be active is not to be offboarded: every offboarding of
- * them, planned or under way, is stopped in the same transaction, also when a
- * cause that remains keeps them suspended. Saving a person who was active all
- * along does not ask for that; a caller whose whole request it is says `asked`.
- * `stopped`: the ids of the scheduled actions it cancelled.
+ * Someone made active is not to be offboarded by a run that has begun: it is
+ * stopped in the same transaction, also when a cause that remains keeps them
+ * suspended. One planned for a later day stays. Saving a person who was active
+ * all along does not ask for that; a caller whose whole request it is says
+ * `asked`. `stopped`: the ids of the scheduled actions it cancelled; `asked`:
+ * whether they were to be made active.
  */
 export async function reinstateAccount(
   accountId: string,
@@ -197,18 +198,16 @@ export async function reinstateAccount(
     unblock?: boolean;
     by?: string | null;
     asked?: boolean;
-    /** See StopOffboardings: for a scheduled change. */
-    decidedAt?: Date | null;
   } = {},
-): Promise<{ active: boolean; stopped: string[] }> {
+): Promise<{ active: boolean; asked: boolean; stopped: string[] }> {
   return db.inTransaction(async () => {
     const before = options.asked ? null : await db.query('SELECT status FROM person_directory WHERE id = $1', [accountId]);
     const r = await db.query('SELECT helios_reinstate_account($1, $2) AS active', [accountId, options.unblock === true]);
     const active = r?.rows?.[0]?.active === true;
     if (options.asked || !['active', 'invited'].includes(before?.rows?.[0]?.status ?? 'active')) {
-      return { active, stopped: await stopOffboardings(accountId, { reason: MADE_ACTIVE, by: options.by, decidedAt: options.decidedAt }) };
+      return { active, asked: true, stopped: await stopOffboardings(accountId, { reason: MADE_ACTIVE, by: options.by }) };
     }
-    return { active, stopped: [] };
+    return { active, asked: false, stopped: [] as string[] };
   });
 }
 

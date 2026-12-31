@@ -8,8 +8,8 @@ import { useToast } from '../contexts/ToastContext';
 import { api, ApiError, authFetch, messageOf } from '../config/api';
 import { GROUPS_LIST_PATH } from '../config/apiPaths';
 import {
-  assignGoogleLicense, cancelledOffboardingsNote, changeUserRole, changeUserStatus, loadEmailSettings, loadGoogleLicenses,
-  loadUserActivity, loadUserGroups, removeGoogleLicense as removeUserGoogleLicense, saveEmailSettings, sendPasswordReset,
+  assignGoogleLicense, changeUserRole, changeUserStatus, loadEmailSettings, loadGoogleLicenses,
+  loadUserActivity, loadUserGroups, offboardingsNote, removeGoogleLicense as removeUserGoogleLicense, saveEmailSettings, sendPasswordReset,
   type EmailSettingsChange, type GoogleLicence, type PersonActivity, type StatusChange,
 } from '../lib/userActions';
 import { deletionDefaultOf, loadSyncSettings } from '../lib/organizationSettings';
@@ -613,7 +613,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         }
         change = await changeUserStatus(user.id, newStatus, { unblock: true });
       }
-      const note = cancelledOffboardingsNote([change]);
+      const note = offboardingsNote([change]);
       showSuccess(`User status updated successfully${note ? `. ${note}` : ''}`);
       onUserUpdated?.();
     } catch (error: unknown) {

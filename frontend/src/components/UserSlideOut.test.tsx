@@ -187,12 +187,13 @@ describe('deleting a person with a Google account', () => {
 
 describe('making the person active', () => {
   it.each([
-    [['a1'], 'User status updated successfully. The offboarding planned or under way for this person was cancelled.'],
-    [[], 'User status updated successfully'],
-  ])('says when that stopped an offboarding (%j)', async (cancelled_offboardings, said) => {
+    [['a1'], [], /^User status updated successfully\. The offboarding that was under way for this person was cancelled\.$/],
+    [[], [{ id: 'a2', scheduled_for: '2031-01-05T12:00:00.000Z' }], /^User status updated successfully\. An offboarding of this person is still planned for .*5.*2031.*\. If they are to stay, cancel it under Scheduled Actions\.$/],
+    [[], [], /^User status updated successfully$/],
+  ])('says when that stopped an offboarding (%j), or when one is planned (%j)', async (cancelled_offboardings, planned_offboardings, said) => {
     fakeApi({
       [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
-      [`PATCH ${ORG}/users/p1/status`]: ok({ person_id: 'p1', status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings, offboarding_cancelled: cancelled_offboardings.length > 0 }),
+      [`PATCH ${ORG}/users/p1/status`]: ok({ person_id: 'p1', status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings, offboarding_cancelled: cancelled_offboardings.length > 0, planned_offboardings }),
     });
     const { user } = renderPage(
       <UserSlideOut user={{ ...PERSON, isActive: false, status: 'suspended' }} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] });

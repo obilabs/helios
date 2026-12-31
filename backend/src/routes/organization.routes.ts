@@ -61,7 +61,7 @@ import {
   suspendAccount, reinstateAccount, isBlocked, settleNewAccount,
 } from '../lib/accounts.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
-import { isRunning, MADE_ACTIVE, REMOVED_ACCOUNTS_KEPT, RESTORED, stopOffboardings } from '../lib/unfinished-offboardings.js';
+import { isRunning, MADE_ACTIVE, plannedOffboardings, REMOVED_ACCOUNTS_KEPT, RESTORED, stillPlanned, stopOffboardings } from '../lib/unfinished-offboardings.js';
 import { syncBuiltInRoles, setBuiltInRole } from '../lib/role-store.js';
 import { GRANTABLE_BUILT_IN_ROLES, type BuiltInRoleName } from '../lib/roles.js';
 import { checkTarget } from '../lib/account-guard.js';
@@ -2230,8 +2230,12 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       await suspendAccount(userId, req.user?.userId || null, 'Deactivated by an administrator');
       await endSessions(userId);
     } else if (isActive === true) {
-      const { stopped } = await reinstateAccount(userId, { unblock, by: req.user?.userId });
-      setNotices(organizationId, userId, 'status', stopped.length ? [{ code: 'offboarding_cancelled', message: OFFBOARDING_CANCELLED }] : []);
+      const { asked, stopped } = await reinstateAccount(userId, { unblock, by: req.user?.userId });
+      const planned = asked ? stillPlanned(await plannedOffboardings(userId)) : null;
+      setNotices(organizationId, userId, 'status', [
+        ...(stopped.length ? [{ code: 'offboarding_cancelled' as const, message: OFFBOARDING_CANCELLED }] : []),
+        ...(planned ? [{ code: 'offboarding_planned' as const, message: planned }] : []),
+      ]);
       forgetRequestAccess(userId);
     }
 
@@ -2814,7 +2818,7 @@ router.delete('/users/:person_id', requirePermission('people:delete'), guardTarg
       await deletePerson(userId, req.user?.userId || null, deleteReason);
       // Their accounts stay as they are: no scheduled offboarding may change that later.
       if (googleAction === 'keep') {
-        await stopOffboardings(userId, { reason: REMOVED_ACCOUNTS_KEPT, by: req.user?.userId });
+        await stopOffboardings(userId, { reason: REMOVED_ACCOUNTS_KEPT, by: req.user?.userId, notBegun: true });
       }
     });
     await endSessions(userId);
@@ -2850,7 +2854,7 @@ router.delete('/users/:person_id', requirePermission('people:delete'), guardTarg
 });
 
 /** Said to the admin who makes someone active, or restores them, when that stopped an offboarding. */
-const OFFBOARDING_CANCELLED = 'The offboarding planned or under way for this person was cancelled.';
+const OFFBOARDING_CANCELLED = 'The offboarding that was under way for this person was cancelled.';
 
 /**
  * Apply a suspend/restore to every platform the user is bound to.
@@ -3010,12 +3014,16 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
     // 2026-09-07 this route only flipped the local status: "Suspend" in the
     // Users list left the Google/Microsoft account fully active while Helios
     // showed Suspended. A platform failure must surface, never be swallowed.
-    // To be active means not to be offboarded, whatever the platforms answer:
-    // stopped first, so that no run goes on while they are asked.
+    // To be active means not to be offboarded by a run that has begun, whatever
+    // the platforms answer: stopped first, so that none goes on while they are
+    // asked. One planned for a later day stays, and the reply says so.
     const wasRunning = status === 'active' && isRunning(userId);
     const cancelledOffboardings = status === 'active'
       ? await stopOffboardings(userId, { reason: MADE_ACTIVE, by: req.user?.userId }) : [];
-    const cancelled = { cancelled_offboardings: cancelledOffboardings, offboarding_cancelled: wasRunning || cancelledOffboardings.length > 0 };
+    const planned = status === 'active' ? await plannedOffboardings(userId) : [];
+    const offboardings = {
+      cancelled_offboardings: cancelledOffboardings, offboarding_cancelled: wasRunning || cancelledOffboardings.length > 0, planned_offboardings: planned,
+    };
     if (status === 'suspended' || status === 'active') {
       const platformResult = await applyStatusToPlatforms(organizationId, userResult.rows[0], status);
       if (!platformResult.ok) {
@@ -3043,7 +3051,8 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
           changesAfter: { platforms: platformResult.platforms, cancelled_offboardings: cancelledOffboardings },
         });
         const message = platformResult.error ?? 'A connected platform refused the change.';
-        return fail(res, 502, 'upstream_error', cancelled.offboarding_cancelled ? `${message.replace(/\.$/, '')}. ${OFFBOARDING_CANCELLED}` : message, { platforms: platformResult.platforms, ...cancelled });
+        const said = [offboardings.offboarding_cancelled ? OFFBOARDING_CANCELLED : null, stillPlanned(planned)].filter(Boolean).join(' ');
+        return fail(res, 502, 'upstream_error', said ? `${message.replace(/\.$/, '')}. ${said}` : message, { platforms: platformResult.platforms, ...offboardings });
       }
       res.locals.platforms = platformResult.platforms;
     }
@@ -3120,7 +3129,7 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
       is_active: isActive,
       reassigned,
       platforms: res.locals.platforms ?? [],
-      ...cancelled
+      ...offboardings
     });
   } catch (error: any) {
     logger.error('Failed to update user status', { error: error.message });
@@ -3179,12 +3188,6 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
       return fail(res, 400, 'not_deleted', 'User is not deleted');
     }
 
-    // They are to stay, whatever Google answers: stopped first, as when someone is made active.
-    const wasRunning = isRunning(userId);
-    const stopped = (await stopOffboardings(userId, { reason: RESTORED, by: req.user?.userId })).length > 0 || wasRunning;
-    const refuse = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
-      fail(res, status, code, stopped ? `${message.replace(/\.$/, '')}. ${OFFBOARDING_CANCELLED}` : message, details);
-
     // A Google-bound user is restored in Google FIRST (users.undelete, valid
     // for 20 days after deletion). Until 2026-09-08 this route only flipped
     // the local row and the Google account stayed deleted.
@@ -3227,7 +3230,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
             [organizationId, live.googleId, userId]
           );
           if (holder.rows.length > 0) {
-            return refuse(409, 'google_account_linked_elsewhere',
+            return fail(res, 409, 'google_account_linked_elsewhere',
               'The Google account that now uses this address is linked to another person in Helios. Nothing was changed.',
               { days_since_deleted: daysSinceDeleted, past_window: false });
           }
@@ -3237,7 +3240,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
             organizationId, actorAccountId: req.user!.userId, source: 'google_workspace', value: live.googleId,
             personId: userId, personEmail: user.email, confirmedEmail: user.email, inPlaceOfGone: true,
           });
-          if (answer.ok === false) return refuse(answer.status, answer.code, answer.message, answer.details);
+          if (answer.ok === false) return fail(res, answer.status, answer.code, answer.message, answer.details);
           const { link } = answer;
           if (link) await db.inTransaction(() => storeAccountLink(organizationId, userId, link));
           user.google_workspace_id = live.googleId;
@@ -3247,13 +3250,13 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
         // Nothing to undelete, and Google would not say whether the account
         // exists. Do not guess: re-creating an account that is still there, or
         // reviving a person whose account is gone, are both wrong.
-        return refuse(409, 'google_state_unknown',
+        return fail(res, 409, 'google_state_unknown',
           'Google has no deleted account to restore for this person, and Helios could not check whether the account still exists in Google. Nothing was changed. Try again in a few minutes.',
           { days_since_deleted: daysSinceDeleted, past_window: false });
       } else if (!gw.success && gw.pastWindow) {
         // Google has neither a deleted nor a live account: re-create it from a snapshot.
         if (!lastSnapshot) {
-          return refuse(409, 'past_restore_window',
+          return fail(res, 409, 'past_restore_window',
             `Google no longer has this account, deleted or active (Helios marked this person deleted ${daysSinceDeleted} day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.`,
             { days_since_deleted: daysSinceDeleted, past_window: true, snapshot: false });
         }
@@ -3265,7 +3268,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
         });
         if (!rc.success) {
           logger.warn('Re-creating a Google account from its snapshot failed', { userId, snapshotId: snapshot.id, error: rc.error });
-          return refuse(409, 'recreate_failed',
+          return fail(res, 409, 'recreate_failed',
             `Google can no longer restore this account and re-creating it from the ${new Date(snapshot.taken_at).toISOString().slice(0, 10)} snapshot failed.`,
             { days_since_deleted: daysSinceDeleted, past_window: true, snapshot: true });
         }
@@ -3284,7 +3287,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
         user.google_workspace_id = rc.googleWorkspaceId;
       } else if (!gw.success) {
         logger.warn('Google Workspace rejected the restore', { userId, error: gw.error });
-        return refuse(409, 'google_refused', 'Google Workspace rejected the restore.', { days_since_deleted: daysSinceDeleted, past_window: false });
+        return fail(res, 409, 'google_refused', 'Google Workspace rejected the restore.', { days_since_deleted: daysSinceDeleted, past_window: false });
       }
       googleRestored = !heliosOnly;
     }
@@ -3304,7 +3307,11 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
     // Restore the person (lifts only the suspension their deletion made), then
     // record the Google account's state: a suspended one keeps the person
     // suspended in Helios too.
-    await restorePerson(userId, req.user?.userId || null);
+    const wasRunning = isRunning(userId);
+    const stopped = await db.inTransaction(async () => {
+      await restorePerson(userId, req.user?.userId || null);
+      return stopOffboardings(userId, { reason: RESTORED, by: req.user?.userId });
+    });
     if (user.google_workspace_id) {
       await upsertPlatformAccount({
         organization_id: organizationId, source: 'google_workspace',
@@ -3357,7 +3364,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
         message: 'Nothing was changed in Microsoft 365. If their Microsoft 365 account was deleted, restore it in the Microsoft 365 admin center.',
       });
     }
-    if (stopped) restoreNotices.push({ code: 'offboarding_cancelled', message: OFFBOARDING_CANCELLED });
+    if (stopped.length || wasRunning) restoreNotices.push({ code: 'offboarding_cancelled', message: OFFBOARDING_CANCELLED });
     setNotices(organizationId, userId, 'restore', restoreNotices);
     setNotices(organizationId, userId, 'delete', []);
 
