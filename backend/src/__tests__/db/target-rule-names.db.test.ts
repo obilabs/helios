@@ -23,9 +23,14 @@ const domain = `names-${tag}.example`;
 /** Every vendor call, in order: the method, the address or SDK method, and what it was given. */
 let calls: Array<{ method: string; to: string; args?: unknown }> = [];
 
+/** The Google accounts the vendor has, read by any of their addresses. */
+const atGoogle: Array<{ id: string; primaryEmail: string; aliases: string[] }> = [];
+
 const http = async (config: any): Promise<any> => {
-  calls.push({ method: String(config.method).toUpperCase(), to: decodeURIComponent(config.url), args: config.data });
-  return { status: 200, data: {}, headers: {} };
+  const [method, to] = [String(config.method).toUpperCase(), decodeURIComponent(config.url)];
+  calls.push({ method, to, args: config.data });
+  const account = method === 'GET' && atGoogle.find((a) => [a.primaryEmail, ...a.aliases].some((address) => to.endsWith(`/users/${address}`)));
+  return { status: 200, data: account || {}, headers: {} };
 };
 jest.unstable_mockModule('axios', () => ({
   // The sign-in to the vendor (a token) is not a call about a person.
@@ -110,6 +115,7 @@ run('An identifier that names more than one person (real database)', () => {
       'a Microsoft proxy address': at('proxy'),
     };
     await link(p, 'google_workspace', google, addresses['the Google account address']);
+    atGoogle.push({ id: google, primaryEmail: addresses['the synced Google primary'], aliases: [addresses['a Google alias']] });
     await link(p, 'microsoft_365', microsoft, addresses['the Microsoft account address']);
     const g = await db.query(
       `INSERT INTO gw_synced_users (organization_id, google_id, email, raw_data) VALUES ($1, $2, $3, $4) RETURNING id`,
@@ -430,7 +436,7 @@ run('An identifier that names more than one person (real database)', () => {
       await holderOf(shared);
       expect((await google(admin, shared)).status).toBe(200);
       expect((await google(owner, address)).status).toBe(200);
-      expect(changes().map((c) => c.to)).toEqual([shared, address].map((a) => expect.stringContaining(`/users/${a}`)));
+      expect(changes().map((c) => c.to)).toEqual([member.google, owner.google].map((id) => expect.stringContaining(`/users/${id}`)));
     });
 
     it('a Microsoft call naming an owner by sign-in name or by id in capitals is not passed on', async () => {

@@ -549,6 +549,8 @@ type Fields = Record<string, unknown>;
         `PATCH ${user}`, `POST ${user}/signOut`, `GET ${user}/asps`, `DELETE ${user}/asps/7`, `GET ${user}/tokens`, `DELETE ${user}/tokens/client-1`,
         // Without an address to act as, Google acts as the account Helios connects with: it is read first.
         `GET admin/directory/v1/users/${world.connectedAdmin.primaryEmail}`,
+        // Gmail takes an address only, so it is read whose it is.
+        `GET admin/directory/v1/users/${person.primary}`,
         `POST gmail/v1/users/${person.primary}/settings/delegates`, 'POST admin/datatransfer/v1/transfers',
       ]);
       expect(vendors.calls.find((c) => c.method.endsWith('/transfers'))!.args).toMatchObject({ oldOwnerUserId: person.googleId, newOwnerUserId: receiver.googleId });

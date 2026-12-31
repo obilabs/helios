@@ -303,7 +303,7 @@ run('Relayed calls and the target rule (real database)', () => {
     const many = (n: number, last?: string) => {
       const names = Array.from({ length: n }, (_, i) => relay.atVendors(`many-${n}-${i}`).upn);
       if (last) names[n - 1] = last;
-      return { values: names.map((name) => ({ '@odata.type': 'microsoft.graph.aadUserConversationMember', roles: [], 'user@odata.bind': `https://graph.microsoft.com/v1.0/users('${name}')` })) };
+      return { values: names.map((name) => ({ '@odata.type': 'microsoft.graph.aadUserConversationMember', roles: ['owner'], 'user@odata.bind': `https://graph.microsoft.com/v1.0/users('${name}')` })) };
     };
     const add = (body: object) => graph(admin, 'POST v1.0/teams/t1/members/add', body);
 
