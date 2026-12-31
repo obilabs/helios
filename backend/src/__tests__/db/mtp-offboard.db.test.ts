@@ -197,8 +197,8 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       it('the account was unlinked, or the person is an owner now', async () => {
         const unlinked = await meanwhile(sql(`DELETE FROM platform_accounts WHERE person_id = $1`));
         expect([unlinked.status, unlinked.body.kind]).toEqual([502, 'workspace_error']);
-        const { bootstrapOwner } = await import('../../lib/accounts.js');
-        const owner = await meanwhile((p) => bootstrapOwner(p.id, org), 'admin');
+        const { grantRole } = await import('../../lib/accounts.js');
+        const owner = await meanwhile((p) => grantRole(p.id, 'owner', world.owner.id), 'admin');
         expect([owner.status, owner.body.kind]).toEqual([403, 'target_refused']);
       });
 
