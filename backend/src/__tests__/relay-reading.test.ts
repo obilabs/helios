@@ -194,6 +194,30 @@ describe('what counts as an action', () => {
   });
 });
 
+describe('the addresses a call gives an account', () => {
+  const upn = (issuerAssignedId: string) => ({ signInType: 'userPrincipalName', issuer: 'corp.test', issuerAssignedId });
+  it.each<['google' | 'microsoft', string, string, unknown, Array<[string, string]>]>([
+    ['google', 'PUT', `${USER}/a`, { primaryEmail: 'n@corp.test' }, [['sign_in', 'n@corp.test']]],
+    ['google', 'PATCH', `${USER}/a`, { PrimaryEmail: 'n@corp.test', primary_email: 'm@corp.test' }, [['sign_in', 'n@corp.test'], ['sign_in', 'm@corp.test']]],
+    ['google', 'PATCH', `${USER}/a`, { emails: [{ address: 'x@corp.test' }, { address: 'n@corp.test', primary: true }] }, [['sign_in', 'n@corp.test']]],
+    ['google', 'PATCH', `${USER}/a`, { orgUnitPath: '/', recoveryEmail: 'n@else.test' }, []],
+    ['microsoft', 'PATCH', 'v1.0/users/a', { USERPRINCIPALNAME: 'n@corp.test', Mail: null }, [['sign_in', 'n@corp.test'], ['main', '']]],
+    ['microsoft', 'PATCH', 'beta/directoryObjects/a', { mail: 'n@corp.test' }, [['main', 'n@corp.test']]],
+    ['microsoft', 'PATCH', 'v1.0/users/a', { identities: [upn('n@corp.test'), { signInType: 'federated', issuer: 'google.com', issuerAssignedId: '7' }, { signInType: 'emailAddress', issuerAssignedId: 'l@corp.test' }] },
+      [['sign_in', 'n@corp.test'], ['local', 'l@corp.test']]],
+    ['microsoft', 'PATCH', 'v1.0/users/a', { otherMails: ['n@corp.test'], jobTitle: 'x' }, []], // vocabulary-allow: Microsoft Graph user field
+    ['microsoft', 'POST', 'beta/users/a/convertExternalToInternalMemberUser', { userPrincipalName: 'n@corp.test' }, [['sign_in', 'n@corp.test']]],
+    ['microsoft', 'POST', 'v1.0/directory/deletedItems/a/restore', { newUserPrincipalName: 'n@corp.test' }, [['sign_in', 'n@corp.test']]],
+    ['microsoft', 'POST', 'v1.0/directoryObjects/a/restore', { newUserPrincipalName: 'n@corp.test' }, [['sign_in', 'n@corp.test']]],
+    ['microsoft', 'POST', 'v1.0/invitations', { invitedUserEmailAddress: 'n@else.test', invitedUser: { id: 'a' }, resetRedemption: true }, [['main', 'n@else.test']]],
+    ['microsoft', 'POST', 'v1.0/invitations', { invitedUserEmailAddress: 'n@else.test' }, []],
+  ])('%s %s %s %j', (provider, method, path, body, expected) => {
+    const r = read(readRelayed({ provider, method, path, body }));
+    expect(r.refused).toBeNull();
+    expect(r.names.map(({ of, to }) => [of, to])).toEqual(expected);
+  });
+});
+
 describe('what Helios keeps a copy of', () => {
   it.each<['google' | 'microsoft', string, string | null]>([
     ['google', USER, 'users'], ['google', `${USER}/a`, 'user'], ['google', `${USER}/a/aliases/b`, null],

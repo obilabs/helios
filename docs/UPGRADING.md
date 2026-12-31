@@ -219,8 +219,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     address is refused (409 `email_changes_separately`). `PUT /me/profile` refuses
     `email` (400 `email_not_editable`).
   - Use this route, not the Google or Microsoft 365 relay, to change a person's
-    address: a relayed rename of a person's account can be answered 409
-    `use_person_email`.
+    address: the relays answer 409 `use_person_email` to a call that gives a
+    person's account another sign-in or main address, whichever id or address
+    names the account. That covers `primaryEmail` and the primary entry of
+    `emails` at Google, and `userPrincipalName`, `mail` and `identities` at
+    Microsoft, also when an account is restored under a new name, a guest is
+    made a member, or a guest is invited again at another address. The account
+    is read first: a call that repeats the address it has at Google or Microsoft
+    goes on, and so does one for an account that is nobody's in Helios.
   - For an hour after an account's change is confirmed, a directory sync that still
     lists its old address keeps the new one. A rename back made in the vendor's own
     console within that hour reaches Helios with the first sync after it.

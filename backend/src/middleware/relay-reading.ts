@@ -50,6 +50,8 @@ export interface RelayReading {
   entity: { path: string } | null;
   /** The call takes the access of the account in the path away. */
   removesAccess: boolean;
+  /** The addresses the call gives the first account it names. */
+  names: NameSet[];
   group: string | null;
   /** What Helios's own copy follows, or null. */
   about: 'users' | 'user' | 'groups' | 'group' | 'members' | 'member' | null;
@@ -59,6 +61,9 @@ export interface RelayReading {
   /** Why the call is not passed on, or null. */
   refused: string | null;
 }
+
+/** An address a call gives an account: the one it signs in with, its main one, or another it signs in with. '' takes it away. */
+export interface NameSet { of: 'sign_in' | 'main' | 'local'; to: string }
 
 export type RelayReadingResult = ({ ok: true } & RelayReading) | { ok: false; message: string };
 
@@ -232,6 +237,35 @@ const ABOUT: Record<RelayProvider, Record<string, RelayReading['about']>> = {
   microsoft: { users: 'users', 'users/{user}': 'user', groups: 'groups', 'groups/{group}': 'group' },
 };
 
+/** The addresses the body gives the account (relay-families.ts, `names`). */
+function namesSet(family: RelayFamily, body: unknown): NameSet[] {
+  const sets: NameSet[] = [];
+  const text = (value: unknown) => (typeof value === 'string' ? value : value === null || value === undefined ? '' : JSON.stringify(value));
+  const fieldOf = (holder: unknown, name: string) =>
+    (holder && typeof holder === 'object' ? Object.entries(holder).filter(([field]) => fieldName(field) === name.toLowerCase()).map(([, value]) => value) : []);
+  const yes = (values: unknown[]) => values.some((value) => value === true || /^true$/i.test(String(value)));
+  for (const [name, of] of Object.entries(family.names ?? {})) {
+    for (const value of fieldOf(body, name)) {
+      const entries: unknown[] = Array.isArray(value) ? value : [value];
+      if (of === 'emails') {
+        // Google: the entry marked as the primary one.
+        for (const entry of entries) if (yes(fieldOf(entry, 'primary'))) sets.push({ of: 'sign_in', to: text(fieldOf(entry, 'address')[0]) });
+      } else if (of === 'identities') {
+        // Microsoft: a userPrincipalName identity sets the user's userPrincipalName; a federated one is another provider's.
+        for (const entry of entries) {
+          const type = text(fieldOf(entry, 'signInType')[0]).toLowerCase();
+          if (type !== 'federated') sets.push({ of: type === 'userprincipalname' ? 'sign_in' : 'local', to: text(fieldOf(entry, 'issuerAssignedId')[0]) });
+        }
+      } else if (of === 'invited') {
+        if (yes(fieldOf(body, 'resetRedemption'))) sets.push({ of: 'main', to: text(value) });
+      } else {
+        sets.push({ of, to: text(value) });
+      }
+    }
+  }
+  return sets;
+}
+
 /** Whether the body turns the account off. */
 function turnsOff(provider: RelayProvider, body: unknown): boolean {
   if (!body || typeof body !== 'object') return false;
@@ -261,7 +295,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
 
   const reading: RelayReading = {
     path: call.path, family: found?.family ?? null, changes, acts: changes, accounts: [], entity: null,
-    removesAccess: false, group: null, about: null, user: null, member: null, refused: null,
+    removesAccess: false, names: [], group: null, about: null, user: null, member: null, refused: null,
   };
   const refuse = (message: string) => { reading.refused ??= message; };
 
@@ -390,6 +424,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
         refuse(error.message);
       }
     }
+    if (changes && WITH_BODY.has(method)) reading.names = namesSet(family, body);
     reading.removesAccess = family.itself === true && changes && (method === 'DELETE' || (WITH_BODY.has(method) && turnsOff(provider, body)));
   }
   if (provider === 'microsoft' && !changes && words[1] === 'delta' && words.length === 2 && (words[0] === 'users' || words[0] === 'groups')) {

@@ -248,6 +248,83 @@ run('Relayed calls and the target rule (real database)', () => {
     expect([...answer(override), override.sent.length]).toEqual([400, 'refused_shape', 0]);
   });
 
+  describe('changing the address of an account', () => {
+    const fresh = () => `new-${Math.random().toString(36).slice(2)}@${relay.domain}`;
+    const other = async () => { const at = relay.atVendors(`nobody-${Math.random().toString(36).slice(2)}`); return at; };
+    const googleUser = () => relay.vendors.google.find((u) => u.id === member.google)!;
+    const msUser = () => relay.vendors.microsoft.find((u) => u.id === member.microsoft)!;
+    const personEmail = (r: Reply) => expect([answer(r), changes(r), last(r).error]).toEqual([[409, 'use_person_email'], [], 'use-person-email']);
+
+    it('Google: a person\'s account, however it and the field are written', async () => {
+      for (const key of [member.google, member.email, member.email.toUpperCase(), colleague, encodeURIComponent(colleague)]) {
+        for (const method of ['PUT', 'PATCH']) personEmail(await google(admin, `${method} ${DIR}/users/${key}`, { primaryEmail: fresh() }));
+      }
+      for (const body of [{ primary_email: fresh() }, { PRIMARYEMAIL: fresh() }, { primaryEmail: '' }, { primaryEmail: colleague }, { emails: [{ address: fresh(), primary: true }] }]) {
+        personEmail(await google(admin, `PATCH ${DIR}/users/${colleague}`, body));
+      }
+    });
+
+    it('Microsoft: a person\'s account, however it and the field are written', async () => {
+      const id = member.microsoft;
+      for (const path of [`users/${id}`, `users/${id.toUpperCase()}`, `USERS/%7B${id}%7D`, `users/${id.replace(/-/g, '')}`, `users/${colleague}`, `directoryObjects/${id}`]) {
+        personEmail(await graph(admin, `PATCH v1.0/${path}`, { userPrincipalName: fresh() }));
+      }
+      for (const body of [{ UserPrincipalName: fresh() }, { mail: fresh() }, { mail: null }, { identities: [{ signInType: 'userPrincipalName', issuerAssignedId: fresh() }] },
+        { identities: [{ signInType: 'emailAddress', issuerAssignedId: fresh() }] }]) {
+        personEmail(await graph(admin, `PATCH beta/users/${colleague}`, body as object));
+      }
+      personEmail(await graph(admin, `POST beta/users/${id}/convertExternalToInternalMemberUser`, { userPrincipalName: fresh() }));
+      personEmail(await graph(admin, 'POST v1.0/invitations', { invitedUser: { id }, invitedUserEmailAddress: fresh(), resetRedemption: true }));
+      expect((await graph(admin, `PATCH v1.0/users/${id}/microsoft.graph.user`, { mail: fresh() })).status).toBe(400);
+    });
+
+    it('the address the account has at the vendor is no change; the one Helios has on record is, when it is another', async () => {
+      const same = await google(admin, `PUT ${DIR}/users/${colleague}`, { primaryEmail: googleUser().primaryEmail.toUpperCase(), emails: [{ address: googleUser().primaryEmail, primary: true }] });
+      expect([same.status, changes(same)]).toEqual([200, [`PUT ${DIR}/users/${member.google}`]]);
+      const ms = msUser();
+      const identities = [{ signInType: 'userPrincipalName', issuerAssignedId: ms.userPrincipalName }, { signInType: 'federated', issuer: 'x', issuerAssignedId: '7' }];
+      const both = await graph(admin, `PATCH v1.0/users/${member.microsoft}`, { userPrincipalName: ms.userPrincipalName, mail: ms.mail, identities });
+      expect([both.status, changes(both)]).toEqual([204, [`PATCH v1.0/users/${member.microsoft}`]]);
+      // The sign-in name and the mail address are two: one is not the other.
+      expect(ms.mail).not.toBe(ms.userPrincipalName);
+      personEmail(await graph(admin, `PATCH v1.0/users/${member.microsoft}`, { userPrincipalName: ms.mail }));
+      personEmail(await graph(admin, `PATCH v1.0/users/${member.microsoft}`, { mail: ms.userPrincipalName }));
+    });
+
+    it('an account deleted at Microsoft is restored under its own name, not another', async () => {
+      const gone = await relay.person('restored');
+      const ms = relay.vendors.microsoft.find((u) => u.id === gone.microsoft)!;
+      relay.vendors.microsoft.splice(relay.vendors.microsoft.indexOf(ms), 1);
+      relay.vendors.deleted.push({ ...ms, userPrincipalName: `${ms.id.replace(/-/g, '')}${ms.userPrincipalName}` });
+      await relay.db.query(`UPDATE platform_accounts SET platform_state = 'deleted' WHERE external_id = $1`, [gone.microsoft]);
+      for (const path of ['directory/deletedItems', 'directoryObjects']) {
+        personEmail(await graph(admin, `POST v1.0/${path}/${gone.microsoft}/restore`, { newUserPrincipalName: fresh() }));
+        for (const body of [undefined, { newUserPrincipalName: gone.email }]) {
+          const r = await graph(admin, `POST v1.0/${path}/${gone.microsoft}/restore`, body);
+          expect([r.status, changes(r)]).toEqual([200, [`POST v1.0/${path}/${gone.microsoft}/restore`]]);
+        }
+      }
+    });
+
+    it('an account of nobody in Helios, and one the vendor does not have, are for the vendor to answer', async () => {
+      const at = await other();
+      const g = await google(admin, `PATCH ${DIR}/users/${at.email}`, { primaryEmail: fresh() });
+      expect([g.status, changes(g)]).toEqual([200, [`PATCH ${DIR}/users/${at.google}`]]);
+      const m = await graph(admin, `PATCH v1.0/users/${at.upn}`, { userPrincipalName: fresh(), mail: fresh() });
+      expect([m.status, changes(m)]).toEqual([204, [`PATCH v1.0/users/${at.microsoft}`]]);
+      const none = await google(admin, `PATCH ${DIR}/users/none@${relay.domain}`, { primaryEmail: fresh() });
+      expect([none.status, changes(none)]).toEqual([404, []]);
+    });
+
+    it('an account that cannot be read is not given an address; an owner\'s is refused as an owner\'s', async () => {
+      relay.vendors.instead.push({ when: /^GET .*\/users\//, answer: { status: 500, data: {} } });
+      const r = await google(admin, `PATCH ${DIR}/users/${member.google}`, { primaryEmail: fresh() });
+      expect([answer(r), changes(r)]).toEqual([[502, 'lookup_failed'], []]);
+      relay.vendors.clear();
+      expect(answer(await google(admin, `PATCH ${DIR}/users/${boss}`, { primaryEmail: fresh() }))).toEqual([403, 'owner_only']);
+    });
+  });
+
   describe('what Helios keeps', () => {
     const kept = async (id: string) => (await relay.db.query(
       'SELECT upn, email, display_name, department, is_account_enabled FROM ms_synced_users WHERE organization_id = $1 AND ms_id = $2', [relay.org, id])).rows[0];

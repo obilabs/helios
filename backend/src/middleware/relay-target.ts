@@ -10,6 +10,7 @@
  */
 import { checkProxyTargets, isLinkedAccount } from '../lib/account-guard.js';
 import { asMicrosoftAccountId, readGoogleAccount, readGoogleAccountAt, asGoogleAccountId, readMicrosoftAccount } from '../lib/vendor-account.js';
+import { isAPersons, RELAYED_RENAME, renames, type AccountNames } from './relayed-rename.js';
 import { fromGraphAccountNames, GRAPH_ACCOUNT_NAMES_SELECT } from '../lib/microsoft-graph-user.js';
 import { assertAccountIsNotTheAdmin } from '../services/admin-protection.js';
 import type { PlatformSource } from '../lib/person-store.js';
@@ -50,7 +51,7 @@ export type RelayDecision =
   | { ok: false; status: number; answer: unknown; reason: string };
 
 type Lookup =
-  | { found: 'yes'; id: string; primary: string; addresses: string[] }
+  | { found: 'yes'; id: string; primary: string; addresses: string[]; names: AccountNames }
   | { found: 'no' | 'outside'; answer: VendorAnswer | null }
   | { found: 'unread'; message: string };
 
@@ -120,7 +121,7 @@ export async function decideRelayed(
   const lookup = async (account: NamedAccount, key: string): Promise<Lookup> => {
     const known = lookups.get(key.toLowerCase());
     if (known) return known;
-    const read = google ? await googleAccount(vendor, key) : await microsoftAccount(vendor, account, key);
+    const read = google ? await googleAccount(vendor, key) : await microsoftAccount(vendor, account, key, reading.names.some(({ of }) => of === 'local'));
     for (const name of read.found === 'yes' ? [key, read.id, ...read.addresses] : [key]) lookups.set(name.toLowerCase(), read);
     return read;
   };
@@ -129,10 +130,12 @@ export async function decideRelayed(
   let userKeys = typed.userKeys;
   for (const { account, key, removesAccess } of asked) {
     if (account.kind === 'calendar' && (!key.includes('@') || CALENDARS.test(key))) continue;
-    // Whether an account is the one Helios connects with is asked of Google each time.
-    const mustRead = removesAccess && !!google;
-    if (mustRead && key.toLowerCase() === google!.adminEmail.toLowerCase()) return theAdmin(key, [key], google!.adminEmail)!;
-    if (!mustRead && await isLinkedAccount(organizationId, vendor.source, key)) continue;
+    // Whether an account is the one Helios connects with is asked of Google each
+    // time, and the address an account has before it is given one.
+    const isRenamed = reading.names.length > 0 && account === reading.accounts[0];
+    const isRemoved = removesAccess && !!google;
+    if (isRemoved && key.toLowerCase() === google!.adminEmail.toLowerCase()) return theAdmin(key, [key], google!.adminEmail)!;
+    if (!isRemoved && !isRenamed && await isLinkedAccount(organizationId, vendor.source, key)) continue;
 
     const read = await lookup(account, key);
     if (read.found === 'unread') return unread(read.message);
@@ -143,8 +146,11 @@ export async function decideRelayed(
       return notThere(read.answer);
     }
     const no = await refused([read.id, ...read.addresses], removesAccess)
-      ?? (mustRead ? theAdmin(read.id, read.addresses, google!.adminEmail) : null);
+      ?? (isRemoved ? theAdmin(read.id, read.addresses, google!.adminEmail) : null);
     if (no) return no;
+    if (isRenamed && renames(reading.names, read.names) && await isAPersons(organizationId, vendor.source, read.id)) {
+      return { ok: false, status: 409, code: 'use_person_email', message: RELAYED_RENAME, reason: 'use-person-email' };
+    }
     ids.set(account, read.id);
     if (account.key !== null && account.key === reading.user) {
       userKeys = key.toLowerCase() === read.primary.toLowerCase() ? [key, read.id] : [read.id];
@@ -183,7 +189,8 @@ async function googleAccount(vendor: RelayVendor, key: string): Promise<Lookup> 
   };
   const id = asGoogleAccountId(key);
   const read = id ? await readGoogleAccount(reader, id) : await readGoogleAccountAt(reader, key);
-  if (read.ok === true) return { found: 'yes', id: read.account.id, primary: read.account.primaryEmail, addresses: read.addresses };
+  if (read.ok === true) return { found: 'yes', id: read.account.id, primary: read.account.primaryEmail, addresses: read.addresses,
+    names: { sign_in: [read.account.primaryEmail], main: [read.account.primaryEmail], local: [] } };
   if (read.code === 'account_gone') return { found: 'no', answer };
   // Google does not say anything about an address of another workspace.
   if ((answer as VendorAnswer | null)?.status === 403 && await vendor.google!.isOutside(key)) return { found: 'outside', answer };
@@ -191,12 +198,12 @@ async function googleAccount(vendor: RelayVendor, key: string): Promise<Lookup> 
 }
 
 /** Microsoft's account with this id or sign-in name. A deleted one is read where Microsoft keeps it. */
-async function microsoftAccount(vendor: RelayVendor, account: NamedAccount, key: string): Promise<Lookup> {
+async function microsoftAccount(vendor: RelayVendor, account: NamedAccount, key: string, withIdentities: boolean): Promise<Lookup> {
   const unread = (why: string): Lookup => ({ found: 'unread', message: `Helios could not read this account from Microsoft 365, so nothing was done (${why}). Try again.` });
   const deleted = account.kind === 'deleted';
   let answer: VendorAnswer;
   try {
-    answer = await vendor.read(`v1.0/${deleted ? 'directory/deletedItems' : 'users'}/${encodeURIComponent(key)}`, deleted ? {} : { $select: GRAPH_ACCOUNT_NAMES_SELECT });
+    answer = await vendor.read(`v1.0/${deleted ? 'directory/deletedItems' : 'users'}/${encodeURIComponent(key)}`, deleted ? {} : { $select: `${GRAPH_ACCOUNT_NAMES_SELECT}${withIdentities ? ',identities' : ''}` });
   } catch { return unread('Microsoft 365 did not answer'); }
   if (answer.status === GONE) return { found: 'no', answer };
   if (answer.status >= 400) return unread(`Microsoft 365 answered ${answer.status}`);
@@ -208,8 +215,19 @@ async function microsoftAccount(vendor: RelayVendor, account: NamedAccount, key:
   const read = await readMicrosoftAccount(async () => names, id);
   if (read.ok === false) return { found: 'unread', message: read.message };
   // Microsoft puts the id in front of a deleted account's sign-in name.
-  const addresses = deleted ? [...read.addresses, ...read.addresses.map((a) => a.replace(/^[0-9a-f]{32}(?=[^@])/, ''))] : read.addresses;
+  const withoutId = (names: string[]) => (deleted ? [...names, ...names.map((a) => a.replace(/^[0-9a-f]{32}(?=[^@])/, ''))] : names);
+  const addresses = withoutId(read.addresses);
   const asked = key.toLowerCase();
   if (asked !== id && !addresses.includes(asked)) return unread('Microsoft answered with a different account');
-  return { found: 'yes', id, primary: read.account.signInName, addresses: [...new Set(addresses)] };
+  const signIn = withoutId([read.account.signInName]);
+  const identities = (answer.data as { identities?: Array<{ issuerAssignedId?: unknown }> }).identities;
+  return {
+    found: 'yes', id, primary: read.account.signInName, addresses: [...new Set(addresses)],
+    names: {
+      sign_in: signIn,
+      // Without a mail address the sign-in name is what Helios has as the main one.
+      main: names.email ? [names.email] : ['', ...signIn],
+      local: (Array.isArray(identities) ? identities : []).map((identity) => String(identity?.issuerAssignedId ?? '')),
+    },
+  };
 }

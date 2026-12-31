@@ -170,7 +170,10 @@ const GRAPH: Row[] = [
   ['PUT groups/g1/team', [], {}],
   // directory objects and roles
   ['POST directoryObjects/getByIds', [], { ids: [] }],
+  ['PATCH directoryObjects/a1', ['a1'], {}],
   ['DELETE directoryObjects/a1', ['a1']],
+  ['POST directoryObjects/a1/restore', ['a1'], {}],
+  ['POST users/ana@corp.test/convertExternalToInternalMemberUser', ['ana@corp.test'], {}],
   ['POST directoryObjects/a1/checkMemberGroups', ['a1'], { groupIds: [] }],
   ['POST directoryRoles', [], { roleTemplateId: 'r' }],
   ['PATCH directoryRoles/r1', [], {}],

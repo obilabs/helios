@@ -53,6 +53,12 @@ export interface RelayFamily {
   nobodys?: (read: Record<string, unknown>) => boolean | undefined;
   /** For {entity}: said for one that is someone's when `holds` cannot say whose. */
   someones?: string;
+  /**
+   * The body fields that set the account's own address, and what each one
+   * holds: the address it signs in with, its main address, or a list or an
+   * invitation that has one of them (relay-reading.ts, namesSet).
+   */
+  names?: Record<string, 'sign_in' | 'main' | 'emails' | 'identities' | 'invited'>;
   /** Changes are not passed on, and what to do instead. */
   refused?: string;
 }
@@ -68,7 +74,7 @@ export const GOOGLE_FAMILIES: RelayFamily[] = [
   { path: `${DIRECTORY}/users` },
   { path: `${DIRECTORY}/users:createGuest` },
   { path: `${DIRECTORY}/users/watch` },
-  { path: `${DIRECTORY}/users/{user}`, body: ['id'], itself: true },
+  { path: `${DIRECTORY}/users/{user}`, body: ['id'], itself: true, names: { primaryEmail: 'sign_in', emails: 'emails' } },
   { path: `${DIRECTORY}/users/{user}/undelete`, mayBeGone: true },
   { path: `${DIRECTORY}/users/{user}/verificationCodes|asps|tokens/**`, secret: true },
   { path: `${DIRECTORY}/users/{user}/aliases|photos|makeAdmin|signOut|twoStepVerification/**` },
@@ -118,7 +124,7 @@ export const GOOGLE_FAMILIES: RelayFamily[] = [
 const OF_A_USER = [
   // Actions on the account
   'assignLicense', 'reprocessLicenseAssignment', 'changePassword', 'revokeSignInSessions', 'invalidateAllRefreshTokens', 'retryServiceProvisioning',
-  'exportPersonalData', 'convertExternalToInternalMemberUser', 'wipeManagedAppRegistrationsByDeviceTag', 'removeAllDevicesFromManagement',
+  'exportPersonalData', 'wipeManagedAppRegistrationsByDeviceTag', 'removeAllDevicesFromManagement',
   'getMemberGroups', 'getMemberObjects', 'checkMemberGroups', 'checkMemberObjects',
   // Mail and calendars
   'sendMail', 'getMailTips', 'findMeetingTimes', 'translateExchangeIds', 'mailboxSettings', 'messages', 'mailFolders', 'inferenceClassification', 'outlook',
@@ -158,12 +164,16 @@ const OF_A_SITE: Pick<RelayFamily, 'nobodys' | 'someones'> = {
   someones: 'This site is someone\'s OneDrive. Use /users/{id}/drive.',
 };
 
+/** An account's addresses in Graph. proxyAddresses is not one to set: Graph only reads it. */
+const NAMES: RelayFamily['names'] = { userPrincipalName: 'sign_in', mail: 'main', identities: 'identities' }; // vocabulary-allow: Microsoft Graph user fields
+
 /** Written without the version (v1.0 or beta), which comes first. */
 export const GRAPH_FAMILIES: RelayFamily[] = [
   // People
   { path: 'users' },
   { path: 'users/validateProperties|validatePassword' },
-  { path: 'users/{user}', body: ['id'], itself: true },
+  { path: 'users/{user}', body: ['id'], itself: true, names: NAMES },
+  { path: 'users/{user}/convertExternalToInternalMemberUser', names: NAMES },
   { path: 'users/{user}/drives/{entity}/**', ...OF_A_DRIVE },
   { path: `users/{user}/${OF_A_USER}/**` },
   { path: 'users/{user}/manager|sponsors/$ref' },
@@ -188,8 +198,9 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: `groups/{group}/${OF_A_GROUP}/**` },
   // Directory objects, whatever their kind
   { path: 'directoryObjects/getByIds|validateProperties|getAvailableExtensionProperties' },
-  { path: 'directoryObjects/{member}', itself: true },
-  { path: 'directoryObjects/{member}/getMemberGroups|getMemberObjects|checkMemberGroups|checkMemberObjects|restore' },
+  { path: 'directoryObjects/{member}', itself: true, names: NAMES },
+  { path: 'directoryObjects/{member}/getMemberGroups|getMemberObjects|checkMemberGroups|checkMemberObjects' },
+  { path: 'directoryObjects/{deleted}/restore', names: { newUserPrincipalName: 'sign_in' } },
   // Roles
   { path: 'directoryRoles' },
   { path: 'directoryRoles/{any}' },
@@ -209,7 +220,7 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'directory/administrativeUnits/{any}/scopedRoleMembers', body: ['roleMemberInfo.id'], required: true },
   { path: 'directory/administrativeUnits/{any}/extensions/**' },
   { path: 'directory/deletedItems/{deleted}' },
-  { path: 'directory/deletedItems/{deleted}/restore' },
+  { path: 'directory/deletedItems/{deleted}/restore', names: { newUserPrincipalName: 'sign_in' } },
   { path: 'directory/customSecurityAttributeDefinitions|attributeSets|onPremisesSynchronization/**' },
   { path: 'directory/**', refused: 'Change this in the Microsoft Entra admin center.' },
   // Apps, devices and consent
@@ -226,7 +237,8 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'servicePrincipals/{any}/addPassword|removePassword|addKey|removeKey|addTokenSigningCertificate|claimsMappingPolicies|tokenIssuancePolicies|tokenLifetimePolicies|homeRealmDiscoveryPolicies|delegatedPermissionClassifications/**' },
   { path: 'oauth2PermissionGrants', body: ['principalId'] },
   { path: 'oauth2PermissionGrants/{any}', refused: BY_GRANT },
-  { path: 'invitations', body: ['invitedUser.id'] },
+  // Inviting someone again can change the address they sign in with.
+  { path: 'invitations', body: ['invitedUser.id'], names: { invitedUserEmailAddress: 'invited' } },
   // Teams and chats
   { path: 'teams', body: ['members[].user@bind'] },
   { path: 'teams/{any}' },

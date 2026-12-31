@@ -5,38 +5,34 @@
  * other account and everything Helios keeps with it. An account that is
  * nobody's in Helios passes, and so does a call that repeats the address the
  * account has.
+ *
+ * What the call sets comes from its reading (relay-reading.ts), and the id and
+ * the addresses the account has now from the vendor (relay-target.ts), so the
+ * answer does not depend on how the account or the body is written.
  */
 import { db } from '../database/connection.js';
-import { directResourceKey } from './proxy-paths.js';
+import type { PlatformSource, Queryable } from '../lib/person-store.js';
+import type { NameSet } from './relay-reading.js';
 
-/** The body fields that name an account, in lower case (Microsoft reads them in any case). */
-const NAME_FIELDS = {
-  google: ['primaryemail'],
-  microsoft: ['userprincipalname', 'mail'],
-} as const;
+/** The addresses an account has at the vendor now. '' where it has none. */
+export type AccountNames = Record<NameSet['of'], string[]>;
 
 export const RELAYED_RENAME = 'This account belongs to a person in Helios. Change their email address on the person instead '
   + '(PUT /organization/users/{person_id}/email): it changes the account and everything that uses the address.';
 
-/** Why this call is not passed on, or null. */
-export async function refusedRename(
-  provider: 'google' | 'microsoft', organizationId: string | undefined, method: string, path: string, body: unknown,
-): Promise<string | null> {
-  if (!['PUT', 'PATCH'].includes(method.toUpperCase()) || !body || typeof body !== 'object') return null;
-  const key = directResourceKey(path, 'users');
-  if (!key || !organizationId) return null;
-  const fields: readonly string[] = NAME_FIELDS[provider];
-  const names = Object.entries(body).filter(([name]) => fields.includes(name.toLowerCase())).map(([, value]) => String(value ?? '').trim().toLowerCase());
-  if (names.length === 0) return null;
-  const found = await db.query(
-    `SELECT lower(pa.email) AS email, lower(m.email) AS mail FROM platform_accounts pa
-       LEFT JOIN ms_synced_users m ON pa.source = 'microsoft_365' AND m.organization_id = pa.organization_id AND m.ms_id = pa.external_id
-       LEFT JOIN gw_synced_users g ON pa.source = 'google_workspace' AND g.organization_id = pa.organization_id AND g.google_id = pa.external_id
-      WHERE pa.organization_id = $1 AND pa.source = $2 AND pa.person_id IS NOT NULL AND pa.platform_state <> 'deleted'
-        AND lower($3) IN (lower(pa.external_id), lower(pa.email), lower(m.upn), lower(m.email), lower(g.email))`,
-    [organizationId, provider === 'google' ? 'google_workspace' : 'microsoft_365', key],
+const plain = (address: string) => address.trim().toLowerCase();
+
+/** Whether what a call sets is different from what the account has. */
+export const renames = (sets: NameSet[], now: AccountNames): boolean =>
+  sets.some(({ of, to }) => !now[of].some((name) => plain(name) === plain(to)));
+
+/** Whether the account with this id at the vendor is a person's in Helios, live or deleted at the vendor. */
+export async function isAPersons(organizationId: string | undefined, source: PlatformSource, id: string, q: Queryable = db): Promise<boolean> {
+  if (!organizationId) return false;
+  const r = await q.query(
+    `SELECT 1 FROM platform_accounts
+      WHERE organization_id = $1 AND source = $2 AND lower(external_id) = lower($3) AND person_id IS NOT NULL LIMIT 1`,
+    [organizationId, source, id],
   );
-  const account = found.rows[0] as { email: string | null; mail: string | null } | undefined;
-  if (!account) return null;
-  return names.every((name) => name === account.email || name === account.mail) ? null : RELAYED_RENAME;
+  return r.rows.length > 0;
 }

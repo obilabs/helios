@@ -61,6 +61,8 @@ export const ORDINARY_CALLS: OrdinaryCall[] = [
   google(`GET ${DIR}/groups?customer=my_customer`),
   google(`GET ${DIR}/groups?userKey={member}`),
   google(`GET ${DIR}/groups/sales@{domain}`),
+  // The whole record back, with the address it has.
+  google(`PUT ${DIR}/users/{member}`, { primaryEmail: '{member}', orgUnitPath: '/Staff' }),
   google(`POST ${DIR}/groups`, { email: 'sales@{domain}', name: 'Sales' }),
   google(`PATCH ${DIR}/groups/sales@{domain}`, { name: 'Sales team' }),
   google(`GET ${DIR}/groups/sales@{domain}/members?includeDerivedMembership=true`),
@@ -171,6 +173,7 @@ export const ORDINARY_CALLS: OrdinaryCall[] = [
   graph('DELETE v1.0/users/{ms.leaver}'),
   graph('DELETE v1.0/users/{ms.unsyncedLeaver}'),
   // Microsoft Graph groups and the rest
+  graph('PATCH v1.0/users/{ms.member.id}', { userPrincipalName: '{ms.member}', jobTitle: 'Clerk' }), // vocabulary-allow: Microsoft Graph user fields
   graph('GET v1.0/groups'),
   graph('GET v1.0/groups/{ms.group}?$select=id,displayName'),
   graph('POST v1.0/groups', { displayName: 'Sales', mailEnabled: false, mailNickname: 'sales', securityEnabled: true }),
