@@ -334,8 +334,14 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "PATCH",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member@relay-TAG.example",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user",
      "body": {
@@ -361,6 +367,10 @@
      "target_id": "admin/directory/v1/users/member@relay-TAG.example",
      "target_name": "PATCH admin/directory/v1/users/member@relay-TAG.example",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 154
     }
@@ -380,8 +390,14 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "PATCH",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user",
      "body": {
@@ -407,6 +423,10 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example",
      "target_name": "PATCH admin/directory/v1/users/member%40relay-TAG.example",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 183
     }
@@ -487,8 +507,14 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "PATCH",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/Member@relay-TAG.example",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user",
      "body": {
@@ -514,6 +540,10 @@
      "target_id": "admin/directory/v1/users/Member@relay-TAG.example",
      "target_name": "PATCH admin/directory/v1/users/Member@relay-TAG.example",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 268
     }
@@ -686,12 +716,18 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "POST admin/directory/v1/users/member@relay-TAG.example/makeAdmin"
+    "asked": "POST admin/directory/v1/users/100000000000000000003/makeAdmin"
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member@relay-TAG.example/makeAdmin",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/makeAdmin",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user",
      "body": {
@@ -717,8 +753,12 @@
      "target_id": "admin/directory/v1/users/member@relay-TAG.example/makeAdmin",
      "target_name": "POST admin/directory/v1/users/member@relay-TAG.example/makeAdmin",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/makeAdmin",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 99
+     "response_bytes": 91
     }
    ]
   },
@@ -727,12 +767,18 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "POST admin/directory/v1/users/member%40relay-TAG.example/signOut"
+    "asked": "POST admin/directory/v1/users/100000000000000000003/signOut"
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/signOut",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/signOut",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user.security",
      "body": {}
@@ -754,8 +800,12 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/signOut",
      "target_name": "POST admin/directory/v1/users/member%40relay-TAG.example/signOut",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/signOut",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 99
+     "response_bytes": 89
     }
    ]
   },
@@ -800,12 +850,18 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "POST admin/directory/v1/users/member%40relay-TAG.example/aliases"
+    "asked": "POST admin/directory/v1/users/100000000000000000003/aliases"
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/aliases",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/aliases",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user",
      "body": {
@@ -831,8 +887,12 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/aliases",
      "target_name": "POST admin/directory/v1/users/member%40relay-TAG.example/aliases",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/aliases",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 99
+     "response_bytes": 89
     }
    ]
   },
@@ -842,8 +902,14 @@
    "body": {},
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "DELETE",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/aliases/other.name%40relay-TAG.example",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/aliases/other.name%40relay-TAG.example",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user"
     }
@@ -864,6 +930,10 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/aliases/other.name%40relay-TAG.example",
      "target_name": "DELETE admin/directory/v1/users/member%40relay-TAG.example/aliases/other.name%40relay-TAG.example",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/aliases/other.name%40relay-TAG.example",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0
     }
@@ -874,12 +944,18 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "GET admin/directory/v1/users/member%40relay-TAG.example/tokens"
+    "asked": "GET admin/directory/v1/users/100000000000000000003/tokens"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/tokens",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/tokens",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user.security"
     }
@@ -900,8 +976,12 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/tokens",
      "target_name": "GET admin/directory/v1/users/member%40relay-TAG.example/tokens",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/tokens",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 97
+     "response_bytes": 87
     }
    ]
   },
@@ -911,8 +991,14 @@
    "body": {},
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "DELETE",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/tokens/1234.apps.googleusercontent.com",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/tokens/1234.apps.googleusercontent.com",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user.security"
     }
@@ -933,6 +1019,10 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/tokens/1234.apps.googleusercontent.com",
      "target_name": "DELETE admin/directory/v1/users/member%40relay-TAG.example/tokens/1234.apps.googleusercontent.com",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/tokens/1234.apps.googleusercontent.com",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0
     }
@@ -943,12 +1033,18 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "GET admin/directory/v1/users/member%40relay-TAG.example/asps"
+    "asked": "GET admin/directory/v1/users/100000000000000000003/asps"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/asps",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/asps",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user.security"
     }
@@ -969,8 +1065,12 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/asps",
      "target_name": "GET admin/directory/v1/users/member%40relay-TAG.example/asps",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/asps",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 95
+     "response_bytes": 85
     }
    ]
   },
@@ -980,8 +1080,14 @@
    "body": {},
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "DELETE",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/asps/7",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/asps/7",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user.security"
     }
@@ -1002,6 +1108,10 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/asps/7",
      "target_name": "DELETE admin/directory/v1/users/member%40relay-TAG.example/asps/7",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/asps/7",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0
     }
@@ -1012,12 +1122,18 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "GET admin/directory/v1/users/member%40relay-TAG.example/verificationCodes"
+    "asked": "GET admin/directory/v1/users/100000000000000000003/verificationCodes"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/verificationCodes",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/verificationCodes",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user.security"
     }
@@ -1038,8 +1154,12 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/verificationCodes",
      "target_name": "GET admin/directory/v1/users/member%40relay-TAG.example/verificationCodes",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/verificationCodes",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 108
+     "response_bytes": 98
     }
    ]
   },
@@ -1094,12 +1214,18 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "POST admin/directory/v1/users/member%40relay-TAG.example/verificationCodes/generate"
+    "asked": "POST admin/directory/v1/users/100000000000000000003/verificationCodes/generate"
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/verificationCodes/generate",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/verificationCodes/generate",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user.security",
      "body": {}
@@ -1121,8 +1247,12 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/verificationCodes/generate",
      "target_name": "POST admin/directory/v1/users/member%40relay-TAG.example/verificationCodes/generate",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/verificationCodes/generate",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 118
+     "response_bytes": 108
     }
    ]
   },
@@ -1131,12 +1261,18 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "POST admin/directory/v1/users/member%40relay-TAG.example/verificationCodes/invalidate"
+    "asked": "POST admin/directory/v1/users/100000000000000000003/verificationCodes/invalidate"
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/verificationCodes/invalidate",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/verificationCodes/invalidate",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user.security",
      "body": {}
@@ -1158,8 +1294,12 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/verificationCodes/invalidate",
      "target_name": "POST admin/directory/v1/users/member%40relay-TAG.example/verificationCodes/invalidate",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/verificationCodes/invalidate",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 120
+     "response_bytes": 110
     }
    ]
   },
@@ -1204,12 +1344,18 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "PUT admin/directory/v1/users/member%40relay-TAG.example/photos/thumbnail"
+    "asked": "PUT admin/directory/v1/users/100000000000000000003/photos/thumbnail"
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "PUT",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/photos/thumbnail",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/photos/thumbnail",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user",
      "body": {
@@ -1235,8 +1381,12 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/photos/thumbnail",
      "target_name": "PUT admin/directory/v1/users/member%40relay-TAG.example/photos/thumbnail",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/photos/thumbnail",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 107
+     "response_bytes": 97
     }
    ]
   },
@@ -1246,8 +1396,14 @@
    "body": {},
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "DELETE",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/photos/thumbnail",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/photos/thumbnail",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user"
     }
@@ -1268,6 +1424,10 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/photos/thumbnail",
      "target_name": "DELETE admin/directory/v1/users/member%40relay-TAG.example/photos/thumbnail",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/photos/thumbnail",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0
     }
@@ -1278,12 +1438,18 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "POST admin/directory/v1/users/member%40relay-TAG.example/twoStepVerification/turnOff"
+    "asked": "POST admin/directory/v1/users/100000000000000000003/twoStepVerification/turnOff"
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
-     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example/twoStepVerification/turnOff",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/twoStepVerification/turnOff",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user",
      "body": {}
@@ -1305,8 +1471,12 @@
      "target_id": "admin/directory/v1/users/member%40relay-TAG.example/twoStepVerification/turnOff",
      "target_name": "POST admin/directory/v1/users/member%40relay-TAG.example/twoStepVerification/turnOff",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/users/100000000000000000003/twoStepVerification/turnOff",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 119
+     "response_bytes": 109
     }
    ]
   },
@@ -1785,6 +1955,12 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
      "url": "https://admin.googleapis.com/admin/directory/v1/groups/sales@relay-TAG.example/members",
      "subject": "workspace-admin@relay-TAG.example",
@@ -1814,6 +1990,9 @@
      "target_id": "admin/directory/v1/groups/sales@relay-TAG.example/members",
      "target_name": "POST admin/directory/v1/groups/sales@relay-TAG.example/members",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 97
     }
@@ -1968,12 +2147,18 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "PATCH admin/directory/v1/groups/sales%40relay-TAG.example/members/member%40relay-TAG.example"
+    "asked": "PATCH admin/directory/v1/groups/sales%40relay-TAG.example/members/100000000000000000003"
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "PATCH",
-     "url": "https://admin.googleapis.com/admin/directory/v1/groups/sales%40relay-TAG.example/members/member%40relay-TAG.example",
+     "url": "https://admin.googleapis.com/admin/directory/v1/groups/sales%40relay-TAG.example/members/100000000000000000003",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.group.member",
      "body": {
@@ -1999,8 +2184,12 @@
      "target_id": "admin/directory/v1/groups/sales%40relay-TAG.example/members/member%40relay-TAG.example",
      "target_name": "PATCH admin/directory/v1/groups/sales%40relay-TAG.example/members/member%40relay-TAG.example",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/groups/sales%40relay-TAG.example/members/100000000000000000003",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 132
+     "response_bytes": 122
     }
    ]
   },
@@ -2010,8 +2199,14 @@
    "body": {},
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "DELETE",
-     "url": "https://admin.googleapis.com/admin/directory/v1/groups/sales@relay-TAG.example/members/member@relay-TAG.example",
+     "url": "https://admin.googleapis.com/admin/directory/v1/groups/sales@relay-TAG.example/members/100000000000000000003",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.group.member"
     }
@@ -2032,6 +2227,10 @@
      "target_id": "admin/directory/v1/groups/sales@relay-TAG.example/members/member@relay-TAG.example",
      "target_name": "DELETE admin/directory/v1/groups/sales@relay-TAG.example/members/member@relay-TAG.example",
      "outcome": "success",
+     "sent_path": "admin/directory/v1/groups/sales@relay-TAG.example/members/100000000000000000003",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0
     }
@@ -2910,6 +3109,12 @@
      "scopes": "admin.directory.device.mobile"
     },
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
      "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/phone-1/action",
      "subject": "workspace-admin@relay-TAG.example",
@@ -2937,6 +3142,9 @@
      "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/phone-1/action",
      "target_name": "POST admin/directory/v1/customer/my_customer/devices/mobile/phone-1/action",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 104
     }
@@ -2952,6 +3160,12 @@
      "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.device.mobile"
+    },
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
     },
     {
      "method": "DELETE",
@@ -2976,6 +3190,9 @@
      "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
      "target_name": "DELETE admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0
     }
@@ -3247,6 +3464,12 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
      "url": "https://licensing.googleapis.com/apps/licensing/v1/product/Google-Apps/sku/1010020020/user",
      "subject": "workspace-admin@relay-TAG.example",
@@ -3274,6 +3497,9 @@
      "target_id": "apps/licensing/v1/product/Google-Apps/sku/1010020020/user",
      "target_name": "POST apps/licensing/v1/product/Google-Apps/sku/1010020020/user",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 92
     }
@@ -3287,6 +3513,12 @@
     "asked": "PATCH apps/licensing/v1/product/Google-Apps/sku/1010020020/user/member%40relay-TAG.example"
    },
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
     {
      "method": "PATCH",
      "url": "https://licensing.googleapis.com/apps/licensing/v1/product/Google-Apps/sku/1010020020/user/member%40relay-TAG.example",
@@ -3315,6 +3547,9 @@
      "target_id": "apps/licensing/v1/product/Google-Apps/sku/1010020020/user/member%40relay-TAG.example",
      "target_name": "PATCH apps/licensing/v1/product/Google-Apps/sku/1010020020/user/member%40relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 125
     }
@@ -3411,6 +3646,12 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
      "url": "https://gmail.googleapis.com/gmail/v1/users/member%40relay-TAG.example/settings/delegates",
      "subject": "member@relay-TAG.example",
@@ -3439,6 +3680,9 @@
      "target_id": "gmail/v1/users/member%40relay-TAG.example/settings/delegates",
      "target_name": "POST gmail/v1/users/member%40relay-TAG.example/settings/delegates as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 100,
      "impersonated_subject": "member@relay-TAG.example"
@@ -3451,6 +3695,12 @@
    "status": 204,
    "body": {},
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
     {
      "method": "DELETE",
      "url": "https://gmail.googleapis.com/gmail/v1/users/member%40relay-TAG.example/settings/delegates/unsynced%40relay-TAG.example",
@@ -3475,6 +3725,9 @@
      "target_id": "gmail/v1/users/member%40relay-TAG.example/settings/delegates/unsynced%40relay-TAG.example",
      "target_name": "DELETE gmail/v1/users/member%40relay-TAG.example/settings/delegates/unsynced%40relay-TAG.example as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0,
      "impersonated_subject": "member@relay-TAG.example"
@@ -3527,6 +3780,12 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "PUT",
      "url": "https://gmail.googleapis.com/gmail/v1/users/me/settings/vacation",
      "subject": "member@relay-TAG.example",
@@ -3557,6 +3816,9 @@
      "target_id": "gmail/v1/users/me/settings/vacation",
      "target_name": "PUT gmail/v1/users/me/settings/vacation as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 69,
      "impersonated_subject": "member@relay-TAG.example"
@@ -3626,6 +3888,12 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "PATCH",
      "url": "https://gmail.googleapis.com/gmail/v1/users/member%40relay-TAG.example/settings/sendAs/member%40relay-TAG.example",
      "subject": "member@relay-TAG.example",
@@ -3654,6 +3922,9 @@
      "target_id": "gmail/v1/users/member%40relay-TAG.example/settings/sendAs/member%40relay-TAG.example",
      "target_name": "PATCH gmail/v1/users/member%40relay-TAG.example/settings/sendAs/member%40relay-TAG.example as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 130,
      "impersonated_subject": "member@relay-TAG.example"
@@ -3748,6 +4019,12 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
      "url": "https://gmail.googleapis.com/gmail/v1/users/member%40relay-TAG.example/messages/import?internalDateSource=dateHeader&neverMarkSpam=true",
      "subject": "member@relay-TAG.example",
@@ -3779,6 +4056,9 @@
      "target_id": "gmail/v1/users/member%40relay-TAG.example/messages/import",
      "target_name": "POST gmail/v1/users/member%40relay-TAG.example/messages/import as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 97,
      "impersonated_subject": "member@relay-TAG.example"
@@ -3945,6 +4225,12 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
      "url": "https://www.googleapis.com/calendar/v3/calendars/member%40relay-TAG.example/acl",
      "subject": "member@relay-TAG.example",
@@ -3981,6 +4267,9 @@
      "target_id": "calendar/v3/calendars/member%40relay-TAG.example/acl",
      "target_name": "POST calendar/v3/calendars/member%40relay-TAG.example/acl as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 92,
      "impersonated_subject": "member@relay-TAG.example"
@@ -3993,6 +4282,12 @@
    "status": 204,
    "body": {},
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
     {
      "method": "DELETE",
      "url": "https://www.googleapis.com/calendar/v3/calendars/member%40relay-TAG.example/acl/user%3Aunsynced%40relay-TAG.example",
@@ -4017,6 +4312,9 @@
      "target_id": "calendar/v3/calendars/member%40relay-TAG.example/acl/user%3Aunsynced%40relay-TAG.example",
      "target_name": "DELETE calendar/v3/calendars/member%40relay-TAG.example/acl/user%3Aunsynced%40relay-TAG.example as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0,
      "impersonated_subject": "member@relay-TAG.example"
@@ -4075,6 +4373,12 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "PATCH",
      "url": "https://www.googleapis.com/calendar/v3/calendars/member%40relay-TAG.example/events/event-1?sendUpdates=all",
      "subject": "member@relay-TAG.example",
@@ -4105,6 +4409,9 @@
      "target_id": "calendar/v3/calendars/member%40relay-TAG.example/events/event-1",
      "target_name": "PATCH calendar/v3/calendars/member%40relay-TAG.example/events/event-1 as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 104,
      "impersonated_subject": "member@relay-TAG.example"
@@ -4243,6 +4550,12 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "POST",
      "url": "https://www.googleapis.com/drive/v3/files/file-1/permissions?transferOwnership=true",
      "subject": "member@relay-TAG.example",
@@ -4277,6 +4590,9 @@
      "target_id": "drive/v3/files/file-1/permissions",
      "target_name": "POST drive/v3/files/file-1/permissions as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 68,
      "impersonated_subject": "member@relay-TAG.example"
@@ -4958,8 +5274,12 @@
    "body": {},
    "sent": [
     {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/member%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
      "method": "PATCH",
-     "url": "https://graph.microsoft.com/v1.0/users/member@relay-TAG.example",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003",
      "body": {
       "accountEnabled": false
      }
@@ -4983,6 +5303,10 @@
      "target_id": "v1.0/users/member@relay-TAG.example",
      "target_name": "PATCH v1.0/users/member@relay-TAG.example",
      "outcome": "success",
+     "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000003",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0
     }
@@ -4994,8 +5318,12 @@
    "body": {},
    "sent": [
     {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/member%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
      "method": "PATCH",
-     "url": "https://graph.microsoft.com/v1.0/users/member@relay-TAG.example",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003",
      "body": {
       "accountEnabled": true
      }
@@ -5019,6 +5347,10 @@
      "target_id": "v1.0/users/member@relay-TAG.example",
      "target_name": "PATCH v1.0/users/member@relay-TAG.example",
      "outcome": "success",
+     "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000003",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0
     }
@@ -5193,12 +5525,16 @@
    "call": "microsoft/graph POST v1.0/users/{ms.member}/assignLicense",
    "status": 200,
    "body": {
-    "asked": "POST users/member@relay-TAG.example/assignLicense"
+    "asked": "POST users/00000000-0000-4000-8000-000000000003/assignLicense"
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/member%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
      "method": "POST",
-     "url": "https://graph.microsoft.com/v1.0/users/member@relay-TAG.example/assignLicense",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/assignLicense",
      "body": {
       "addLicenses": [
        {
@@ -5232,8 +5568,12 @@
      "target_id": "v1.0/users/member@relay-TAG.example/assignLicense",
      "target_name": "POST v1.0/users/member@relay-TAG.example/assignLicense",
      "outcome": "success",
+     "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000003/assignLicense",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 66
+     "response_bytes": 73
     }
    ]
   },
@@ -5382,8 +5722,12 @@
    "body": {},
    "sent": [
     {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/member%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
      "method": "PATCH",
-     "url": "https://graph.microsoft.com/v1.0/users/member@relay-TAG.example/mailboxSettings",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/mailboxSettings",
      "body": {
       "timeZone": "UTC"
      }
@@ -5407,6 +5751,10 @@
      "target_id": "v1.0/users/member@relay-TAG.example/mailboxSettings",
      "target_name": "PATCH v1.0/users/member@relay-TAG.example/mailboxSettings",
      "outcome": "success",
+     "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000003/mailboxSettings",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0
     }
@@ -5416,12 +5764,16 @@
    "call": "microsoft/graph POST v1.0/users/{ms.member}/calendars",
    "status": 200,
    "body": {
-    "asked": "POST users/member@relay-TAG.example/calendars"
+    "asked": "POST users/00000000-0000-4000-8000-000000000003/calendars"
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/member%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
      "method": "POST",
-     "url": "https://graph.microsoft.com/v1.0/users/member@relay-TAG.example/calendars",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/calendars",
      "body": {
       "name": "Leave"
      }
@@ -5445,8 +5797,12 @@
      "target_id": "v1.0/users/member@relay-TAG.example/calendars",
      "target_name": "POST v1.0/users/member@relay-TAG.example/calendars",
      "outcome": "success",
+     "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000003/calendars",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 62
+     "response_bytes": 69
     }
    ]
   },
@@ -5496,8 +5852,12 @@
    "body": {},
    "sent": [
     {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/leaver%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
      "method": "DELETE",
-     "url": "https://graph.microsoft.com/v1.0/users/leaver@relay-TAG.example"
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000005"
     }
    ],
    "audit": [
@@ -5516,6 +5876,10 @@
      "target_id": "v1.0/users/leaver@relay-TAG.example",
      "target_name": "DELETE v1.0/users/leaver@relay-TAG.example",
      "outcome": "success",
+     "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000005",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000005"
+     ],
      "status_code": 204,
      "response_bytes": 0
     }
@@ -6699,12 +7063,16 @@
    "call": "microsoft/graph POST v1.0/users/{ms.member}/drive/root/children",
    "status": 200,
    "body": {
-    "asked": "POST users/member@relay-TAG.example/drive/root/children"
+    "asked": "POST users/00000000-0000-4000-8000-000000000003/drive/root/children"
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/member%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
      "method": "POST",
-     "url": "https://graph.microsoft.com/v1.0/users/member@relay-TAG.example/drive/root/children",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/drive/root/children",
      "body": {
       "name": "Reports",
       "folder": {}
@@ -6730,8 +7098,12 @@
      "target_id": "v1.0/users/member@relay-TAG.example/drive/root/children",
      "target_name": "POST v1.0/users/member@relay-TAG.example/drive/root/children",
      "outcome": "success",
+     "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000003/drive/root/children",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 72
+     "response_bytes": 79
     }
    ]
   },
@@ -6741,8 +7113,12 @@
    "body": {},
    "sent": [
     {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/member%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
      "method": "PUT",
-     "url": "https://graph.microsoft.com/v1.0/users/member@relay-TAG.example/drive/root:/Owners/list.json:/content",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/drive/root:/Owners/list.json:/content",
      "body": {
       "rows": 1
      }
@@ -6766,6 +7142,10 @@
      "target_id": "v1.0/users/member@relay-TAG.example/drive/root:/Owners/list.json:/content",
      "target_name": "PUT v1.0/users/member@relay-TAG.example/drive/root:/Owners/list.json:/content",
      "outcome": "success",
+     "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000003/drive/root:/Owners/list.json:/content",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000003"
+     ],
      "status_code": 204,
      "response_bytes": 0
     }

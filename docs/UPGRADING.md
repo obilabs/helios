@@ -177,10 +177,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `/sites/{id}` rather than `/sites/{host}:/{path}`, and
     `/drives/{id}/items/{id}` rather than a sharing link (`/shares`).
     Use `/users/{id}` for someone's mail, not `/admin/exchange/mailboxes`.
-  - An account Helios has not synced is read from Google or Microsoft before it
-    is changed, and the change is sent to its id. The audit entry has the
-    address you wrote and, in `sent_path` and `account_ids`, what was sent. When
-    that read fails the answer is 502 `lookup_failed` and nothing was changed.
+  - An account named by an address, or that Helios has not synced, is read from
+    Google or Microsoft before it is changed, and the change is sent to its id
+    where the vendor takes one. A synced account named by its id is not read, so
+    a script that makes many changes is quicker with ids. The audit entry has
+    the address you wrote and, in `sent_path` and `account_ids`, what was sent.
+    When that read fails the answer is 502 `lookup_failed`; when the address is
+    another account's now than the one Helios has for it, 409 `address_moved`:
+    run a directory sync, or use the id. Nothing was changed in either case.
   - One call names at most 200 accounts, Microsoft's own limit for adding Teams
     members. Send a longer list in several calls; more answers 400 `refused_shape`.
   - Suspending, archiving or deleting the account Helios connects to Google with

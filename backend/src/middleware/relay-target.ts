@@ -2,11 +2,13 @@
  * The target rule (lib/account-guard.ts) for a relayed call, asked about the
  * accounts relay-reading.ts found in it and the one Google acts as.
  *
- * Helios knows an account it has linked to a person. One it does not know is
- * read at the vendor before a change: the rule is asked about the id and
- * every address the vendor answers with, and the change is sent to that id
- * where the vendor takes one. When the vendor has no such account its own
- * answer goes back to the caller; when it cannot be read, nothing is sent.
+ * An account named by the id Helios has linked to a person is known. One named
+ * by an address, or that Helios does not know, is read at the vendor once
+ * before a change: the rule is asked about the id and every address the vendor
+ * answers with, and the change is sent to that id where the vendor takes one.
+ * When the address is now another account's than the one Helios has for it, or
+ * the account cannot be read, nothing is sent; when the vendor has no such
+ * account its own answer goes back to the caller.
  */
 import { checkProxyTargets, linkedAccounts } from '../lib/account-guard.js';
 import { inParallel } from '../lib/in-parallel.js';
@@ -114,21 +116,23 @@ export async function decideRelayed(
     if (!readable || (nobodys ? !free && owners.length === 0 : !holds.some((field) => fieldAt(data, field) !== undefined))) {
       return unreadable(readable ? 'the answer does not say' : `it answered ${answer.status}`);
     }
-    for (const key of owners) {
-      const no = await refused([key], false);
-      if (no) return no;
-      ask({ key, kind: 'member' });
-    }
+    const no = await refused(owners, false);
+    if (no) return no;
+    // Its id is enough to find an account by.
+    const byId = owners.filter((key) => (google ? asGoogleAccountId(key) : asMicrosoftAccountId(key)));
+    for (const key of byId.length > 0 ? byId : owners) ask({ key, kind: 'member' });
   }
 
-  // Whether an account is the one Helios connects with is asked of Google each
-  // time, and the address an account has before it is given one. The others
-  // are read when Helios does not know them.
+  // A linked account named by its id needs no reading, except to tell whether it
+  // is the one Helios connects with, and which address it has before it is given
+  // another. Nor does the account Helios itself connects as.
   const linked = await linkedAccounts(organizationId, vendor.source, asked.map(({ key }) => key));
+  const linkedTo = (key: string) => linked.get(key.toLowerCase());
+  const isKnown = ({ account, key }: Asked) => linkedTo(key)?.includes(key.toLowerCase()) || (account.key === null && !google?.actingAs && !!linkedTo(key));
   const isRemoved = (a: Asked) => a.removesAccess && !!google;
   const isRenamed = (a: Asked) => reading.names.length > 0 && a.account === reading.accounts[0];
   const toRead = asked.filter((a) => (a.account.kind !== 'calendar' || (a.key.includes('@') && !CALENDARS.test(a.key)))
-    && (isRemoved(a) || isRenamed(a) || !linked.has(a.key.toLowerCase())));
+    && (isRemoved(a) || isRenamed(a) || !isKnown(a)));
   const connected = toRead.find((a) => isRemoved(a) && a.key.toLowerCase() === google!.adminEmail.toLowerCase());
   if (connected) return theAdmin(connected.key, [connected.key], google!.adminEmail)!;
 
@@ -151,7 +155,14 @@ export async function decideRelayed(
   const found: Array<{ a: Asked; read: Lookup & { found: 'yes' } }> = [];
   for (const a of toRead) {
     const read = await readOf(a);
-    if (read.found === 'yes') { found.push({ a, read }); continue; }
+    if (read.found === 'yes') {
+      if (linkedTo(a.key)?.includes(read.id.toLowerCase()) === false) {
+        return { ok: false, status: 409, code: 'address_moved', reason: 'address-moved',
+          message: `In ${vendorName} this address is now another account's than the one Helios has for it. Run a directory sync, or name the account by its id.` };
+      }
+      found.push({ a, read });
+      continue;
+    }
     // Someone elsewhere, a group or a device can be a member; an account the call is about has to be there.
     if (a.account.kind === 'member' || a.account.kind === 'calendar' || reading.family?.mayBeGone) continue;
     if (read.found !== 'unread' && read.answer) return notThere(read.answer);

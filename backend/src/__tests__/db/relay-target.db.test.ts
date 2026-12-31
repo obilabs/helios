@@ -139,8 +139,9 @@ run('Relayed calls and the target rule (real database)', () => {
       expect(went(m)).toEqual([`GET v1.0/users/${colleague}`, 'POST v1.0/groups/g1/members/$ref']);
       expect(m.sent[1]!.body).toEqual({ '@odata.id': `https://graph.microsoft.com/v1.0/directoryObjects/${member.microsoft}` });
     });
-    it('one it knows is not read, and a read never is', async () => {
-      expect(went(await google(admin, `PATCH ${DIR}/users/${member.email}`, { orgUnitPath: '/' }))).toEqual([`PATCH ${DIR}/users/${member.email}`]);
+    it('one named by the id Helios has linked is not read, and a read never is', async () => {
+      expect(went(await google(admin, `PATCH ${DIR}/users/${member.google}`, { orgUnitPath: '/' }))).toEqual([`PATCH ${DIR}/users/${member.google}`]);
+      expect(went(await graph(admin, `PATCH v1.0/users/${member.microsoft.toUpperCase()}`, { department: 'x' }))).toEqual([`PATCH v1.0/users/${member.microsoft.toUpperCase()}`]);
       expect(went(await google(admin, `GET ${DIR}/users/${colleague}`))).toEqual([`GET ${DIR}/users/${colleague}`]);
     });
     it('an address the vendor accepts as an address only stays as typed', async () => {
@@ -180,6 +181,70 @@ run('Relayed calls and the target rule (real database)', () => {
       forgetAllowedImpersonationDomains(relay.org);
       expect(answer(await add())).toEqual([502, 'lookup_failed']);
       forgetAllowedImpersonationDomains(relay.org);
+    });
+  });
+
+  describe('a linked account named by an address', () => {
+    let leaver: RelayPerson;
+    /** The leaver's address is given to someone else at both vendors; Helios has not read that yet. */
+    const giveAway = (to: { google: string; microsoft: string }) => {
+      const g = relay.vendors.google.find((u) => u.id === leaver.google)!;
+      const m = relay.vendors.microsoft.find((u) => u.id === leaver.microsoft)!;
+      g.primaryEmail = m.userPrincipalName = `former-${leaver.email}`;
+      relay.vendors.google.find((u) => u.id === to.google)!.aliases.push(leaver.email);
+      relay.vendors.microsoft.find((u) => u.id === to.microsoft)!.userPrincipalName = leaver.email;
+    };
+    beforeEach(async () => { leaver = await relay.person(`leaver-${Math.random().toString(36).slice(2)}`); });
+
+    it('is read once, and the change is sent to its id where the vendor takes one', async () => {
+      const g = await google(admin, `DELETE ${DIR}/users/${leaver.email}/aliases/x@${relay.domain}`);
+      expect(went(g)).toEqual([`GET ${DIR}/users/${leaver.email}`, `DELETE ${DIR}/users/${leaver.google}/aliases/x@${relay.domain}`]);
+      expect(last(g)).toMatchObject({ account_ids: [leaver.google] });
+      expect(went(await google(admin, `GET ${DIR}/users/${leaver.email}/verificationCodes`))).toEqual([`GET ${DIR}/users/${leaver.email}`, `GET ${DIR}/users/${leaver.google}/verificationCodes`]);
+      expect(went(await graph(admin, `PATCH v1.0/users/${leaver.upn}`, { accountEnabled: false }))).toEqual([`GET v1.0/users/${leaver.upn}`, `PATCH v1.0/users/${leaver.microsoft}`]);
+      // Gmail takes the address: the one that was read. Acting as someone and naming them is one reading.
+      const mail = `gmail/v1/users/${leaver.email}/settings/vacation`;
+      expect(went(await google(admin, `PUT ${mail}`, {}, leaver.email))).toEqual([`GET ${DIR}/users/${leaver.email}`, `PUT ${mail}`]);
+    });
+
+    it('is not changed when the address is another account\'s now, whoever has it', async () => {
+      const other = relay.atVendors(`next-${leaver.id}`);
+      giveAway(other);
+      const calls = async () => [
+        await google(admin, `PATCH ${DIR}/users/${leaver.email}`, { suspended: true }), await google(admin, `PUT ${DIR}/users/${leaver.email}`, { password: 'a-long-word' }),
+        await google(admin, `GET ${DIR}/users/${leaver.email}/verificationCodes`), await google(admin, `PUT gmail/v1/users/me/settings/vacation`, {}, leaver.email),
+        await google(admin, `POST ${DIR}/groups/team@${relay.domain}/members`, { email: leaver.email }),
+        await google(admin, 'POST apps/licensing/v1/product/p/sku/s/user', { userId: leaver.email }),
+        await graph(admin, `PATCH v1.0/users/${leaver.upn}`, { accountEnabled: false }), await graph(admin, `DELETE v1.0/users/${leaver.upn}`),
+        await graph(admin, 'POST v1.0/teams/t1/members', { 'user@odata.bind': `https://graph.microsoft.com/v1.0/users('${leaver.upn}')` }),
+      ];
+      for (const r of await calls()) {
+        expect([answer(r), changes(r), r.sent.length]).toEqual([[409, 'address_moved'], [], 1]);
+        expect(r.body.error.message).toContain('directory sync');
+        expect(last(r)).toMatchObject({ outcome: 'failure', status_code: 409, error: 'address-moved' });
+      }
+      // By its id it is the account Helios has.
+      expect((await google(admin, `PATCH ${DIR}/users/${leaver.google}`, { suspended: true })).status).toBe(200);
+      expect((await graph(admin, `PATCH v1.0/users/${leaver.microsoft}`, { accountEnabled: false })).status).toBe(204);
+    });
+
+    it('nobody has the address any more: the vendor\'s answer', async () => {
+      relay.vendors.google.find((u) => u.id === leaver.google)!.primaryEmail = `former-${leaver.email}`;
+      const r = await google(admin, `PATCH ${DIR}/users/${leaver.email}`, { suspended: true });
+      expect([r.status, changes(r)]).toEqual([404, []]);
+    });
+
+    it('the account Helios connects to Google as is not read for a change made as it', async () => {
+      await connectAs(leaver.email);
+      expect(went(await google(admin, 'POST drive/v3/files', {}))).toEqual(['POST drive/v3/files']);
+    });
+
+    it('something is judged as its holder\'s by the id, and by an address only without one', async () => {
+      relay.vendors.instead.push({ when: /^GET .*members\/m-1$/, answer: { status: 200, data: { id: 'm-1', userId: leaver.microsoft, email: `other-${leaver.email}` } } });
+      expect(went(await graph(admin, 'DELETE v1.0/teams/t1/members/m-1'))).toEqual(['GET v1.0/teams/t1/members/m-1', 'DELETE v1.0/teams/t1/members/m-1']);
+      relay.vendors.mobile.set('leaver-phone', [leaver.email]);
+      const phone = `${DIR}/customer/my_customer/devices/mobile/leaver-phone`;
+      expect(went(await google(admin, `DELETE ${phone}`))).toEqual([`GET ${phone}`, `GET ${DIR}/users/${leaver.email}`, `DELETE ${phone}`]);
     });
   });
 
