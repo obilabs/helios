@@ -119,7 +119,7 @@ jobs:
                 'public_assets','onboarding_requests','relay_config','relay_rules',
                 'group_scenarios','group_scenario_builtin_state','app_access_events','app_access_pull_state',
                 'app_access_policy_state','google_scope_grants','google_api_status','login_activity','login_activity_pull_state',
-                'helios_audit_reviews','helios_erased_people','training_requirements','training_completions',
+                'helios_audit_reviews','helios_erased_people','helios_erased_names','helios_erased_files','helios_person_holds','training_requirements','training_completions',
                 'training_webhook_endpoints','training_webhook_deliveries','platform_licenses','connected_apps'
               ]) AS t
              WHERE NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = t);
