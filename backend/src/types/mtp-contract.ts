@@ -18,9 +18,12 @@ import { z } from 'zod';
  *   403 { kind: 'insufficient_scope' }                 pairing lacks the action's scope (e.g. people:offboard)
  *   403 { kind: 'revoked', revoked: true, revoked_at } authoritative revocation (D6/g12)
  *   403 { kind: 'not_paired' }                         unbound key on a non-handshake endpoint
+ *   403 { kind: 'target_refused' }                     the pairing may not offboard this person
  *   404 { kind: 'user_not_found' }                     offboard target not in this organization
  *   409 { kind: 'already_paired' }                     handshake on an already-bound key
  *   410 { kind: 'window_closed' }                      handshake after the 15-min window
+ *   502 { kind: 'drive_transfer_failed' }              the Drive transfer failed or is not confirmed; `message` says what was done to the account
+ *   502 { kind: 'workspace_error' }                    Google Workspace did not carry out the action
  */
 
 export const MTP_API_VERSION = '1';

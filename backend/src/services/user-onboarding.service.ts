@@ -15,6 +15,7 @@ import { addGroupMember, peopleByEmail } from '../lib/group-members.js';
 import { createPerson, upsertPlatformAccount } from '../lib/person-store.js';
 import { createAccount, setPasswordHash, settleNewAccount } from '../lib/accounts.js';
 import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
+import { assertTemplateNotWaitedFor } from '../lib/template-waiting.js';
 import { SHARED_DRIVE_NAMES, retiredStoredName } from '../lib/lifecycle-names.js';
 import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
@@ -301,9 +302,10 @@ class UserOnboardingService {
   }
 
   /**
-   * Delete an onboarding template
+   * Delete an onboarding template; TemplateInUseError when something still needs it.
    */
   async deleteTemplate(id: string): Promise<boolean> {
+    await assertTemplateNotWaitedFor(id);
     const result = await db.query(
       'DELETE FROM onboarding_templates WHERE id = $1',
       [id]

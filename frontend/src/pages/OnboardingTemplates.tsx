@@ -99,11 +99,12 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
       await deleteTemplate('onboarding', templateId);
 
       setTemplates((prev) => prev.filter((t) => t.id !== templateId));
-      setShowDeleteModal(null);
     } catch (err: any) {
       console.error('Error deleting template:', err);
       setError(err.message);
     } finally {
+      // The reason of a refusal is on the page, behind the dialog.
+      setShowDeleteModal(null);
       setDeleteLoading(false);
     }
   };

@@ -41,17 +41,19 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 type GwResult = { success: boolean; error?: string };
 const mockSuspendUser = jest.fn<(organizationId: string, googleId: string) => Promise<GwResult>>();
 const mockDeleteUser = jest.fn<(organizationId: string, googleId: string) => Promise<GwResult>>();
-const mockTransferDriveOwnership = jest.fn<
-  (organizationId: string, fromEmail: string, toEmail: string) => Promise<GwResult>
->();
+const mockTransferDrive = jest.fn();
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: {
     suspendUser: mockSuspendUser,
     deleteUser: mockDeleteUser,
-    transferDriveOwnership: mockTransferDriveOwnership,
   },
   GoogleWorkspaceService: class {},
 }));
+jest.unstable_mockModule('../services/user-offboarding.service.js', () => ({
+  userOffboardingService: { transferDrive: mockTransferDrive },
+  PartlyDoneError: class extends Error {},
+}));
+jest.unstable_mockModule('../lib/mailbox-account.js', () => ({ accountNamed: jest.fn() }));
 
 const mockAuditLog = jest.fn<(entry: Record<string, unknown>) => Promise<string>>();
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
@@ -140,7 +142,7 @@ beforeEach(() => {
   mockQuery.mockReset();
   mockSuspendUser.mockReset();
   mockDeleteUser.mockReset();
-  mockTransferDriveOwnership.mockReset();
+  mockTransferDrive.mockReset();
   mockAuditLog.mockReset();
   mockRevokePairing.mockReset();
 
@@ -196,7 +198,7 @@ describe('successful self-revoke', () => {
 // ---------------------------------------------------------------------------
 
 describe('D5 invariant: no Google Workspace touch', () => {
-  it('never calls suspendUser / deleteUser / transferDriveOwnership', async () => {
+  it('never calls suspendUser / deleteUser / transferDrive', async () => {
     const res = await revoke(buildApp());
 
     expect(res.status).toBe(200);
@@ -205,7 +207,7 @@ describe('D5 invariant: no Google Workspace touch', () => {
     // "revoke access → mass-suspend real accounts" coupling is forbidden.
     expect(mockSuspendUser).not.toHaveBeenCalled();
     expect(mockDeleteUser).not.toHaveBeenCalled();
-    expect(mockTransferDriveOwnership).not.toHaveBeenCalled();
+    expect(mockTransferDrive).not.toHaveBeenCalled();
   });
 });
 

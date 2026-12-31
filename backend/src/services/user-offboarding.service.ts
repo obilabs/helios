@@ -11,6 +11,7 @@ import { JWT } from 'google-auth-library';
 import { userClient } from '../lib/google-delegation-subject.js';
 import { db } from '../database/connection.js';
 import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
+import { assertTemplateNotWaitedFor } from '../lib/template-waiting.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { logger } from '../utils/logger.js';
 import { orgPolicyService } from './org-policy.service.js';
@@ -68,11 +69,21 @@ import { MADE_ACTIVE, RESTORED } from '../lib/unfinished-offboardings.js';
 import { readAllPages } from '../lib/list-paging.js';
 
 /** A step that did part of what was asked: failed, and not worth running everything again for. */
-class PartlyDoneError extends Error {
+export class PartlyDoneError extends Error {
   /** `details`: for the step's log row. */
   constructor(message: string, readonly details?: Record<string, unknown>) {
     super(message);
   }
+}
+
+/** A transfer Google has. `transfer_confirmed`: Google says that every part of it is complete. */
+export interface TransferOutcome {
+  transferred: true;
+  transfer_id: string | null;
+  application_ids: string[];
+  transfer_status: string;
+  transfer_confirmed: boolean;
+  application_statuses: Array<{ application_id: string; status: string }>;
 }
 
 /** On the row of a step that must not be done a second time, though it failed. */
@@ -126,7 +137,7 @@ const NO_MICROSOFT_CONNECTION =
 const DONE_EARLIER = 'Done by an earlier try of this scheduled offboarding, so it was not repeated.';
 const DELETED_EARLIER = 'The Google Workspace account was deleted by an earlier try of this scheduled offboarding.';
 const KEPT_IN_HELIOS =
-  'The person was not deleted in Helios: Helios deletes a person together with their Google Workspace account. Delete them in Helios once you know no account is left.';
+  'The person was not deleted in Helios: Helios deletes a person together with their Google Workspace account, or with their Microsoft 365 account when that is the only one. Delete them in Helios once you know no account is left.';
 /** The Licences permission is optional: a snapshot without it is complete for this install, and says what it lacks. */
 const NO_LICENCES_PERMISSION =
   'Licences were not recorded, because Helios does not have the Licences permission in Google. A restore from this snapshot would not put them back.';
@@ -164,13 +175,6 @@ interface ServiceAccountCredentials {
 }
 
 class UserOffboardingService {
-  /**
-   * Whether "delete now" for someone whose only account is a Microsoft 365 one
-   * also deletes the person in Helios, as it does with a Google Workspace
-   * account. The one place this is decided.
-   */
-  deletesPersonWithOnlyMicrosoft = false;
-
   // ==========================================
   // TEMPLATE CRUD OPERATIONS
   // ==========================================
@@ -458,9 +462,10 @@ class UserOffboardingService {
   }
 
   /**
-   * Delete an offboarding template
+   * Delete an offboarding template; TemplateInUseError when something still needs it.
    */
   async deleteTemplate(id: string): Promise<boolean> {
+    await assertTemplateNotWaitedFor(id);
     const result = await db.query(
       'DELETE FROM offboarding_templates WHERE id = $1',
       [id]
@@ -614,7 +619,7 @@ class UserOffboardingService {
         const active = now.status === 'active' || now.status === 'invited';
         const why = now.action === 'cancelled' ? 'This scheduled offboarding was cancelled.'
           : now.status === 'deleted' && before.status !== 'deleted' ? 'The person was removed from Helios while this offboarding was running.'
-          : now.status && now.status !== 'deleted' && earlier.steps.has('delete_account') ? RESTORED
+          : now.status && now.status !== 'deleted' && (earlier.steps.has('delete_account') || earlier.steps.has('delete_helios_account')) ? RESTORED
           // Google's own state, as the last sync recorded it, counts too.
           : away && active || earlier.steps.get('suspend_account')?.status === 'success' && now.google === 'active' ? MADE_ACTIVE
           : null;
@@ -1511,6 +1516,7 @@ class UserOffboardingService {
       if (!(await doneEarlier('m365_offboard'))) {
         stepOrder++;
         const msStart = Date.now();
+        let signInOff = false;
         try {
           // Kept back: the licences stay too, for Microsoft deletes a mailbox some time after its licence goes.
           const removesLicense = !deletes && (config.license_action === 'remove_immediately' ||
@@ -1541,7 +1547,7 @@ class UserOffboardingService {
             // the requested account delete, which is the operation of record.
             const subErrors: string[] = [];
             if (suspends) {
-              try { await microsoftGraphService.disableUser(microsoftId); }
+              try { await microsoftGraphService.disableUser(microsoftId); signInOff = true; }
               catch (e: any) { subErrors.push(`disable: ${e.message}`); }
             }
             // Skip license removal entirely when deleting — Graph strips direct
@@ -1555,6 +1561,8 @@ class UserOffboardingService {
               } catch (e: any) { subErrors.push(`removeLicense: ${e.message}`); }
             }
             if (deletes && !keptBack) {
+              // The calls above take a while too.
+              await stopIfOver();
               try { await microsoftGraphService.deleteUser(microsoftId); }
               catch (e: any) { subErrors.push(`delete: ${e.message}`); }
             }
@@ -1573,6 +1581,12 @@ class UserOffboardingService {
             result.stepsCompleted.push('m365_offboard');
           }
         } catch (error: any) {
+          if (error instanceof StoppedError) {
+            await lifecycleLogService.logFailure(organizationId, 'offboard', 'm365_offboard',
+              `The Microsoft 365 account was not deleted.${signInOff ? ' Sign-in to it had been turned off already.' : ''}`,
+              { ...logOptions, stepOrder, durationMs: Date.now() - msStart });
+            throw error;
+          }
           result.errors.push(`Failed M365 offboard: ${error.message}`);
           await lifecycleLogService.logFailure(
             organizationId, 'offboard', 'm365_offboard', error,
@@ -1592,12 +1606,26 @@ class UserOffboardingService {
         // Reported, not repeated.
       } else if (deletes && !google) {
         await accountStepWithoutGoogle('delete_account');
-        const onlyMicrosoft = microsoftOnly && result.stepsCompleted.includes('m365_offboard');
-        if (onlyMicrosoft && this.deletesPersonWithOnlyMicrosoft) {
-          await this.updateHeliosUserStatus(config.person_id, 'deleted', options.triggeredByUserId || null);
+        // Their only account was the Microsoft 365 one, and Microsoft has
+        // deleted it, in this try or an earlier one: the person goes too.
+        const microsoftDeleted = microsoftOnly && !googleSide.failed
+          && (result.stepsCompleted.includes('m365_offboard') || earlier.steps.get('m365_offboard')?.status === 'success');
+        if (await doneEarlier('delete_helios_account')) {
+          // Reported, not repeated.
+        } else if (microsoftDeleted) {
+          await stopIfOver();
           stepOrder++;
-          await lifecycleLogService.logSuccess(organizationId, 'offboard', 'delete_helios_account', { ...logOptions, stepOrder });
-          result.stepsCompleted.push('delete_helios_account');
+          const personStart = Date.now();
+          try {
+            await this.updateHeliosUserStatus(config.person_id, 'deleted', options.triggeredByUserId || null);
+            if ((await this.standing(organizationId, logOptions.userId)).status !== 'deleted') throw new Error('Helios kept the person');
+            await lifecycleLogService.logSuccess(organizationId, 'offboard', 'delete_helios_account', { ...logOptions, stepOrder, durationMs: Date.now() - personStart });
+            result.stepsCompleted.push('delete_helios_account');
+          } catch (error: any) {
+            result.errors.push(`The Microsoft 365 account was deleted, but the person was not deleted in Helios: ${error.message}`);
+            await lifecycleLogService.logFailure(organizationId, 'offboard', 'delete_helios_account', error, { ...logOptions, stepOrder, durationMs: Date.now() - personStart });
+            failedStep('delete_helios_account', error);
+          }
         } else {
           await skipWithReason('delete_helios_account', KEPT_IN_HELIOS);
           result.errors.push(KEPT_IN_HELIOS);
@@ -1674,6 +1702,8 @@ class UserOffboardingService {
       result.final = partlyDone.size > 0 && result.stepsFailed.every((s) => partlyDone.has(s) || s === 'resolve_account');
       // The Google account is gone: another try could only do something at Microsoft.
       if (result.stepsCompleted.includes('delete_account') && !result.stepsFailed.includes('m365_offboard')) result.final = true;
+      // Their only account and the person are gone.
+      if (result.stepsCompleted.includes('delete_helios_account')) result.final = true;
 
     } catch (error: any) {
       if (error instanceof StoppedError) {
@@ -1742,6 +1772,7 @@ class UserOffboardingService {
         stepsCompleted: [],
         stepsFailed: ['validate_config'],
         stepsSkipped: [],
+        final: true,
       };
     }
 
@@ -2190,11 +2221,40 @@ class UserOffboardingService {
       throw new Error(`The account of the person who gets the files could not be used, so no transfer was asked for: ${answer.message}`);
     }
 
-    const oldOwnerUserId = account.id;
     const newOwnerUserId = linked ?? (await directory.users.get({ userKey: newOwnerEmail })).data.id;
     if (!newOwnerUserId) {
       throw new Error('Could not resolve the new owner\'s Google user ID for Drive transfer');
     }
+    const asked = await this.askForTransfer(datatransfer, account, newOwnerUserId, { withCalendar: !!config.calendar_transfer_meeting_ownership && withCalendar });
+    return { action: config.drive_action, new_owner_email: newOwnerEmail, ...asked };
+  }
+
+  /**
+   * Transfer the Drive files of an account and wait for Google to confirm it,
+   * at most `maxWaitMs`. For a request that offboards someone without a run:
+   * `transfer_confirmed` alone says that the account may be deleted.
+   */
+  async transferDrive(organizationId: string, from: GoogleAccount, to: GoogleAccountId, maxWaitMs: number): Promise<TransferOutcome> {
+    const credentials = await this.getCredentials(organizationId);
+    if (!credentials) throw new Error('Google Workspace not configured');
+    const adminEmail = await this.getAdminEmail(organizationId);
+    if (!adminEmail) throw new Error('Admin email not configured');
+    const { datatransfer } = this.createDataTransferClients(credentials, adminEmail);
+    return this.askForTransfer(datatransfer, from, to, { withCalendar: false, maxWaitMs });
+  }
+
+  /**
+   * Asks Google for the transfer and follows it. Throws when Google did not
+   * take it or it failed; `PartlyDoneError` when Google has it and Helios could
+   * not read how it went.
+   */
+  private async askForTransfer(
+    datatransfer: ReturnType<UserOffboardingService['createDataTransferClients']>['datatransfer'],
+    from: GoogleAccount,
+    newOwnerUserId: string,
+    options: { withCalendar: boolean; maxWaitMs?: number }
+  ): Promise<TransferOutcome> {
+    const oldOwnerUserId = from.id;
     if (newOwnerUserId === oldOwnerUserId) {
       throw new Error('The files were to go to the account of the person who is leaving. Choose someone else.');
     }
@@ -2211,7 +2271,7 @@ class UserOffboardingService {
 
     // Fold Calendar into the same transfer when calendar-ownership transfer is
     // requested, so both Drive and Calendar data move to the same successor.
-    if (config.calendar_transfer_meeting_ownership && withCalendar) {
+    if (options.withCalendar) {
       applicationDataTransfers.push({
         applicationId: DATA_TRANSFER_APPLICATION_IDS.calendar,
         applicationTransferParams: [],
@@ -2228,8 +2288,8 @@ class UserOffboardingService {
 
     const applicationIds = applicationDataTransfers.map((a) => a.applicationId);
     logger.info('Data transfer initiated', {
-      from: account.primaryEmail,
-      to: newOwnerEmail,
+      from: from.primaryEmail,
+      to: newOwnerUserId,
       transferId: transferResponse.data.id,
       applicationIds,
     });
@@ -2243,7 +2303,7 @@ class UserOffboardingService {
     // honest state; it is not reported as completed.
     const transferId = transferResponse.data.id ?? null;
     const confirmation = transferId
-      ? await this.awaitTransferCompletion(datatransfer, transferId, applicationIds).catch((error: any) => {
+      ? await this.awaitTransferCompletion(datatransfer, transferId, applicationIds, options.maxWaitMs).catch((error: any) => {
         // Google has the transfer: a second one is not asked for.
         throw new PartlyDoneError(
           `Google accepted the transfer (${transferId}), but Helios could not read whether it finished: ${error.message}. Follow it in the Google Admin console.`,
@@ -2264,9 +2324,7 @@ class UserOffboardingService {
       });
     }
     return {
-      action: config.drive_action,
       transferred: true,
-      new_owner_email: newOwnerEmail,
       transfer_id: transferId,
       application_ids: applicationIds,
       transfer_status: confirmation.status,
@@ -2279,7 +2337,8 @@ class UserOffboardingService {
    * Poll the Data Transfer API until the transfer reports `completed` or
    * `failed`, or the bounded window elapses. Interval / window are env-tunable
    * (HELIOS_TRANSFER_POLL_INTERVAL_MS, HELIOS_TRANSFER_POLL_WINDOW_MS) so tests
-   * and small tenants can shorten them; defaults 5 s / 120 s.
+   * and small tenants can shorten them; defaults 5 s / 120 s. `maxWaitMs`: for a
+   * caller who has less time than the window.
    *
    * Confirmed means that Google says so of the transfer as a whole, of each
    * application asked for (`applicationIds`) and of every other one it lists. An
@@ -2288,11 +2347,12 @@ class UserOffboardingService {
   private async awaitTransferCompletion(
     datatransfer: { transfers: { get: (p: { dataTransferId: string }) => Promise<{ data: any }> } },
     transferId: string,
-    applicationIds: string[]
+    applicationIds: string[],
+    maxWaitMs = Infinity
   ): Promise<{ status: string; confirmed: boolean; applications: Array<{ applicationId: string; status: string }> }> {
     const intervalMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_INTERVAL_MS || '5000', 10));
     const windowMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_WINDOW_MS || '120000', 10));
-    const deadline = Date.now() + windowMs;
+    const deadline = Date.now() + Math.min(windowMs, maxWaitMs);
     const is = (status: string, what: string) => status.toLowerCase() === what;
     for (;;) {
       const res = await datatransfer.transfers.get({ dataTransferId: transferId });
@@ -2308,8 +2368,9 @@ class UserOffboardingService {
       if (is(status, 'completed') && completed.length === applications.length && applicationIds.every((id) => completed.includes(id))) {
         return { status, confirmed: true, applications };
       }
-      if (Date.now() >= deadline) return { status, confirmed: false, applications };
-      await new Promise((r) => setTimeout(r, intervalMs));
+      const left = deadline - Date.now();
+      if (left <= 0) return { status, confirmed: false, applications };
+      await new Promise((r) => setTimeout(r, Math.min(intervalMs, left)));
     }
   }
   /**
