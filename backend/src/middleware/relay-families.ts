@@ -183,7 +183,7 @@ export const GOOGLE_FAMILIES: RelayFamily[] = [
   { path: 'upload/gmail/v1/users/{user}/messages|drafts/**', asSubject: true },
   { path: 'calendar/v3/calendars', asSubject: true },
   { path: 'calendar/v3/calendars/{calendar}/**', reads: true, asSubject: true },
-  { path: 'calendar/v3/users/{user}/**', reads: true, asSubject: true },
+  { path: 'calendar/v3/users/{user}/**', asSubject: true },
   { path: 'calendar/v3/colors' },
   { path: 'calendar/v3/freeBusy', body: ['items[].id'] }, // a read, though it is a POST
   { path: 'calendar/v3/channels/stop', asSubject: true },

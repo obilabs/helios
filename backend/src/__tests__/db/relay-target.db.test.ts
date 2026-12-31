@@ -417,7 +417,7 @@ run('Relayed calls and the target rule (real database)', () => {
     it('shared drives, shared calendars and rooms are read as before, whichever account Helios connects with', async () => {
       await connectAs(owner.email);
       for (const path of ['drive/v3/drives?useDomainAdminAccess=true', 'drive/v3/drives/team', 'drive/v2/teamdrives', 'calendar/v3/colors', 'calendar/v3/calendars/c_1@group.calendar.google.com/events', 'calendar/v3/calendars/c_1%40resource.calendar.google.com/events',
-        'calendar/v3/calendars/en.canadian%23holiday%40group.v.calendar.google.com/events', `${DIR}/users/${owner.google}`, `${DIR}/users/${boss}/aliases`, `${DIR}/users`]) {
+        'calendar/v3/calendars/en.canadian%23holiday%40group.v.calendar.google.com/events', `${DIR}/users/${owner.google}`, `${DIR}/users/${boss}/aliases`, `${DIR}/groups`]) {
         expect(went(await google(admin, `GET ${path}`))).toEqual([`GET ${decodeURIComponent(path.split('?')[0]!)}`]);
       }
       for (const path of ['drive/v3/files/shared', 'drive/v3/files/shared/permissions?supportsAllDrives=true', 'drive/v3/files/team/permissions?useDomainAdminAccess=true', 'drive/v3/files?corpora=drive&driveId=team', 'drive/v3/changes?driveId=team&pageToken=1']) {
