@@ -280,7 +280,7 @@ const refuseOldProfileNames = refuseRetiredNames({
  *       200:
  *         description: "Profile updated: `{ data: { updated: true } }`"
  *       400:
- *         description: "`validation_failed` (field names in `details.fields`), `no_fields`, or an old field name (`invalid_request`); `{ error: { code, message, details? } }`"
+ *         description: "`validation_failed` (field names in `details.fields`), `no_fields`, `email_not_editable` (an administrator changes the address), or an old field name (`invalid_request`); `{ error: { code, message, details? } }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -305,6 +305,10 @@ router.put('/profile', refuseOldProfileNames, async (req: express.Request, res: 
     } = req.body;
     // Shared vocabulary names (VOCABULARY.md), typed so a renamed field cannot be read under its old name.
     const { mobile_phone, work_phone }: PersonContactBody = req.body;
+
+    if (req.body.email !== undefined) {
+      return fail(res, 400, 'email_not_editable', 'You cannot change your own email address here, because you sign in with it. Ask an administrator to change it.');
+    }
 
     const fields: PersonFields = {};
     if (firstName !== undefined) fields.first_name = firstName;

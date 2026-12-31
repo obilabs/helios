@@ -162,7 +162,7 @@ describe('deleting a person with a Google account', () => {
   const choice = (name: RegExp) => screen.findByRole('radio', { name });
   async function open(settings: object) {
     const api = fakeApi({
-      [`GET ${ORG}/sync-settings`]: ok(settings), 'GET /api/v1/microsoft/status': ok({ isConfigured: false }),
+      [`GET ${ORG}/sync-settings`]: ok(settings), [`GET ${ORG}/users/p1/details`]: ok({ id: 'p1', email_change_unfinished: [] }), 'GET /api/v1/microsoft/status': ok({ isConfigured: false }),
       [`GET ${ORG}/users/p1/google-license`]: ok({ email: 'pat@example.com', licenses: [] }), [`GET ${ORG}/licenses`]: page([]),
     });
     const { user } = renderPage(
@@ -292,7 +292,7 @@ describe('linking an existing Google account', () => {
 
   it('is open, and says why, for a link on record that is not an account id; for a real one it is behind a button', async () => {
     for (const [held, offered] of [['pat@example.com', true], [ID, false]] as const) {
-      fakeApi({ [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }) });
+      fakeApi({ [`GET ${ORG}/sync-settings`]: ok({}), [`GET ${ORG}/users/p1/details`]: ok({ id: 'p1', email_change_unfinished: [] }), 'GET /api/v1/microsoft/status': ok({ is_configured: false }) });
       const { user, unmount } = renderPage(
         <UserSlideOut user={{ ...PERSON, googleWorkspaceId: held }} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] },
       );

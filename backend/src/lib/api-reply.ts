@@ -50,13 +50,10 @@ export function plainDetails(value: unknown, depth = 0): unknown {
   }
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return undefined;
-  const out: Record<string, unknown> = {};
-  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
-    if (key === 'stack') continue;
-    const plain = plainDetails(v, depth + 1);
-    if (plain !== undefined) out[key] = plain;
-  }
-  return out;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter(([key]) => key !== 'stack')
+    .map(([key, v]) => [key, plainDetails(v, depth + 1)] as const)
+    .filter(([, plain]) => plain !== undefined));
 }
 
 /** The error body for `code`, `message` and optional `details`, checked against core. */

@@ -34,6 +34,7 @@ import { fail, forbidden, refuse } from '../lib/api-reply.js';
 export const GRAPH_KEY_REFUSED = 'The Microsoft Graph proxy takes a signed-in session, not an API key.';
 import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
 import { refuseTarget } from '../lib/refusals.js';
+import { refusedRename } from './relayed-rename.js';
 import { proxyPathTarget, proxyRefusedShape } from './proxy-paths.js';
 
 export const microsoftTransparentProxyRouter = Router();
@@ -285,6 +286,16 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
         });
         return refuseTarget(res, { ...decision, status: 403 });
       }
+    }
+    const renames = await refusedRename('microsoft', req.user?.organizationId, req.method, graphApiPath, req.body);
+    if (renames) {
+      await audit.done({
+        status: 'failure',
+        statusCode: 409,
+        error: 'use-person-email',
+        duration: Date.now() - startTime
+      });
+      return fail(res, 409, 'use_person_email', renames);
     }
 
     // 5. PROXY TO MICROSOFT GRAPH

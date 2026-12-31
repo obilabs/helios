@@ -3,7 +3,9 @@
  * lib/microsoft-graph-user.ts and lib/google-user.ts.
  */
 import { describe, it, expect } from '@jest/globals';
-import { fromGraphAccountNames, fromGraphLicense, fromGraphUser, GRAPH_USER_SELECT, toGraphNewUser, toGraphUserChanges } from '../lib/microsoft-graph-user.js';
+import {
+  fromGraphAccountNames, fromGraphLicense, fromGraphUser, GRAPH_ACCOUNT_NAMES_SELECT, GRAPH_USER_SELECT, graphAddressFilter, toGraphNewUser, toGraphUserChanges, withGraphNames,
+} from '../lib/microsoft-graph-user.js';
 import { fromGoogleAccount, fromGoogleUser, googleOwnedValues, toGoogleManager, toGoogleOrganizations } from '../lib/google-user.js';
 
 describe('Microsoft Graph users and licences', () => {
@@ -21,8 +23,40 @@ describe('Microsoft Graph users and licences', () => {
 
   it('reads the names of an account, its proxy addresses without their kind', () => {
     expect(fromGraphAccountNames({ id: 'm1', userPrincipalName: 'ab@x.test', mail: 'a.b@x.test', displayName: 'A B', proxyAddresses: ['SMTP:a.b@x.test', 'smtp:old@x.test'] }))
-      .toEqual({ id: 'm1', sign_in_name: 'ab@x.test', email: 'a.b@x.test', display_name: 'A B', proxy_addresses: ['a.b@x.test', 'old@x.test'] });
+      .toEqual({
+        id: 'm1', sign_in_name: 'ab@x.test', email: 'a.b@x.test', display_name: 'A B', proxy_addresses: ['a.b@x.test', 'old@x.test'],
+        is_guest_account: false, is_directory_synced: false, has_federation_id: false,
+      });
     expect(fromGraphAccountNames({ id: 'm1' })).toMatchObject({ sign_in_name: undefined, proxy_addresses: [] });
+  });
+
+  it('knows an account Microsoft does not rename: from an on-premises directory, or a guest', () => {
+    expect(fromGraphAccountNames({ id: 'm1', onPremisesSyncEnabled: true, onPremisesImmutableId: 'x' })) // vocabulary-allow: Microsoft Graph user fields
+      .toMatchObject({ is_directory_synced: true, has_federation_id: true });
+    expect(fromGraphAccountNames({ id: 'm1', userType: 'Guest' })).toMatchObject({ is_guest_account: true }); // vocabulary-allow: Microsoft Graph user field
+    expect(GRAPH_ACCOUNT_NAMES_SELECT.split(',')).toEqual(expect.arrayContaining(['userType', 'onPremisesSyncEnabled', 'onPremisesImmutableId', 'proxyAddresses'])); // vocabulary-allow: Microsoft Graph user fields
+  });
+
+  it('writes a new sign-in name and mail address', () => {
+    expect(toGraphUserChanges({ sign_in_name: 'new@x.test', email: 'new@x.test' }))
+      .toEqual({ userPrincipalName: 'new@x.test', mail: 'new@x.test' }); // vocabulary-allow: Microsoft Graph user fields
+    expect(toGraphUserChanges({ email: 'new@x.test' })).toEqual({ mail: 'new@x.test' });
+  });
+
+  it('looks for an address as a sign-in name, a mail address and another address, with a quote doubled', () => {
+    expect(graphAddressFilter('user', "o'neil@x.test")).toBe([
+      "userPrincipalName eq 'o''neil@x.test'", "mail eq 'o''neil@x.test'", // vocabulary-allow: Microsoft Graph user fields
+      "proxyAddresses/any(a:a eq 'SMTP:o''neil@x.test')", "proxyAddresses/any(a:a eq 'smtp:o''neil@x.test')",
+    ].join(' or '));
+    expect(graphAddressFilter('group', 'a@x.test')).not.toContain('userPrincipalName'); // vocabulary-allow: Microsoft Graph user field
+  });
+
+  it('stores the names an account has now in its synced record; one without a mail address keeps none', () => {
+    const record = { id: 'm1', displayName: 'A', mail: 'old@x.test' };
+    expect(withGraphNames(record, { sign_in_name: 'new@x.test', email: 'new@x.test', addresses: ['new@x.test', 'old@x.test'] })).toEqual({
+      id: 'm1', displayName: 'A', userPrincipalName: 'new@x.test', mail: 'new@x.test', proxyAddresses: ['SMTP:new@x.test', 'smtp:old@x.test'], // vocabulary-allow: Microsoft Graph user fields
+    });
+    expect(withGraphNames({ id: 'm2' }, { sign_in_name: 'new@x.test', email: null, addresses: [] })).not.toHaveProperty('mail');
   });
 
   it('writes only the fields given, and null clears one', () => {

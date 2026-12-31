@@ -213,15 +213,20 @@ export async function peopleByEmail(organizationId: string, emails: string[]): P
 }
 
 /** The current people linked to Microsoft 365 accounts (Microsoft id -> person id). */
-export async function peopleByMicrosoftId(organizationId: string, msIds: string[]): Promise<Map<string, string>> {
+export const peopleByMicrosoftId = (organizationId: string, ids: string[]) => peopleByAccountId(organizationId, 'microsoft_365', ids);
+
+/** The current people linked to Google Workspace accounts (Google id -> person id). */
+export const peopleByGoogleId = (organizationId: string, ids: string[]) => peopleByAccountId(organizationId, 'google_workspace', ids);
+
+async function peopleByAccountId(organizationId: string, source: 'google_workspace' | 'microsoft_365', accountIds: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const ids = [...new Set(msIds.filter(Boolean))];
+  const ids = [...new Set(accountIds.filter(Boolean))];
   if (ids.length === 0) return out;
   const r = await db.query(
     `SELECT pa.external_id, pa.person_id FROM platform_accounts pa JOIN people p ON p.id = pa.person_id
-      WHERE pa.organization_id = $1 AND pa.source = 'microsoft_365' AND p.deleted_at IS NULL
+      WHERE pa.organization_id = $1 AND pa.source = $3 AND p.deleted_at IS NULL
         AND pa.external_id = ANY($2::text[])`,
-    [organizationId, ids],
+    [organizationId, ids, source],
   );
   for (const row of r.rows) out.set(row.external_id, row.person_id);
   return out;

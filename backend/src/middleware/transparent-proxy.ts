@@ -37,6 +37,7 @@ import {
 } from '../services/relay/enforce.js';
 import { errorKind } from '../utils/log-safe.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
+import { refusedRename } from './relayed-rename.js';
 import { directResourceKey, isDeletedListing, proxyPathTarget, proxyRefusedShape } from './proxy-paths.js';
 import { hasPermission } from '../utils/apiKey.js';
 import { deletePerson, setPlatformState, updatePerson, type PersonFields } from '../lib/person-store.js';
@@ -358,6 +359,16 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
           });
           return refuseTarget(res, { ...decision, status: 403 });
         }
+      }
+      const renames = await refusedRename('google', req.user?.organizationId, req.method, googleApiPath, req.body);
+      if (renames) {
+        await audit.done({
+          status: 'failure',
+          statusCode: 409,
+          error: 'use-person-email',
+          duration: Date.now() - startTime
+        });
+        return fail(res, 409, 'use_person_email', renames);
       }
     }
 

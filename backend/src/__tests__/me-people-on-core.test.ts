@@ -354,7 +354,7 @@ describe('me, people and org chart routes: core reply shapes', () => {
   it('saving the profile writes only the profile fields of the session\'s own person', async () => {
     const res = await send('put', `${M}/profile`, 'member', {
       first_name: 'Mem', userId: 'u-admin', id: 'u-admin', role: 'owner', status: 'suspended', isActive: false, is_active: false,
-      organizationId: 'org-2', organization_id: 'org-2', email: 'evil@example.com', reportsToId: 'u-admin', reports_to_id: 'u-admin', // vocabulary-allow: an old name, must not be written either
+      organizationId: 'org-2', organization_id: 'org-2', reportsToId: 'u-admin', reports_to_id: 'u-admin', // vocabulary-allow: an old name, must not be written either
       job_title_name: 'CEO', department: 'Board', permissions: ['admin:full'],
     });
     expect(res.body).toEqual({ data: { updated: true } });
@@ -362,6 +362,12 @@ describe('me, people and org chart routes: core reply shapes', () => {
     const [who, fields] = updatePerson.mock.calls[0] as [string, Record<string, unknown>];
     expect(who).toBe('u-member');
     expect(Object.keys(fields).sort()).toEqual(['first_name', 'profile_updated_at']);
+  });
+
+  it('an own email address is refused with the reason, and nothing is written', async () => {
+    const res = await send('put', `${M}/profile`, 'member', { first_name: 'Mem', email: 'new@example.com' });
+    expect([res.status, res.body.error?.code]).toEqual([400, 'email_not_editable']);
+    expect(updatePerson).not.toHaveBeenCalled();
   });
 
   it('a designation that is too long names the field, never the value', async () => {

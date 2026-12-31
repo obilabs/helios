@@ -142,7 +142,15 @@ export type MicrosoftAccountReader = (id: MicrosoftAccountId) => Promise<Microso
 
 export type MicrosoftAccountAnswer =
   /** `addresses`: the sign-in name first, then the mail and proxy addresses. */
-  | { ok: true; account: MicrosoftAccount; addresses: string[]; displayName: string | null; suspended: boolean }
+  | {
+    ok: true; account: MicrosoftAccount; addresses: string[]; displayName: string | null; suspended: boolean;
+    /** Its main mail address; null without one. */
+    email: string | null;
+    guest: boolean;
+    /** Made in an on-premises Active Directory, where its names are changed. */
+    directorySynced: boolean;
+    hasFederationId: boolean;
+  }
   | { ok: false; code: 'account_gone' | 'lookup_failed'; message: string };
 
 /** Asks Microsoft for the account with this id. The codes are those of `readGoogleAccount`. */
@@ -162,6 +170,10 @@ export async function readMicrosoftAccount(read: MicrosoftAccountReader, id: Mic
       addresses: distinctAddresses([found.sign_in_name, found.email, ...found.proxy_addresses]),
       displayName: found.display_name || null,
       suspended: found.is_account_enabled === false,
+      email: found.email?.trim().toLowerCase() || null,
+      guest: found.is_guest_account === true,
+      directorySynced: found.is_directory_synced === true,
+      hasFederationId: found.has_federation_id === true,
     };
   } catch (error: any) {
     return failed(error?.message || 'unknown error');
