@@ -36,6 +36,13 @@ run('Ordinary calls through the relays (real database)', () => {
     const role = randomUUID();
     const device = randomUUID();
     const gone = randomUUID();
+    vendors.files.set('admin/directory/v1/customer/my_customer/devices/chromeos/device-1', { deviceId: 'device-1', annotatedUser: member.email })
+      .set(`devices/${device}/registeredOwners`, { value: [{ id: member.microsoft }] })
+      .set(`devices(deviceId='${device}')/registeredOwners`, { value: [{ id: member.microsoft }] })
+      .set('informationProtection/bitlocker/recoveryKeys/key-1', { id: 'key-1', deviceId: device })
+      .set('chats/chat-1/members', { value: [{ userId: member.microsoft }] })
+      .set('sites/corp.example:/sites/sales', { id: 'team-site', webUrl: 'https://corp.example/sites/sales' })
+      .set('sites/team-site/lists/list-1', { id: 'list-1' });
     vendors.deleted.push({
       id: gone, userPrincipalName: `${gone.replace(/-/g, '')}former@${domain}`, mail: null, displayName: 'former', proxyAddresses: [], accountEnabled: false,
     });

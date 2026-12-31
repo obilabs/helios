@@ -2988,6 +2988,18 @@
    },
    "sent": [
     {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/device-1?projection=FULL",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user admin.directory.group admin.directory.group.member admin.directory.orgunit admin.directory.domain"
+    },
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
      "method": "PATCH",
      "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/device-1",
      "subject": "workspace-admin@relay-TAG.example",
@@ -3015,6 +3027,9 @@
      "target_id": "admin/directory/v1/customer/my_customer/devices/chromeos/device-1",
      "target_name": "PATCH admin/directory/v1/customer/my_customer/devices/chromeos/device-1",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 101
     }
@@ -5046,12 +5061,16 @@
    "call": "microsoft/graph GET v1.0/users/{ms.member}/mailboxSettings",
    "status": 200,
    "body": {
-    "asked": "GET users/member@relay-TAG.example/mailboxSettings"
+    "asked": "GET users/00000000-0000-4000-8000-000000000003/mailboxSettings"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/users/member@relay-TAG.example/mailboxSettings"
+     "url": "https://graph.microsoft.com/v1.0/users/member%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/mailboxSettings"
     }
    ],
    "audit": [
@@ -5070,8 +5089,12 @@
      "target_id": "v1.0/users/member@relay-TAG.example/mailboxSettings",
      "target_name": "GET v1.0/users/member@relay-TAG.example/mailboxSettings",
      "outcome": "success",
+     "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000003/mailboxSettings",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000003"
+     ],
      "status_code": 200,
-     "response_bytes": 67
+     "response_bytes": 74
     }
    ]
   },
@@ -5088,7 +5111,11 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/users/member@relay-TAG.example/messages?$top=5"
+     "url": "https://graph.microsoft.com/v1.0/users/member%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/messages?$top=5"
     }
    ],
    "audit": [
@@ -5109,6 +5136,10 @@
      "target_id": "v1.0/users/member@relay-TAG.example/messages",
      "target_name": "GET v1.0/users/member@relay-TAG.example/messages",
      "outcome": "success",
+     "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000003/messages",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 36
     }
@@ -6701,6 +6732,10 @@
    "body": {},
    "sent": [
     {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/devices/DEVICE/registeredOwners"
+    },
+    {
      "method": "PATCH",
      "url": "https://graph.microsoft.com/v1.0/devices/DEVICE",
      "body": {
@@ -6825,6 +6860,10 @@
     {
      "method": "GET",
      "url": "https://graph.microsoft.com/v1.0/drives/library"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/library"
     }
    ],
    "audit": [
@@ -6855,6 +6894,10 @@
     "asked": "GET drives/library/root/children"
    },
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/library"
+    },
     {
      "method": "GET",
      "url": "https://graph.microsoft.com/v1.0/drives/library/root/children"
@@ -7188,14 +7231,16 @@
   },
   {
    "call": "microsoft/graph GET v1.0/sites/corp.example:/sites/sales",
-   "status": 404,
+   "status": 200,
    "body": {
-    "error": {
-     "code": "Request_ResourceNotFound",
-     "message": "Resource does not exist"
-    }
+    "id": "team-site",
+    "webUrl": "https://corp.example/sites/sales"
    },
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/sites/corp.example:/sites/sales"
+    },
     {
      "method": "GET",
      "url": "https://graph.microsoft.com/v1.0/sites/corp.example:/sites/sales"
@@ -7216,10 +7261,9 @@
      "action": "microsoft_graph.get",
      "target_id": "v1.0/sites/corp.example:/sites/sales",
      "target_name": "GET v1.0/sites/corp.example:/sites/sales",
-     "outcome": "failure",
-     "status_code": 404,
-     "response_bytes": 81,
-     "error": "Request failed with status code 404"
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 62
     }
    ]
   },
@@ -7346,6 +7390,783 @@
      "outcome": "success",
      "status_code": 200,
      "response_bytes": 80
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph POST v1.0/drives/library/items/item-1/copy",
+   "status": 200,
+   "body": {
+    "asked": "POST drives/library/items/item-1/copy"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/library"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/member-onedrive"
+    },
+    {
+     "method": "POST",
+     "url": "https://graph.microsoft.com/v1.0/drives/library/items/item-1/copy",
+     "body": {
+      "parentReference": {
+       "driveId": "member-onedrive",
+       "id": "folder-1"
+      },
+      "name": "Plan (copy).docx"
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.post.requested",
+     "target_id": "v1.0/drives/library/items/item-1/copy",
+     "target_name": "POST v1.0/drives/library/items/item-1/copy",
+     "outcome": "success",
+     "body": {
+      "name": "Plan (copy).docx",
+      "parentReference": {
+       "id": "folder-1",
+       "driveId": "member-onedrive"
+      }
+     },
+     "path": "v1.0/drives/library/items/item-1/copy",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "microsoft_graph.post",
+     "target_id": "v1.0/drives/library/items/item-1/copy",
+     "target_name": "POST v1.0/drives/library/items/item-1/copy",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 49
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph PATCH v1.0/drives/library/items/item-1",
+   "status": 204,
+   "body": {},
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/library"
+    },
+    {
+     "method": "PATCH",
+     "url": "https://graph.microsoft.com/v1.0/drives/library/items/item-1",
+     "body": {
+      "parentReference": {
+       "id": "folder-1"
+      }
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.patch.requested",
+     "target_id": "v1.0/drives/library/items/item-1",
+     "target_name": "PATCH v1.0/drives/library/items/item-1",
+     "outcome": "success",
+     "body": {
+      "parentReference": {
+       "id": "folder-1"
+      }
+     },
+     "path": "v1.0/drives/library/items/item-1",
+     "query": {},
+     "method": "PATCH"
+    },
+    {
+     "action": "microsoft_graph.patch",
+     "target_id": "v1.0/drives/library/items/item-1",
+     "target_name": "PATCH v1.0/drives/library/items/item-1",
+     "outcome": "success",
+     "status_code": 204,
+     "response_bytes": 0
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/drives/member-onedrive/root/children",
+   "status": 200,
+   "body": {
+    "asked": "GET drives/member-onedrive/root/children"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/member-onedrive"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/drives/member-onedrive/root/children"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/drives/member-onedrive/root/children",
+     "target_name": "GET v1.0/drives/member-onedrive/root/children",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/drives/member-onedrive/root/children",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/drives/member-onedrive/root/children",
+     "target_name": "GET v1.0/drives/member-onedrive/root/children",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 52
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/users/{ms.member.id}/drive/root/children",
+   "status": 200,
+   "body": {
+    "asked": "GET users/00000000-0000-4000-8000-000000000003/drive/root/children"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/drive/root/children"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003/drive/root/children",
+     "target_name": "GET v1.0/users/00000000-0000-4000-8000-000000000003/drive/root/children",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/users/00000000-0000-4000-8000-000000000003/drive/root/children",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003/drive/root/children",
+     "target_name": "GET v1.0/users/00000000-0000-4000-8000-000000000003/drive/root/children",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 78
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/groups/{ms.group}/drive/root/children",
+   "status": 200,
+   "body": {
+    "asked": "GET groups/GROUP/drive/root/children"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/groups/GROUP/drive/root/children"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/groups/GROUP/drive/root/children",
+     "target_name": "GET v1.0/groups/GROUP/drive/root/children",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/groups/GROUP/drive/root/children",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/groups/GROUP/drive/root/children",
+     "target_name": "GET v1.0/groups/GROUP/drive/root/children",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 79
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/sites/team-site/lists/list-1/items",
+   "status": 200,
+   "body": {
+    "asked": "GET sites/team-site/lists/list-1/items"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/sites/team-site"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/sites/team-site/lists/list-1/items"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/sites/team-site/lists/list-1/items",
+     "target_name": "GET v1.0/sites/team-site/lists/list-1/items",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/sites/team-site/lists/list-1/items",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/sites/team-site/lists/list-1/items",
+     "target_name": "GET v1.0/sites/team-site/lists/list-1/items",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 50
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph POST v1.0/search/query",
+   "status": 200,
+   "body": {
+    "asked": "POST search/query"
+   },
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://graph.microsoft.com/v1.0/search/query",
+     "body": {
+      "requests": [
+       {
+        "entityTypes": [
+         "site"
+        ],
+        "query": {
+         "queryString": "sales"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.post.requested",
+     "target_id": "v1.0/search/query",
+     "target_name": "POST v1.0/search/query",
+     "outcome": "success",
+     "body": {
+      "requests": [
+       {
+        "query": {
+         "queryString": "sales"
+        },
+        "entityTypes": [
+         "site"
+        ]
+       }
+      ]
+     },
+     "path": "v1.0/search/query",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "microsoft_graph.post",
+     "target_id": "v1.0/search/query",
+     "target_name": "POST v1.0/search/query",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 29
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/users/{ms.member.id}/mailFolders/inbox/messages?$top=5",
+   "status": 200,
+   "body": {
+    "asked": "GET users/00000000-0000-4000-8000-000000000003/mailFolders/inbox/messages"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/mailFolders/inbox/messages?$top=5"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003/mailFolders/inbox/messages",
+     "target_name": "GET v1.0/users/00000000-0000-4000-8000-000000000003/mailFolders/inbox/messages",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/users/00000000-0000-4000-8000-000000000003/mailFolders/inbox/messages",
+     "query": {
+      "$top": "5"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003/mailFolders/inbox/messages",
+     "target_name": "GET v1.0/users/00000000-0000-4000-8000-000000000003/mailFolders/inbox/messages",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 85
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/users/{ms.unsynced}/calendarView?startDateTime=2026-01-01&endDateTime=2026-01-31",
+   "status": 200,
+   "body": {
+    "asked": "GET users/00000000-0000-4000-8000-000000000006/calendarView"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/unsynced%40relay-TAG.example?$select=id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled,userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000006/calendarView?startDateTime=2026-01-01&endDateTime=2026-01-31"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/users/unsynced@relay-TAG.example/calendarView",
+     "target_name": "GET v1.0/users/unsynced@relay-TAG.example/calendarView",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/users/unsynced@relay-TAG.example/calendarView",
+     "query": {
+      "endDateTime": "2026-01-31",
+      "startDateTime": "2026-01-01"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/users/unsynced@relay-TAG.example/calendarView",
+     "target_name": "GET v1.0/users/unsynced@relay-TAG.example/calendarView",
+     "outcome": "success",
+     "sent_path": "v1.0/users/00000000-0000-4000-8000-000000000006/calendarView",
+     "account_ids": [
+      "00000000-0000-4000-8000-000000000006"
+     ],
+     "status_code": 200,
+     "response_bytes": 71
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/groups/{ms.group}/events",
+   "status": 200,
+   "body": {
+    "asked": "GET groups/GROUP/events"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/groups/GROUP/events"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/groups/GROUP/events",
+     "target_name": "GET v1.0/groups/GROUP/events",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/groups/GROUP/events",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/groups/GROUP/events",
+     "target_name": "GET v1.0/groups/GROUP/events",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 66
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/users/{ms.member.id}/chats",
+   "status": 200,
+   "body": {
+    "asked": "GET users/00000000-0000-4000-8000-000000000003/chats"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/chats"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003/chats",
+     "target_name": "GET v1.0/users/00000000-0000-4000-8000-000000000003/chats",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/users/00000000-0000-4000-8000-000000000003/chats",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003/chats",
+     "target_name": "GET v1.0/users/00000000-0000-4000-8000-000000000003/chats",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 64
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/chats/chat-1/messages",
+   "status": 200,
+   "body": {
+    "asked": "GET chats/chat-1/messages"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/chats/chat-1/members"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/chats/chat-1/messages"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/chats/chat-1/messages",
+     "target_name": "GET v1.0/chats/chat-1/messages",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/chats/chat-1/messages",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/chats/chat-1/messages",
+     "target_name": "GET v1.0/chats/chat-1/messages",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 37
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph POST v1.0/chats/chat-1/messages",
+   "status": 200,
+   "body": {
+    "asked": "POST chats/chat-1/messages"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/chats/chat-1/members"
+    },
+    {
+     "method": "POST",
+     "url": "https://graph.microsoft.com/v1.0/chats/chat-1/messages",
+     "body": {
+      "body": {
+       "content": "Hello"
+      }
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.post.requested",
+     "target_id": "v1.0/chats/chat-1/messages",
+     "target_name": "POST v1.0/chats/chat-1/messages",
+     "outcome": "success",
+     "body": {
+      "body": {
+       "content": "Hello"
+      }
+     },
+     "path": "v1.0/chats/chat-1/messages",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "microsoft_graph.post",
+     "target_id": "v1.0/chats/chat-1/messages",
+     "target_name": "POST v1.0/chats/chat-1/messages",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 38
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/teams/team-1/primaryChannel/messages",
+   "status": 200,
+   "body": {
+    "asked": "GET teams/team-1/primaryChannel/messages"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/teams/team-1/primaryChannel/messages"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/teams/team-1/primaryChannel/messages",
+     "target_name": "GET v1.0/teams/team-1/primaryChannel/messages",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/teams/team-1/primaryChannel/messages",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/teams/team-1/primaryChannel/messages",
+     "target_name": "GET v1.0/teams/team-1/primaryChannel/messages",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 52
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/teams/team-1/channels/channel-1/messages",
+   "status": 200,
+   "body": {
+    "asked": "GET teams/team-1/channels/channel-1/messages"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/teams/team-1/channels/channel-1/messages"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/teams/team-1/channels/channel-1/messages",
+     "target_name": "GET v1.0/teams/team-1/channels/channel-1/messages",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/teams/team-1/channels/channel-1/messages",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/teams/team-1/channels/channel-1/messages",
+     "target_name": "GET v1.0/teams/team-1/channels/channel-1/messages",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 56
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/directory/deviceLocalCredentials/{ms.device}?$select=credentials",
+   "status": 200,
+   "body": {
+    "asked": "GET directory/deviceLocalCredentials/DEVICE"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/devices(deviceId='DEVICE')/registeredOwners"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/directory/deviceLocalCredentials/DEVICE?$select=credentials"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/directory/deviceLocalCredentials/DEVICE",
+     "target_name": "GET v1.0/directory/deviceLocalCredentials/DEVICE",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/directory/deviceLocalCredentials/DEVICE",
+     "query": {
+      "$select": "credentials"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/directory/deviceLocalCredentials/DEVICE",
+     "target_name": "GET v1.0/directory/deviceLocalCredentials/DEVICE",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 85
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/informationProtection/bitlocker/recoveryKeys/key-1?$select=key",
+   "status": 200,
+   "body": {
+    "id": "key-1",
+    "deviceId": "DEVICE"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/informationProtection/bitlocker/recoveryKeys/key-1"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/devices(deviceId='DEVICE')/registeredOwners"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/informationProtection/bitlocker/recoveryKeys/key-1?$select=key"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/informationProtection/bitlocker/recoveryKeys/key-1",
+     "target_name": "GET v1.0/informationProtection/bitlocker/recoveryKeys/key-1",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/informationProtection/bitlocker/recoveryKeys/key-1",
+     "query": {
+      "$select": "key"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/informationProtection/bitlocker/recoveryKeys/key-1",
+     "target_name": "GET v1.0/informationProtection/bitlocker/recoveryKeys/key-1",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 64
+    }
+   ]
+  },
+  {
+   "call": "google POST admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "POST admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/device-1?projection=FULL",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user admin.directory.group admin.directory.group.member admin.directory.orgunit admin.directory.domain"
+    },
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "POST",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user admin.directory.group admin.directory.group.member admin.directory.orgunit admin.directory.domain",
+     "body": {
+      "action": "disable"
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.post.requested",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+     "target_name": "POST admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+     "outcome": "success",
+     "body": {
+      "action": "disable"
+     },
+     "path": "admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "google_api.post",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+     "target_name": "POST admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+     "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
+     "status_code": 200,
+     "response_bytes": 107
+    }
+   ]
+  },
+  {
+   "call": "google POST admin/directory/v1/users/{member.id}/makeAdmin",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "POST admin/directory/v1/users/100000000000000000003/makeAdmin"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "POST",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/100000000000000000003/makeAdmin",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user",
+     "body": {
+      "status": false
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.post.requested",
+     "target_id": "admin/directory/v1/users/100000000000000000003/makeAdmin",
+     "target_name": "POST admin/directory/v1/users/100000000000000000003/makeAdmin",
+     "outcome": "success",
+     "body": {
+      "status": false
+     },
+     "path": "admin/directory/v1/users/100000000000000000003/makeAdmin",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "google_api.post",
+     "target_id": "admin/directory/v1/users/100000000000000000003/makeAdmin",
+     "target_name": "POST admin/directory/v1/users/100000000000000000003/makeAdmin",
+     "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
+     "status_code": 200,
+     "response_bytes": 91
     }
    ]
   },
