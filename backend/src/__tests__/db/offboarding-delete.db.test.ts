@@ -1616,6 +1616,17 @@ run('An offboarding that deletes the account (real database)', () => {
       expect([user(p).suspended, blockedAtMicrosoft.has(p.microsoftId), await statusOf(p)]).toEqual([false, false, 'active']);
     });
 
+    it('back, and neither says yet whether it is suspended: said', async () => {
+      const p = await gone({});
+      answersWith('users.undelete', () => { user(p).deleted = false; fails('users.get', 503); return {}; });
+      answersWith('microsoft.restoreDeletedAccount', () => { deletedAtMicrosoft.delete(p.microsoftId); });
+      expect((await restore(p)).status).toBe(200);
+      expect(await said(p)).toEqual({
+        google_workspace: ['restored', expect.stringMatching(/ Helios could not see whether it is suspended there; the next sync shows it\.$/)],
+        microsoft_365: ['restored', expect.stringMatching(/ Helios could not see yet whether sign-in to it is blocked; the next sync shows it\.$/)],
+      });
+    });
+
     it('Microsoft alone, blocked there: suspended in Helios too', async () => {
       const p = await gone(ALONE, { account_action: 'suspend_immediately' });
       expect((await restore(p)).status).toBe(200);
@@ -1703,7 +1714,10 @@ run('An offboarding that deletes the account (real database)', () => {
 
       it('a new account: the note and the audit say that it is one, and Microsoft 365 is restored', async () => {
         const p = await past();
+        await db.query(`UPDATE platform_accounts SET platform_state = 'suspended' WHERE person_id = $1 AND source = 'google_workspace'`, [p.id]);
         expect((await restore(p, { if_google_gone: 'new_account' })).status).toBe(200);
+        // The new one is not suspended, whatever the old one was.
+        expect(await statusOf(p)).toBe('active');
         const notes = await said(p);
         expect(notes.google_workspace).toEqual(['new_account', expect.stringMatching(/^Google no longer had their account, so Helios made .* It is a new account, not a restore: the mail, files and calendar of the old one do not come back\. /)]);
         expect(notes.microsoft_365![0]).toBe('restored');

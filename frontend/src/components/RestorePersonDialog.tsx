@@ -63,7 +63,7 @@ export function RestorePersonDialog({ person, hasAccounts, microsoftOnly = false
       <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{notices ? `${person.email} is restored.` : gone?.message ?? question}</AlertDialogDescription>
+          <AlertDialogDescription>{notices ? `${microsoftOnly ? 'The Microsoft 365 account of ' : ''}${person.email} is restored.` : gone?.message ?? question}</AlertDialogDescription>
         </AlertDialogHeader>
         {notices && notices.length > 0 && (
           <ul className="grid gap-3 text-sm">
