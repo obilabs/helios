@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { UserTable } from './UserTable';
 import { fakeApi, ok, page, renderPage, type FakeCall } from '../test/renderPage';
 
@@ -84,6 +84,28 @@ describe('Users tabs', () => {
     expect(await screen.findByText('pat1@example.com')).toBeInTheDocument();
     expect(screen.queryByText('pat2@example.com')).not.toBeInTheDocument();
     expect(api.calls.filter((c) => c.key === USERS).every((c) => c.url.includes('person_type=staff'))).toBe(true);
+  });
+});
+
+describe('making people active from the list', () => {
+  const change = (n: number, cancelled: string[]) => ok({ person_id: ID(n), status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings: cancelled });
+  const AWAY = [1, 2].map((n) => ({ n, personType: 'staff' as const, guest: false, extra: { status: 'suspended', is_active: false } }));
+
+  it.each([
+    ['none of them', [], null],
+    ['one of them', ['a1'], '2 people are active again. The offboarding that was under way for 1 of them was cancelled.'],
+  ])('says that it stopped the offboarding of %s', async (_who, cancelled, said) => {
+    const api = fakeApi({ ...people(AWAY),
+      [`PATCH /api/v1/organization/users/${ID(1)}/status`]: change(1, cancelled), [`PATCH /api/v1/organization/users/${ID(2)}/status`]: change(2, []) });
+    const { user } = renderPage(<UserTable organizationId="org-1" tab="staff" />, { permissions: ['admin:full'] });
+    await screen.findByText('pat1@example.com');
+    await user.click(screen.getAllByRole('checkbox')[0]);
+    await user.click(await screen.findByRole('button', { name: /^Activate/ }));
+    const buttons = await screen.findAllByRole('button', { name: /^Activate/ });
+    await user.click(buttons[buttons.length - 1]);
+    await waitFor(() => expect(api.calls.filter((c) => c.method === 'PATCH')).toHaveLength(2));
+    if (said) expect(await screen.findByText(said)).toBeInTheDocument();
+    else expect(screen.queryByText(/was cancelled/)).toBeNull();
   });
 });
 

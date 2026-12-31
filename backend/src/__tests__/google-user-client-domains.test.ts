@@ -273,7 +273,6 @@ describe('the Google Workspace service builds no per-person client outside the w
     ['getUserSignature', (who) => googleWorkspaceService.getUserSignature(ORG_ID, who)],
     ['setUserSignature', (who) => googleWorkspaceService.setUserSignature(ORG_ID, who, '<p>sig</p>')],
     ['cancelFutureEvents', (who) => googleWorkspaceService.cancelFutureEvents(ORG_ID, who)],
-    ['transferDriveOwnership (files)', (who) => googleWorkspaceService.transferDriveOwnership(ORG_ID, who, PAT, ['file-1'])],
   ];
 
   for (const [name, call] of calls) {

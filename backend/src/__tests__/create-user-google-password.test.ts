@@ -34,7 +34,7 @@ const pinnedProviderKey = jest.fn<any>(async () => 'credential');
 // The real rule (lib/accounts.ts): an account core pinned to Google signs in with Google.
 const settleNewAccount = jest.fn<any>(async (id: string) => ({ signsInWithGoogle: (await pinnedProviderKey(id)) === 'google' }));
 const suspendAccount = jest.fn<any>(async () => true);
-const reinstateAccount = jest.fn<any>(async () => true);
+const reinstateAccount = jest.fn<any>(async () => ({ active: true, stopped: [] as string[] }));
 const isBlocked = jest.fn<any>(async () => false);
 jest.unstable_mockModule('../lib/accounts.js', () => ({
   createAccount, setPassword, pinnedProviderKey, settleNewAccount, suspendAccount, reinstateAccount, isBlocked,

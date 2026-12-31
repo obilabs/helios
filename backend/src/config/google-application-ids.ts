@@ -4,9 +4,8 @@
  * constants — identical for every tenant — that name which application's data a
  * transfer moves.
  *
- * THIS is the single source of truth. The authoritative in-repo reference is
- * google-workspace.service.ts (which documents `55656082996` as Google Drive,
- * matching Google's published value). A previous copy in
+ * THIS is the single source of truth, with Google's published values. A
+ * previous copy in
  * `data-transfer.service.ts` had Drive and Calendar SWAPPED, so a "transfer
  * Drive" request actually moved Calendar data and vice-versa — a silent
  * data-integrity bug. The frontend request-builder

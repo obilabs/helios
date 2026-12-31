@@ -720,10 +720,17 @@ class ScheduledActionService {
         error: 'User ID is required for offboarding',
       };
     }
+    // Deleted since: another try would not find it either.
+    if (!action.offboarding_template_id) {
+      return {
+        success: false, refused: true,
+        error: 'The template this offboarding was scheduled with no longer exists, so it cannot run. Schedule it again with another template.',
+      };
+    }
 
     const result = await userOffboardingService.executeFromTemplate(
       action.organization_id,
-      action.offboarding_template_id || '',
+      action.offboarding_template_id,
       action.person_id,
       {
         actionId: action.id,

@@ -143,6 +143,35 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **An offboarding asked for by a paired MTP follows the rules of an offboarding
+  in Helios.** The shape of requests and replies has not changed.
+  - The person, and the person who gets the Drive files, are found by the Google
+    account linked to them in Helios. An address that belongs to another account
+    at Google is answered with 502 `workspace_error`; run a directory sync.
+  - The target rule is asked before anything is changed, as the admin who made
+    the pairing. A refusal is 403 with the kind `target_refused`.
+  - `delete` with `transfer_drive_to` deletes the account when Google confirms
+    the transfer within about 18 seconds. Otherwise the account is suspended,
+    and the reply is 502 `drive_transfer_failed` with a `message` that says so.
+    MTP shows such a reply as "Offboard returned 502"; the reason is in the
+    reply and in the Helios audit log. Delete the account when the transfer is
+    complete in the Google Admin console.
+- **Making someone active says what it stopped, and what each provider did.**
+  - `PATCH /organization/users/{id}/status` has `cancelled_offboardings`, the ids
+    of the offboardings it cancelled. The Users page and the person's panel say
+    so too, and restoring a person adds the notice `offboarding_cancelled`.
+  - When one provider makes the account active and the other refuses, the reply is
+    still 502. Its message says which one did it, that account's state is
+    recorded, and an offboarding that was under way is cancelled.
+- **"Delete now" for someone with only a Microsoft 365 account deletes the
+  person in Helios too**, once Microsoft has deleted the account. They can be
+  restored in Helios; that changes nothing in Microsoft 365, and the restore says
+  so (notice `microsoft_not_restored`).
+- **A template that something still needs is not deleted.** `DELETE` on an
+  onboarding or offboarding template answers 409 `template_in_use`, and
+  `details.waiting` lists the scheduled offboardings and the undecided requests
+  that need it. A scheduled offboarding whose template no longer exists fails at
+  once with that reason.
 - **Mail delegates: smaller changes.**
   - A delegate whose Google Workspace account is suspended is refused, 409
     `delegate_suspended`, wherever one is added. Restore the account first.
@@ -460,8 +489,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     step, `suspend_helios_account`. If someone has an account that is not linked
     yet, run a sync first.
   - Deleting at once deletes the person in Helios together with their Google
-    Workspace account. Without that account the person is kept in Helios, and
-    the reply says so (`delete_helios_account`).
+    Workspace account, or with their Microsoft 365 account when that is the only
+    one. When neither was deleted, the person is kept in Helios and the reply
+    says so (`delete_helios_account`).
   - A linked Microsoft 365 account while Helios has no working Microsoft 365
     connection is recorded as skipped with the reason, and is not a success
     either.

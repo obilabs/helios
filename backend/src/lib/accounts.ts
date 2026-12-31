@@ -183,11 +183,12 @@ export async function suspendAccount(
  * An administrator's "set active": lifts the deactivation, and the block only
  * with `unblock`. A cause that remains (the block, a suspension in Google
  * Workspace or Microsoft 365, the person's deletion) keeps the account
- * suspended. Returns true when the account is no longer suspended.
+ * suspended. `active`: the account is no longer suspended.
  *
  * Someone made active again is not to be offboarded by a run that was half
  * done: it is stopped in the same transaction. Saving a person who was active
  * all along stops nothing, and an offboarding planned for a later day stays.
+ * `stopped`: the ids of the scheduled actions it cancelled.
  */
 export async function reinstateAccount(
   accountId: string,
@@ -197,7 +198,7 @@ export async function reinstateAccount(
     /** The person was not active, though the account may be by now (the caller reactivated a platform first). */
     wasAway?: boolean;
   } = {},
-): Promise<boolean> {
+): Promise<{ active: boolean; stopped: string[] }> {
   return db.inTransaction(async () => {
     const before = await db.query('SELECT status FROM accounts WHERE id = $1', [accountId]);
     const r = await db.query('SELECT helios_reinstate_account($1, $2) AS active', [accountId, options.unblock === true]);
@@ -205,9 +206,9 @@ export async function reinstateAccount(
     // Someone without a Helios account can still have been away on a platform.
     const account = before?.rows?.[0];
     if (options.wasAway && !account || active && (options.wasAway || account?.status === 'suspended')) {
-      await stopOffboardings(accountId, { reason: MADE_ACTIVE, by: options.by });
+      return { active, stopped: await stopOffboardings(accountId, { reason: MADE_ACTIVE, by: options.by }) };
     }
-    return active;
+    return { active, stopped: [] };
   });
 }
 

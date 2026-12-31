@@ -10,6 +10,9 @@ import {
 import { mtpPairingService } from '../services/mtp-pairing.service.js';
 import { mtpPollService } from '../services/mtp-poll.service.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
+import { PartlyDoneError, userOffboardingService } from '../services/user-offboarding.service.js';
+import { checkProxyTargets, decideTarget, peopleNamed, proxyActor } from '../lib/account-guard.js';
+import { accountNamed } from '../lib/mailbox-account.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import {
   MTP_API_VERSION,
@@ -208,6 +211,24 @@ router.get(
   }
 );
 
+/** How long after a request came in it still waits for a Drive transfer. MTP stops waiting for the reply after 30 seconds. */
+const TRANSFER_WAIT_MS = 18_000;
+
+/**
+ * Why the person who made the pairing may not offboard anyone of `names`, or
+ * null. A pairing nobody made may offboard no one Helios knows.
+ */
+async function offboardRefused(
+  pairing: { id: string; organizationId: string }, names: string[],
+): Promise<{ code: string; message: string } | null> {
+  const actor = await proxyActor(undefined, pairing.id);
+  const people = actor ? await peopleNamed(actor, names) : [];
+  const decision = !actor ? await checkProxyTargets(null, pairing.organizationId, names)
+    : people.length > 0 ? decideTarget(people, { removesAccess: true }) : { ok: true };
+  return decision.ok ? null
+    : { code: decision.code!, message: `Helios does not let this pairing offboard this person: ${decision.error}` };
+}
+
 /**
  * POST /api/v1/mtp/actions/offboard-user
  *
@@ -230,6 +251,13 @@ router.get(
  * (`gw_synced_users WHERE organization_id = <pairing org>`); an MSP tech can
  * never reach a user in another organization.
  *
+ * Same rules as an offboarding in Helios: the target rule is asked first, as
+ * the person who made the pairing (403 `target_refused`), and with a Drive
+ * transfer the account is deleted only when Google confirms the transfer. If
+ * it does not within TRANSFER_WAIT_MS, the account is suspended and the reply
+ * is 502 `drive_transfer_failed`, whose message says so: a 200 to `delete`
+ * means deleted.
+ *
  * Every outcome (success, blocked, failure) is written to the append-only
  * security audit with the asserted MSP technician as the actor (task 3.4).
  */
@@ -242,6 +270,7 @@ router.post(
     const pairing = req.mtpPairing!;
     const actor = req.mtpActor!;
     const orgId = pairing.organizationId;
+    const waitUntil = Date.now() + TRANSFER_WAIT_MS;
     const actorIp = req.ip || req.socket.remoteAddress || undefined;
     const actorUserAgent = (req.headers['user-agent'] as string) || undefined;
 
@@ -283,93 +312,119 @@ router.post(
       });
 
     try {
+      const refuse = async (
+        outcome: 'failure' | 'blocked', status: number, kind: string, error: string, message: string,
+        errorCode = kind, changesAfter?: Record<string, any>,
+      ) => {
+        await audit(outcome, { errorCode, errorMessage: message, ...(changesAfter && { changesAfter }) });
+        res.status(status).json({ success: false, kind, error, message });
+      };
+      const notFound = () => refuse('blocked', 404, 'user_not_found', 'User not found',
+        'No Workspace user with that email in this organization');
+
       // Resolve the target strictly within the pairing's organization.
       const target = await db.query(
-        `SELECT google_id, is_suspended
-           FROM gw_synced_users
-          WHERE organization_id = $1 AND email = $2`,
+        `SELECT google_id FROM gw_synced_users WHERE organization_id = $1 AND lower(email) = lower($2)`,
         [orgId, user_email]
       );
-
       if (target.rows.length === 0) {
-        await audit('blocked', { errorCode: 'user_not_found' });
-        res.status(404).json({
-          success: false,
-          kind: 'user_not_found',
-          error: 'User not found',
-          message: 'No Workspace user with that email in this organization',
-        });
+        await notFound();
         return;
       }
 
-      const googleId = target.rows[0].google_id as string;
+      // The address says who is meant. The account is the one Google has under
+      // it now, and must be the one Helios has for that person.
+      const live = await accountNamed(orgId, user_email, 'offboard');
+      if (live.ok === false) {
+        if (live.code === 'not_found') await notFound();
+        else await refuse('failure', 502, 'workspace_error', 'Offboard failed', live.message, live.code);
+        return;
+      }
+      const { account } = live;
+      if (!target.rows.some((row: { google_id: string }) => row.google_id === account.id)) {
+        await refuse('failure', 502, 'workspace_error', 'Offboard failed',
+          'At Google this address belongs to another account than the one Helios has for it. Nothing was changed. Run a directory sync in Helios, then try again.',
+          'account_mismatch');
+        return;
+      }
 
-      // Optional Drive transfer BEFORE the destructive step. If it fails, abort
-      // — never suspend/delete after failing to preserve the user's data.
+      // Asked before the first change, about everyone the account names. The
+      // actor is the person who made the pairing.
+      const refused = await offboardRefused(pairing, [account.id, ...live.addresses, user_email]);
+      if (refused) {
+        await refuse('blocked', 403, 'target_refused', 'Offboard refused', refused.message, refused.code);
+        return;
+      }
+
+      // The files first. A deletion waits until Google confirms that they have
+      // moved; suspending keeps them, so it waits only for Google to accept.
+      let transfer: Record<string, unknown> | undefined;
+      let unconfirmed: string | null = null;
       if (transfer_drive_to) {
-        const transfer = await googleWorkspaceService.transferDriveOwnership(
-          orgId,
-          user_email,
-          transfer_drive_to
-        );
-        if (!transfer.success) {
-          await audit('failure', {
-            errorCode: 'drive_transfer_failed',
-            errorMessage: transfer.error,
-            changesAfter: { transfer_drive_to },
-          });
-          res.status(502).json({
-            success: false,
-            kind: 'drive_transfer_failed',
-            error: 'Drive transfer failed',
-            message: transfer.error || 'Could not transfer Drive ownership; action aborted',
-          });
+        const receiver = await accountNamed(orgId, transfer_drive_to, 'read');
+        if (receiver.ok === false) {
+          await refuse('failure', 502, 'drive_transfer_failed', 'Drive transfer failed',
+            `The person who gets the files could not be used, so nothing was changed: ${receiver.message}`,
+            undefined, { transfer_drive_to });
           return;
+        }
+        try {
+          const asked = await userOffboardingService.transferDrive(orgId, account, receiver.account.id,
+            action === 'delete' ? Math.max(0, waitUntil - Date.now()) : 0);
+          transfer = { ...asked };
+          if (!asked.transfer_confirmed) {
+            unconfirmed = `Google has not confirmed that the Drive transfer${asked.transfer_id ? ` (${asked.transfer_id})` : ''} is complete`;
+          }
+        } catch (error: any) {
+          if (!(error instanceof PartlyDoneError)) {
+            await refuse('failure', 502, 'drive_transfer_failed', 'Drive transfer failed',
+              `${String(error.message).replace(/\.$/, '')}. The account was not changed.`, undefined, { transfer_drive_to });
+            return;
+          }
+          transfer = { ...error.details };
+          unconfirmed = error.message;
         }
       }
 
-      // The destructive step.
-      const result =
-        action === 'delete'
-          ? await googleWorkspaceService.deleteUser(orgId, googleId)
-          : await googleWorkspaceService.suspendUser(orgId, googleId);
-
-      if (!result.success) {
-        await audit('failure', {
-          errorMessage: result.error,
-          changesAfter: { action, transfer_drive_to: transfer_drive_to ?? null },
-        });
-        res.status(502).json({
-          success: false,
-          kind: 'workspace_error',
-          error: 'Offboard failed',
-          message: result.error || 'Google Workspace rejected the offboard action',
-        });
-        return;
-      }
+      // Not confirmed: suspended in place of deleted, which can be undone.
+      const deletes = action === 'delete' && !unconfirmed;
+      const result = deletes
+        ? await googleWorkspaceService.deleteUser(orgId, account.id)
+        : await googleWorkspaceService.suspendUser(orgId, account.id);
+      const changesAfter = { action, transfer_drive_to: transfer_drive_to ?? null, ...(transfer && { transfer }) };
 
       // Reflect the change in the local cache (best-effort; the next sync
       // reconciles authoritatively from Google).
-      if (action === 'delete') {
-        await db
-          .query('DELETE FROM gw_synced_users WHERE organization_id = $1 AND google_id = $2', [
-            orgId,
-            googleId,
-          ])
-          .catch((e) => logger.warn('offboard: local cache delete failed', { error: e.message }));
-      } else {
+      if (result.success) {
         await db
           .query(
-            `UPDATE gw_synced_users SET is_suspended = true, updated_at = NOW()
-              WHERE organization_id = $1 AND google_id = $2`,
-            [orgId, googleId]
+            deletes
+              ? 'DELETE FROM gw_synced_users WHERE organization_id = $1 AND google_id = $2'
+              : `UPDATE gw_synced_users SET is_suspended = true, updated_at = NOW()
+                  WHERE organization_id = $1 AND google_id = $2`,
+            [orgId, account.id]
           )
           .catch((e) => logger.warn('offboard: local cache update failed', { error: e.message }));
       }
 
-      await audit('success', {
-        changesAfter: { action, transfer_drive_to: transfer_drive_to ?? null },
-      });
+      if (action === 'delete' && unconfirmed) {
+        const reason = unconfirmed.replace(/\.$/, '');
+        const done = result.success
+          ? 'The account was suspended and not deleted'
+          : `The account was not deleted, and it could not be suspended either (${result.error})`;
+        await refuse('failure', 502, 'drive_transfer_failed',
+          result.success ? 'Account suspended, not deleted' : 'Account not deleted',
+          `${done}: ${reason}. When the transfer is complete in the Google Admin console, delete the account.`,
+          'drive_transfer_not_confirmed', { ...changesAfter, suspended: result.success, deleted: false });
+        return;
+      }
+      if (!result.success) {
+        await refuse('failure', 502, 'workspace_error', 'Offboard failed',
+          result.error || 'Google Workspace rejected the offboard action', undefined, changesAfter);
+        return;
+      }
+
+      await audit('success', { changesAfter });
 
       const payload = mtpOffboardResponseSchema.parse({
         success: true,
