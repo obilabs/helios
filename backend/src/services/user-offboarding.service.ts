@@ -2341,7 +2341,7 @@ class UserOffboardingService {
           const open = await transfersNotOver(organizationId, id, addresses);
           if (open.length === 0) return { moving: null, notSeen: TRANSFERS_NOT_SEEN };
           const which = (t: StartedTransfer) => `${t.id ? `${t.id}, ` : ''}asked for on ${new Date(t.asked_at).toISOString().slice(0, 10)}`;
-          return { moving: `Helios started ${open.length === 1 ? 'a transfer' : `${open.length} transfers`} of files from this account (${open.map(which).join('; ')}) `
+          return { moving: `Helios started ${open.length === 1 ? 'a transfer' : `${open.length} transfers`} of files from this account, or from one that had its address before, (${open.map(which).join('; ')}) `
             + `and has no record that ${open.length === 1 ? 'it has' : 'they have'} finished. ${denied}. ${finish}` };
         } catch (unread: any) {
           logger.error('Records of transfers could not be read', { organizationId, error: unread.message });
@@ -2425,8 +2425,9 @@ class UserOffboardingService {
           { transfer_id: transferId, ...NOT_AGAIN },
         );
       })
-      : { status: 'unknown', confirmed: false, applications: [] as Array<{ applicationId: string; status: string }> };
-    if (confirmation.confirmed || confirmation.status === 'failed') await record.over(transferId, confirmation.status.toLowerCase());
+      : { status: 'unknown', confirmed: false, over: false, applications: [] as Array<{ applicationId: string; status: string }> };
+    // One part can fail while another still moves files: on record it is over when none does.
+    if (confirmation.over) await record.over(transferId, confirmation.status.toLowerCase());
     if (confirmation.status === 'failed') {
       throw new Error(
         `Data transfer ${transferId} FAILED (${confirmation.applications.map((a) => `${a.applicationId}:${a.status}`).join(', ') || 'no application status'})`
@@ -2459,13 +2460,14 @@ class UserOffboardingService {
    * Confirmed means that Google says so of the transfer as a whole, of each
    * application asked for (`applicationIds`) and of every other one it lists. An
    * empty or missing list says nothing about the applications: not confirmed.
+   * `over`: no part of it still moves files.
    */
   private async awaitTransferCompletion(
     datatransfer: { transfers: { get: (p: { dataTransferId: string }) => Promise<{ data: any }> } },
     transferId: string,
     applicationIds: string[],
     waitUntil = Infinity
-  ): Promise<{ status: string; confirmed: boolean; applications: Array<{ applicationId: string; status: string }> }> {
+  ): Promise<{ status: string; confirmed: boolean; over: boolean; applications: Array<{ applicationId: string; status: string }> }> {
     const intervalMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_INTERVAL_MS || '5000', 10));
     const windowMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_WINDOW_MS || '120000', 10));
     const deadline = Math.min(Date.now() + windowMs, waitUntil);
@@ -2479,13 +2481,13 @@ class UserOffboardingService {
       }));
       const completed = applications.filter((a) => is(a.status, 'completed')).map((a) => a.applicationId);
       if (is(status, 'failed') || applications.some((a) => is(a.status, 'failed'))) {
-        return { status: 'failed', confirmed: false, applications };
+        return { status: 'failed', confirmed: false, over: !mayStillMove(res?.data), applications };
       }
       if (is(status, 'completed') && completed.length === applications.length && applicationIds.every((id) => completed.includes(id))) {
-        return { status, confirmed: true, applications };
+        return { status, confirmed: true, over: true, applications };
       }
       const left = deadline - Date.now();
-      if (left <= 0) return { status, confirmed: false, applications };
+      if (left <= 0) return { status, confirmed: false, over: false, applications };
       await new Promise((r) => setTimeout(r, Math.min(intervalMs, left)));
     }
   }

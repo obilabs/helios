@@ -405,7 +405,7 @@ run('An offboarding that deletes the account (real database)', () => {
         const leaver = await handedOver(() => answers('transfers.get', running));
         const { failed, said } = await start(leaver, DELETE_NOW);
         expect([failed.includes('delete_account'), ...left(leaver)]).toEqual([true, 0, false, true]);
-        expect(said).toMatch(/Helios started a transfer of files from this account \(transfer-1, asked for on \d{4}-\d\d-\d\d\) and has no record that it has finished\. Helios cannot ask Google, because the permission "Hand over Drive and Calendar" is not granted\. Grant that permission in Google and try again, or delete the person in Helios with "Delete in Google"/);
+        expect(said).toMatch(/Helios started a transfer of files from this account, or from one that had its address before, \(transfer-1, asked for on \d{4}-\d\d-\d\d\) and has no record that it has finished\. Helios cannot ask Google, because the permission "Hand over Drive and Calendar" is not granted\. Grant that permission in Google and try again, or delete the person in Helios with "Delete in Google"/);
         expect(said).not.toMatch(NOT_SEEN);
       });
 
@@ -419,11 +419,18 @@ run('An offboarding that deletes the account (real database)', () => {
         expect(said).toMatch(NOT_SEEN);
       });
 
+      it.each([['still moves files', 'inProgress', [0, false]], ['is done', 'completed', [1, true]]])('one part of it failed and the other %s', async (_what, drive, after) => {
+        const leaver = await handedOver(() => answers('transfers.get', { overallTransferStatusCode: 'failed', applicationDataTransfers: [
+          { applicationId: CALENDAR, applicationTransferStatus: 'failed' }, { applicationId: DRIVE, applicationTransferStatus: drive }] }));
+        await WAYS['a raw config'](leaver, { ...DELETE_NOW, account_action: 'keep_active' });
+        expect([called('users.delete').length, !!directory.get(leaver.googleId)!.deleted]).toEqual(after);
+      });
+
       it('Google did not say whether it took it: suspended', async () => {
         const leaver = await handedOver(() => fails('transfers.insert', 503));
         const { said } = await WAYS['a raw config'](leaver, DELETE_NOW);
         expect(left(leaver)).toEqual([0, false, true]);
-        expect(said).toMatch(/Helios started a transfer of files from this account \(asked for on /);
+        expect(said).toMatch(/Helios started a transfer of files from this account, or from one that had its address before, \(asked for on /);
       });
 
       it('the records cannot be read: suspended', async () => {
@@ -1435,6 +1442,54 @@ run('An offboarding that deletes the account (real database)', () => {
         await processDue();
         expect(reply.body.data).toMatchObject({ offboarding_cancelled: false, offboarding_deletion_sent: true });
         expect([called('users.delete').length, await action(id)]).toEqual([0, expect.objectContaining({ status: 'failed', error_message: expect.stringMatching(/The person was made active again\. The offboarding stopped here/) })]);
+      });
+
+      const cancel = (id: string) => request(app).delete(`/r/scheduled-actions/${id}`).set(as(owner)).send({});
+      it.each([['takes', true], ['refuses', false]])('at Microsoft, which %s it, and somebody asks to cancel: the cancel is refused, and Google is left alone', async (_what, taken) => {
+        const p = await person('leaver', { microsoft: true });
+        const id = await schedule(p, { ...DELETE_NOW, account_action: 'keep_active' });
+        let reply: any;
+        answersWith('microsoft.deleteUser', async () => { reply = await cancel(id); if (!taken) throw error(503, 'stand-in 503'); microsoft.delete(p.microsoftId); });
+        await processDue();
+        await later();
+        expect([reply.status, reply.body.error.message]).toEqual([400, expect.stringMatching(/It does nothing more after that/)]);
+        expect([!!user(p).deleted, await isDeletedInHelios(p), await action(id)]).toEqual([false, false, expect.objectContaining({
+          status: 'failed', error_message: expect.stringMatching(/Somebody asked for this scheduled offboarding to be cancelled\. The offboarding stopped here/),
+        })]);
+      });
+
+      it('at Microsoft, and a sync takes that link away: the rest is done', async () => {
+        const p = await person('leaver', { microsoft: true });
+        answersWith('microsoft.deleteUser', () => db.query(`DELETE FROM platform_accounts WHERE person_id = $1 AND source = 'microsoft_365'`, [p.id]));
+        expect((await WAYS['a template, now'](p, DELETE_NOW)).failed).toEqual([]);
+        expect([!!user(p).deleted, await isDeletedInHelios(p)]).toEqual([true, true]);
+      });
+
+      it('edited to active, or restored, meanwhile: the notes for the admin say that it was sent', async () => {
+        const said = async (p: Person, kind: string) => (await request(app).get(`/o/users/${p.id}/details`).set(as(owner))).body.data.notices
+          .filter((n: any) => n.action === kind && n.code === 'offboarding_deletion_sent').map((n: any) => n.message);
+        const edited = await person('leaver');
+        answersWith('users.delete', async () => { await request(app).put(`/o/users/${edited.id}`).set(as(owner)).send({ is_active: true }); return google['users.delete']({ userKey: edited.googleId }); });
+        await WAYS['a template, now'](edited, DELETE_NOW);
+        expect(await said(edited, 'status')).toEqual([SENT]);
+        instead.clear();
+        const restored = await person('leaver', { microsoft: true });
+        expect((await remove(restored, 'suspend')).status).toBe(200);
+        answersWith('microsoft.deleteUser', async () => { expect((await request(app).patch(`/o/users/${restored.id}/restore`).set(as(owner)).send({})).status).toBe(200); });
+        await WAYS['a template, now'](restored, DELETE_NOW);
+        expect([await said(restored, 'restore'), !!user(restored).deleted]).toEqual([[SENT], false]);
+      });
+
+      it('the run of a scheduled action is known until its result is stored, any other until it ends', async () => {
+        const { beginRun, actionStored, deletionSent, isRunning } = await import('../../lib/unfinished-offboardings.js');
+        for (const [actionId, sent, known] of [['a-1', true, true], ['a-1', false, false], [undefined, true, false]] as const) {
+          const run = beginRun('p-1', actionId);
+          run.deletionSent = sent;
+          run.end();
+          expect([deletionSent('p-1'), isRunning('p-1')]).toEqual([known, false]);
+          actionStored('a-1');
+          expect(deletionSent('p-1')).toBe(false);
+        }
       });
 
       it('Google refuses the deletion, and they were made active meanwhile: not tried again', async () => {

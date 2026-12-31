@@ -100,7 +100,7 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       const res = await remove(leaver, toReceiver());
       expect([res.status, Object.keys(res.body).sort()]).toEqual([502, ['error', 'kind', 'message', 'success']]);
       expect(res.body).toMatchObject({ success: false, kind: 'drive_transfer_failed', error: 'Account suspended, not deleted' });
-      expect(res.body.message).toMatch(/^The account was suspended and not deleted: Google .*\. Follow it in the Developer Console in Helios with "gw transfer (status transfer-1|list)"\. When it is complete, ask for the deletion again without a transfer, or delete the person in Helios with "Delete in Google"\.$/);
+      expect(res.body.message).toMatch(/^The account was suspended and not deleted: Google .*\. Follow it in the Developer Console in Helios with "gw transfer (status transfer-1|list)"\. Once that is settled, ask for the deletion again without a transfer, or delete the person in Helios with "Delete in Google"\.$/);
       expect(changes()).toEqual([['transfers.insert', leaver.googleId], ['users.update', leaver.googleId]]);
       expect(vendors.calls.at(-1)!.args.requestBody).toEqual({ suspended: true });
       expect(await cached(leaver)).toBe(true);
@@ -194,7 +194,7 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
         expect([res.status, changes()]).toEqual([expected, [[expected === 200 ? 'users.delete' : 'users.update', leaver.googleId]]]);
         if (expected === 200) return;
         expect([res.body.kind, res.body.error]).toEqual(['drive_transfer_failed', 'Account suspended, not deleted']);
-        expect(res.body.message).toMatch(/^The account was suspended and not deleted: Helios started a transfer of files from this account \(transfer-1, asked for on .*\) and has no record that it has finished\. .*is not granted\. Grant that permission in Google and try again, or delete the person in Helios with "Delete in Google"\./);
+        expect(res.body.message).toMatch(/^The account was suspended and not deleted: Helios started a transfer of files from this account, or from one that had its address before, \(transfer-1, asked for on .*\) and has no record that it has finished\. .*is not granted\. Grant that permission in Google and try again, or delete the person in Helios with "Delete in Google"\./);
       });
     });
 
@@ -284,6 +284,34 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       }
     });
 
+    it('made active in any moment up to the deletion: not deleted; while it is sent, that is known', async () => {
+      const { deletionSent, stopOffboardings, MADE_ACTIVE } = await import('../../lib/unfinished-offboardings.js');
+      const real = world.db.query.bind(world.db);
+      // `at` 0 changes nothing; then it is made active after the first question, the second, and so on.
+      let at = 0;
+      for (let changed = true; changed; at++) {
+        vendors.clear();
+        const leaver = await person('leaver');
+        let [listed, reads, sent, seen] = [false, false, false, 0];
+        changed = at === 0;
+        vendors.state.onCall = async (method: string) => {
+          if (method === 'transfers.list') listed = true;
+          if (method === 'users.get' && listed) reads = true;
+          if (method === 'users.delete') { reads = false; sent = deletionSent(leaver.id); }
+        };
+        // The questions Helios asks its database after the last read at Google, one after the other.
+        const spy = jest.spyOn(world.db, 'query').mockImplementation(async (...args: any[]) => {
+          const answer = await (real as any)(...args);
+          if (reads && ++seen === at) { changed = true; reads = false; await stopOffboardings(leaver.id, { reason: MADE_ACTIVE }, { query: real } as any); }
+          return answer;
+        });
+        const res = await remove(leaver).then((r) => r).finally(() => spy.mockRestore());
+        if (at > 0 && changed) expect([at, res.body.kind, changes()]).toEqual([at, 'target_refused', []]);
+        else expect([res.status, sent]).toEqual([200, true]);
+      }
+      expect(at).toBeGreaterThan(3);
+    });
+
     it('Google never answers for the list: suspended within the time a request waits, however much of it is used', async () => {
       for (const used of [0, 17_500]) {
         vendors.clear();
@@ -337,8 +365,8 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       expect(await asked(5000, 3)).toEqual({ status: 200, looks: 3, waited: 15_000 });
       const never = await asked(5000, Infinity);
       expect(never.status).toBe(502);
-      expect(never.waited).toBeGreaterThan(10_000);
-      expect(never.waited).toBeLessThanOrEqual(20_000);
+      // Five of the eighteen seconds are the list's, which is read after the transfer.
+      expect(never.waited).toBe(15_000);
       // Counted from the request, not from the transfer.
       expect((await asked(5000, Infinity, 9000)).waited).toBeLessThanOrEqual(24_000);
     });

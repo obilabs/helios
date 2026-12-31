@@ -410,8 +410,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - Someone with only a Microsoft 365 account has no Google files to transfer, so
     an offboarding that asks for a transfer does not delete their account. The
     same goes for a released address with a group on it.
-  - With nothing asked to be kept, "delete now" deletes as before. Deleting a
-    person outside an offboarding has not changed.
+  - With nothing asked to be kept, "delete now" looks at the account's transfers
+    first (see above) and then deletes. Deleting a person outside an offboarding has
+    not changed.
 - **`preserve_with_vault` and "delete now" cannot be combined** (400
   `invalid_request`). Google does not delete an account that is on hold, and a
   hold keeps nothing of a deleted account. Hold and suspend, or transfer and
