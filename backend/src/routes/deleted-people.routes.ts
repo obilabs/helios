@@ -17,7 +17,7 @@ import { heliosIdOnly } from '../lib/person-id-param.js';
 import { forgetNotices, noticesFor } from '../lib/person-notices.js';
 import { safeErrorFields } from '../lib/safe-error-fields.js';
 import { forgetRequestAccess } from '../lib/session-gate.js';
-import { isRunning } from '../lib/unfinished-offboardings.js';
+import { deletionSent, isRunning } from '../lib/unfinished-offboardings.js';
 import { removeErasedFiles } from '../services/erased-files.service.js';
 import { cacheService } from '../services/cache.service.js';
 import { logger } from '../utils/logger.js';
@@ -328,7 +328,7 @@ router.post('/:person_id/erase', requirePermission('admin:full'), ownerOnly, gua
     if (typeof confirm !== 'string' || confirm.trim().toLowerCase() !== confirmWith(person).trim().toLowerCase()) {
       return fail(res, 400, 'confirmation_needed', 'Type the address of the person exactly, or their name when they have no address. Nothing was erased.');
     }
-    if (isRunning(person.id)) return fail(res, 409, ...REFUSED['helios_erase_action_running']!);
+    if (isRunning(person.id) || deletionSent(person.id)) return fail(res, 409, ...REFUSED['helios_erase_action_running']!);
     const left = stillThere(person.linked_accounts);
     if (left.length && linkedAccounts !== 'leave') {
       return fail(res, 409, 'linked_accounts_left',

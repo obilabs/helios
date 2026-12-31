@@ -160,6 +160,19 @@ run('/organization/deleted-people (real database)', () => {
     expect((await send('post', `/${id}/erase`, ids.owner, { confirm: `hal@${domain}` })).status).toBe(200);
   });
 
+  it('nobody is erased while an offboarding of theirs is carried out, before and after it sent a deletion', async () => {
+    const { beginRun } = await import('../../lib/unfinished-offboardings.js');
+    const id = await deleted('Rob');
+    const run = beginRun(id);
+    for (const sent of [false, true]) {
+      run.deletionSent = sent;
+      const res = await send('post', `/${id}/erase`, ids.owner, { confirm: `rob@${domain}` });
+      expect([res.status, code(res.body), await erased(id)]).toEqual([409, 'action_running', false]);
+    }
+    run.end();
+    expect((await send('post', `/${id}/erase`, ids.owner, { confirm: `rob@${domain}` })).status).toBe(200);
+  });
+
   it('an erase needs the address typed; without an address, the name', async () => {
     const [id, unnamed] = [await deleted('Eve'), await deleted('Una', null)];
     for (const confirm of [undefined, '', 'Eve Test', 'yes']) {
