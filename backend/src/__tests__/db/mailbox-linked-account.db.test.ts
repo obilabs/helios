@@ -291,6 +291,21 @@ type Fields = Record<string, unknown>;
     expect(gmailAs()).toContain(person.live);
   });
 
+  it('the list: a mailbox Google does not answer for is named as not checked, and the others are listed', async () => {
+    const list = async () => (await request(app).get(`${ORG}/delegations`).set(as(world.owner))).body.data;
+    await renamed('waits');
+    const before = await list();
+    let first = true;
+    vendors.state.onCall = async (method) => {
+      if (method !== 'users.settings.delegates.list' || !first) return;
+      first = false;
+      await new Promise(() => undefined);
+    };
+    const data = await list();
+    expect(data.errors.filter((e: any) => e.error === 'Google did not answer in time.')).toHaveLength(1);
+    expect(data.mailboxes_checked).toBe(before.mailboxes_checked - 1);
+  });
+
   describe('a block', () => {
     it('gives the mailbox to the delegate\'s linked account', async () => {
       const person = await renamed('leaver');

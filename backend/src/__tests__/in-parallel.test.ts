@@ -20,13 +20,16 @@ describe('inParallel', () => {
 
   it('stops at the first failure, and throws it', async () => {
     const started: number[] = [];
-    await expect(inParallel([1, 2, 3, 4, 5, 6], 2, async (n) => {
+    const ended: Array<() => void> = [];
+    const run = inParallel([1, 2, 3, 4, 5, 6], 2, async (n) => {
       started.push(n);
-      await later(1);
       if (n === 2) throw new Error('no');
-      await later(10);
-    })).rejects.toThrow('no');
-    await later(20);
-    expect(started.length).toBeLessThan(6);
+      await new Promise<void>((done) => { ended.push(done); });
+    });
+    await expect(run).rejects.toThrow('no');
+    // The other reader ends its item after that, and takes no other.
+    ended.forEach((end) => end());
+    await later(5);
+    expect(started).toEqual([1, 2]);
   });
 });

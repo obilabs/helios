@@ -213,11 +213,19 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   that need it. A scheduled offboarding whose template no longer exists fails at
   once with that reason.
 - **Mail delegates: smaller changes.**
-  - A delegate whose Google Workspace account is suspended is refused, 409
-    `delegate_suspended`, wherever one is added. Restore the account first.
+  - A delegate whose Google Workspace account is suspended is not added by
+    Helios; restore the account first. `POST /organization/delegations` and a
+    block answer 409 `delegate_suspended`. The mail settings of a person, an
+    offboarding and a migration do the rest and name the delegate, with the
+    reason, among what was not done. A call to Gmail through the Developer
+    Console or the API proxy goes to Google as it is.
   - `GET /organization/users/validate-delegate` and its assistant tool are
     removed. `POST /organization/delegations` makes the check when it adds one.
   - `GET /organization/delegations` answers much sooner in a large organization.
+    A mailbox Google does not answer for within 10 seconds is listed in `errors`
+    as not checked. The page counts only the mailboxes that were checked, and
+    says that a delegate was added or removed also when the list could not be
+    read.
   - A migration that makes a mailbox for several people gives each access at
     their linked account's address, and its results say who was not given access
     and why.
@@ -403,8 +411,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - A name in an address is read once. Encode it once
     (`person%40example.com`); a value encoded twice names nobody and answers
     404. A malformed value answers 400 or 404.
-  - `PUT /organization/users/{person_id}` takes the person's Helios id. An
-    address or another id answers 400 (`invalid_id`), not 500.
+  - The paths under `/organization/users/{person_id}`, and
+    `/organization/admins/promote` and `/demote`, take the person's Helios id.
+    An address or another id answers 400 (`invalid_id`), not 500.
   - The sign-in paths (`/api/auth/*` and `/api/v1/auth/*`) answer 400
     (`invalid_request`) to a method, `Host` or `X-Forwarded-Proto` header they
     cannot read.

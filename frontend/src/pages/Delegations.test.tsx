@@ -1,7 +1,8 @@
 /** Email Delegations: what adding and removing a delegate send, and the list the page draws. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import Delegations from './Delegations';
+import * as settings from '../lib/organizationSettings';
 import { fakeApi, ok, refuse, renderPage } from '../test/renderPage';
 
 const PATH = '/api/v1/organization/delegations';
@@ -19,7 +20,9 @@ describe('Email Delegations', () => {
     await user.type(screen.getByPlaceholderText(/^Delegate email/), 'bo@example.com');
     await user.click(screen.getByRole('button', { name: 'Add delegate' }));
     // At the addresses Helios answered; Gmail's status is not known before the list is read again.
-    expect(await screen.findByText('2 mailboxes with delegates, of 4 checked')).toBeInTheDocument();
+    // Whether the mailbox was among those checked is not known, so it is counted apart.
+    expect(await screen.findByText('1 mailbox with delegates, of 4 checked; 1 more added here')).toBeInTheDocument();
+    expect(screen.getByRole('status').textContent).toMatch(/^\s*bo\.live@example\.com was added as a delegate on ann\.live@example\.com\.$/);
     expect(screen.getByText('ann.live@example.com')).toBeInTheDocument();
     expect(screen.getByText('bo.live@example.com')).toBeInTheDocument();
     expect(screen.getAllByText('accepted')).toHaveLength(1);
@@ -31,9 +34,54 @@ describe('Email Delegations', () => {
       ['POST', { mailbox: 'ann@example.com', delegate_email: 'bo@example.com' }],
       ['DELETE', { mailbox: 'todd@example.com', delegate_email: 'dee@example.com' }],
     ]);
-    expect(await screen.findByText('1 mailbox with delegates, of 4 checked')).toBeInTheDocument();
+    expect(await screen.findByText('0 mailboxes with delegates, of 4 checked; 1 more added here')).toBeInTheDocument();
     expect(screen.queryByText('dee@example.com')).not.toBeInTheDocument();
     expect(api.calls.filter((c) => c.method === 'GET')).toHaveLength(1);
+  });
+
+  const fill = async (user: ReturnType<typeof renderPage>['user'], mailbox: string, delegate: string) => {
+    await user.type(screen.getByPlaceholderText(/^Mailbox/), mailbox);
+    await user.type(screen.getByPlaceholderText(/^Delegate email/), delegate);
+    await user.click(screen.getByRole('button', { name: 'Add delegate' }));
+  };
+
+  it('added after the list could not be read: the page says that it was, and that the list was not', async () => {
+    let list = refuse(502, 'upstream_error', 'Helios could not read the accounts.');
+    fakeApi({ [`GET ${PATH}`]: () => list, [`POST ${PATH}`]: ok({ mailbox: 'ann@example.com', delegate_email: 'bo@example.com' }) });
+    const { user } = renderPage(<Delegations />, { permissions: ['admin:full'] });
+    await screen.findByText('Helios could not read the accounts.');
+    await fill(user, 'ann@example.com', 'bo@example.com');
+    expect(await screen.findByText(/^bo@example\.com was added as a delegate on ann@example\.com\. The list has not been read: Refresh tries again\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/with delegates/)).not.toBeInTheDocument();
+    list = ok(LIST);
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('1 mailbox with delegates, of 4 checked')).toBeInTheDocument();
+  });
+
+  it('a delegate removed and added again on a listed mailbox is counted with those checked', async () => {
+    fakeApi({ [`GET ${PATH}`]: ok(LIST), [`POST ${PATH}`]: ok({ mailbox: 'todd@example.com', delegate_email: 'bo@example.com' }), [`DELETE ${PATH}`]: ok({}) });
+    const { user } = renderPage(<Delegations />, { permissions: ['admin:full'] });
+    await user.click(await screen.findByTitle('Remove delegate'));
+    const buttons = await screen.findAllByRole('button', { name: /^Remove/ });
+    await user.click(buttons[buttons.length - 1]);
+    expect((await screen.findByRole('status')).textContent).toMatch(/dee@example\.com was removed as a delegate on todd@example\.com\./);
+    await fill(user, 'todd@example.com', 'bo@example.com');
+    expect(await screen.findByText('1 mailbox with delegates, of 4 checked')).toBeInTheDocument();
+  });
+
+  it('a change made while the list is being read: it is read once more', async () => {
+    let reads = 0;
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((done) => { answer = done; });
+    fakeApi({ [`POST ${PATH}`]: ok({ mailbox: 'ann@example.com', delegate_email: 'bo@example.com' }) });
+    const api = vi.spyOn(settings, 'loadDelegations').mockImplementation(async () => { if (++reads === 1) await held; return LIST; });
+    const { user } = renderPage(<Delegations />, { permissions: ['admin:full'] });
+    await fill(user, 'ann@example.com', 'bo@example.com');
+    await screen.findByRole('status');
+    answer();
+    expect(await screen.findByText('1 mailbox with delegates, of 4 checked')).toBeInTheDocument();
+    expect(reads).toBe(2);
+    api.mockRestore();
   });
 
   it('a refused change leaves the list as it was and says why', async () => {

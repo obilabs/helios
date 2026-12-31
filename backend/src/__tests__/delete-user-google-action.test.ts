@@ -59,7 +59,7 @@ jest.unstable_mockModule('../services/user-snapshot.service.js', () => ({
 const { resolveDeletionAction, DEFAULT_SYNC_SETTINGS, SyncSettingsError } = await import('../lib/sync-settings.js');
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
 
-const PERSON = { id: 'u-1', email: 'leaver@example.com', role: 'user', status: 'active' };
+const PERSON = { id: '10000000-0000-4000-8000-000000000001', email: 'leaver@example.com', role: 'user', status: 'active' };
 
 /** storedDefault: the saved Settings > Advanced deletion default, or none saved. */
 function primeDb(storedDefault: 'keep' | 'suspend' | 'delete' | null): void {
@@ -107,14 +107,14 @@ describe('resolveDeletionAction', () => {
 describe('DELETE /users/:id', () => {
   it('with no choice and no saved setting, deletes in Google (the product default)', async () => {
     primeDb(null);
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({});
+    const res = await request(app()).delete('/api/v1/organization/users/10000000-0000-4000-8000-000000000001').send({});
     expect(res.status).toBe(200);
     expect(gws.deleteUser).toHaveBeenCalledWith(ORG_ID, '100001');
     expect(res.body).toHaveProperty('data');
     expect(res.body.error).toBeUndefined();
     expect(markedDeleted()).toBe(true);
     const del = mockQuery.mock.calls.find((c) => String(c[0]).includes('helios_delete_person'));
-    expect(del?.[1]).toEqual(['u-1', 'admin-1', null]);
+    expect(del?.[1]).toEqual(['10000000-0000-4000-8000-000000000001', 'admin-1', null]);
     expect(mockQuery.mock.calls.some((c) => /DELETE FROM (people|accounts)\b/.test(String(c[0])))).toBe(false);
   });
 
@@ -123,7 +123,7 @@ describe('DELETE /users/:id', () => {
   // offboarding template.
   it('does nothing in Google but the delete: no rename, no group, no forwarding', async () => {
     primeDb(null);
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ google_action: 'delete' });
+    const res = await request(app()).delete('/api/v1/organization/users/10000000-0000-4000-8000-000000000001').send({ google_action: 'delete' });
     expect(res.status).toBe(200);
     expect(gws.deleteUser).toHaveBeenCalledTimes(1);
     for (const step of ['renameUserPrimaryEmail', 'deleteUserAlias', 'createGroup', 'addGroupMember', 'setupEmailForwarding', 'setVacationResponder', 'addGmailDelegate'] as const) {
@@ -133,17 +133,17 @@ describe('DELETE /users/:id', () => {
 
   it('cancels the password setup links the person has not used', async () => {
     primeDb(null);
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ google_action: 'keep' });
+    const res = await request(app()).delete('/api/v1/organization/users/10000000-0000-4000-8000-000000000001').send({ google_action: 'keep' });
     expect(res.status).toBe(200);
     const cancelled = mockQuery.mock.calls.filter(([text]) => String(text).includes('DELETE FROM password_setup_tokens'));
     expect(cancelled).toHaveLength(1);
     expect(String(cancelled[0][0])).toMatch(/WHERE (user_id|account_id) = \$1 AND used IS NOT TRUE/);
-    expect(cancelled[0][1]).toEqual(['u-1', null]);
+    expect(cancelled[0][1]).toEqual(['10000000-0000-4000-8000-000000000001', null]);
   });
 
   it('with no choice, follows a saved "suspend" default', async () => {
     primeDb('suspend');
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({});
+    const res = await request(app()).delete('/api/v1/organization/users/10000000-0000-4000-8000-000000000001').send({});
     expect(res.status).toBe(200);
     expect(gws.suspendUser).toHaveBeenCalledWith(ORG_ID, '100001');
     expect(gws.deleteUser).not.toHaveBeenCalled();
@@ -151,7 +151,7 @@ describe('DELETE /users/:id', () => {
 
   it('leaves Google alone only when keep is chosen, and says so', async () => {
     primeDb(null);
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ google_action: 'keep' });
+    const res = await request(app()).delete('/api/v1/organization/users/10000000-0000-4000-8000-000000000001').send({ google_action: 'keep' });
     expect(res.status).toBe(200);
     expect(gws.deleteUser).not.toHaveBeenCalled();
     expect(gws.suspendUser).not.toHaveBeenCalled();
@@ -162,7 +162,7 @@ describe('DELETE /users/:id', () => {
   it('changes nothing in Helios when Google refuses', async () => {
     primeDb(null);
     gws.deleteUser.mockImplementation(async () => ({ success: false, error: 'Not Authorized to access this resource/api' }));
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ google_action: 'delete' });
+    const res = await request(app()).delete('/api/v1/organization/users/10000000-0000-4000-8000-000000000001').send({ google_action: 'delete' });
     expect(res.status).toBe(502);
     expect(res.body.error).toMatchObject({ code: 'upstream_error', details: { google: { action: 'delete', ok: false } } });
     expect(res.body.error.message).toMatch(/Nothing was changed in Helios/);
@@ -173,14 +173,14 @@ describe('DELETE /users/:id', () => {
   it('treats an account already gone from Google as deleted', async () => {
     primeDb(null);
     gws.deleteUser.mockImplementation(async () => ({ success: false, error: 'Resource Not Found: userKey' }));
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ google_action: 'delete' });
+    const res = await request(app()).delete('/api/v1/organization/users/10000000-0000-4000-8000-000000000001').send({ google_action: 'delete' });
     expect(res.status).toBe(200);
     expect(markedDeleted()).toBe(true);
   });
 
   it('refuses an unknown action before touching anything', async () => {
     primeDb(null);
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ google_action: 'archive' });
+    const res = await request(app()).delete('/api/v1/organization/users/10000000-0000-4000-8000-000000000001').send({ google_action: 'archive' });
     expect(res.status).toBe(400);
     expect(gws.deleteUser).not.toHaveBeenCalled();
     expect(markedDeleted()).toBe(false);

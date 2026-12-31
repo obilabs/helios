@@ -53,7 +53,7 @@ jest.unstable_mockModule('../services/user-snapshot.service.js', () => ({
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
 
 const PERSON = {
-  id: 'u-1', email: 'leaver@example.com', first_name: 'Lee', last_name: 'Ver', role: 'user', status: 'active',
+  id: '10000000-0000-4000-8000-000000000001', email: 'leaver@example.com', first_name: 'Lee', last_name: 'Ver', role: 'user', status: 'active',
   google_workspace_id: '100001', microsoft_365_id: null as string | null, reports_to_id: null as string | null,
 };
 
@@ -102,51 +102,51 @@ afterEach(() => {
 
 describe('signing a person out when they lose access', () => {
   it('suspend removes their sessions, after the person is marked suspended', async () => {
-    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'suspended' });
+    const res = await request(app()).patch('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/status').send({ status: 'suspended' });
     expect(res.status).toBe(200);
-    expect(sessionsEndedFor()).toEqual(['u-1']);
+    expect(sessionsEndedFor()).toEqual(['10000000-0000-4000-8000-000000000001']);
     expect(position(ENDED)).toBeGreaterThan(position(SUSPENDED));
     // The Google account's new state is recorded on the person too.
     expect(position("UPDATE platform_accounts SET platform_state")).toBeGreaterThan(-1);
   });
 
   it('moving a person to staged removes their sessions too (they are no longer active)', async () => {
-    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'staged' });
+    const res = await request(app()).patch('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/status').send({ status: 'staged' });
     expect(res.status).toBe(200);
-    expect(sessionsEndedFor()).toEqual(['u-1']);
+    expect(sessionsEndedFor()).toEqual(['10000000-0000-4000-8000-000000000001']);
   });
 
   it('restoring a person to active removes nothing', async () => {
-    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
+    const res = await request(app()).patch('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/status').send({ status: 'active' });
     expect(res.status).toBe(200);
     expect(sessionsEndedFor()).toEqual([]);
   });
 
   it('a suspend that Google refuses changes nothing and removes nothing', async () => {
     gws.suspendUser.mockImplementationOnce(async () => ({ success: false, error: 'Not Authorized' }));
-    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'suspended' });
+    const res = await request(app()).patch('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/status').send({ status: 'suspended' });
     expect(res.status).toBe(502);
     expect(sessionsEndedFor()).toEqual([]);
   });
 
   it('delete removes their sessions, after the person is marked deleted', async () => {
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ google_action: 'keep' });
+    const res = await request(app()).delete('/api/v1/organization/users/10000000-0000-4000-8000-000000000001').send({ google_action: 'keep' });
     expect(res.status).toBe(200);
-    expect(sessionsEndedFor()).toEqual(['u-1']);
+    expect(sessionsEndedFor()).toEqual(['10000000-0000-4000-8000-000000000001']);
     expect(position(ENDED)).toBeGreaterThan(position('helios_delete_person'));
   });
 
   it('a delete that Google refuses changes nothing and removes nothing', async () => {
     gws.deleteUser.mockImplementationOnce(async () => ({ success: false, error: 'Not Authorized' }));
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ google_action: 'delete' });
+    const res = await request(app()).delete('/api/v1/organization/users/10000000-0000-4000-8000-000000000001').send({ google_action: 'delete' });
     expect(res.status).toBe(502);
     expect(sessionsEndedFor()).toEqual([]);
   });
 
   it('block removes their sessions, after the person is marked blocked', async () => {
-    const res = await request(app()).post('/api/v1/organization/users/u-1/block').send({ reason: 'test' });
+    const res = await request(app()).post('/api/v1/organization/users/10000000-0000-4000-8000-000000000001/block').send({ reason: 'test' });
     expect(res.status).toBe(200);
-    expect(sessionsEndedFor()).toEqual(['u-1']);
+    expect(sessionsEndedFor()).toEqual(['10000000-0000-4000-8000-000000000001']);
     expect(position(ENDED)).toBeGreaterThan(position(SUSPENDED));
   });
 });

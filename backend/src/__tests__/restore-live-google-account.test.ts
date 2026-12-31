@@ -60,7 +60,7 @@ jest.unstable_mockModule('../services/user-snapshot.service.js', () => ({ userSn
 
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
 
-const PERSON = 'u-1';
+const PERSON = '10000000-0000-4000-8000-000000000001';
 const EMAIL = 'pat@example.com';
 /** Google's answer to users.undelete for an account that is not deleted. */
 const NOTHING_TO_UNDELETE = { success: false, error: 'No deleted user to undelete', pastWindow: true };
@@ -72,7 +72,7 @@ function primeDb(opts: { otherHolder?: boolean; heliosOrgUnit?: string | null } 
     if (text.includes('SELECT pd.id, pd.email, pd.status, pd.organizational_unit, pd.deleted_at')) {
       return { rows: [{ id: PERSON, email: EMAIL, status: 'deleted', google_workspace_id: '100001', organizational_unit: heliosOrgUnit, deleted_at: new Date(Date.now() - 3 * 86400000).toISOString() }] };
     }
-    if (text.includes('google_workspace_id = $2 AND id <> $3')) return { rows: opts.otherHolder ? [{ id: 'u-2' }] : [] };
+    if (text.includes('google_workspace_id = $2 AND id <> $3')) return { rows: opts.otherHolder ? [{ id: '10000000-0000-4000-8000-000000000002' }] : [] };
     if (text.includes('SELECT external_id FROM platform_accounts')) return { rows: [{ external_id: '100001' }] };
     if (text.includes('helios_restore_person')) return { rows: [{ done: true }], rowCount: 1 };
     if (text.includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'pa-1' }], rowCount: 1 };

@@ -22,6 +22,8 @@ import { securityAudit, AuditActions } from '../services/security-audit.service.
 import { auditRequestId, beginAudit, closeAuditOnFinish, AUDIT_REFUSAL } from '../lib/audited-change.js';
 import { changeMailDelegation } from '../lib/mail-delegation.js';
 import { inParallel } from '../lib/in-parallel.js';
+import { heliosIdOnly } from '../lib/person-id-param.js';
+import { withinTime } from '../lib/time-limit.js';
 import { forgetAllowedImpersonationDomains } from '../lib/google-delegation-subject.js';
 import {
   administratorsAbleToSignIn, checkOrganizationDomain, LOCKOUT_REFUSAL, replaceGoogleDomainRule,
@@ -1269,7 +1271,7 @@ async function readPersonItem(personId: string, organizationId: string) {
  * GET /api/v1/organization/users/:person_id
  * core people.get: one person of the organization.
  */
-router.get('/users/:person_id', requirePermission('people:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id', requirePermission('people:read'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
@@ -1287,7 +1289,7 @@ router.get('/users/:person_id', requirePermission('people:read'), async (req: Re
  * Helios's own fields for one person (as in GET /users/details), with their
  * alternate (personal) email address.
  */
-router.get('/users/:person_id/details', requirePermission('people:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/details', requirePermission('people:read'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
@@ -2577,7 +2579,7 @@ router.put('/users/:person_id/email', requirePermission('people:write'), guardTa
  * Snapshots taken of this user's Google account before a suspend, offboard or
  * delete. Summary only (counts, OU, what was partial); the full record stays server-side.
  */
-router.get('/users/:person_id/snapshots', requirePermission('people:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/snapshots', requirePermission('people:read'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Organization ID not found');
@@ -2661,7 +2663,7 @@ router.get('/sync-status', requirePermission('sync:read'), async (req: Request, 
   }
 });
 
-router.delete('/users/:person_id', requirePermission('people:delete'), guardTarget('person_id', { removesAccess: true }), refuseOldDeleteNames, async (req: Request, res: Response) => {
+router.delete('/users/:person_id', requirePermission('people:delete'), guardTarget('person_id', { removesAccess: true }), refuseOldDeleteNames, heliosIdOnly, async (req: Request, res: Response) => {
   try {
     if (refusedOldReassignment(res, req.body?.reassign_reports)) return;
     const { person_id: userId } = req.params;
@@ -2916,7 +2918,7 @@ export async function applyStatusToPlatforms(
  * PATCH /api/v1/organization/users/:person_id/status
  * Change user status (active, staged, suspended)
  */
-router.patch('/users/:person_id/status', requirePermission('accounts:write'), guardTarget('person_id'), refuseOldStatusNames, async (req: Request, res: Response) => {
+router.patch('/users/:person_id/status', requirePermission('accounts:write'), guardTarget('person_id'), refuseOldStatusNames, heliosIdOnly, async (req: Request, res: Response) => {
   try {
     if (refusedOldReassignment(res, req.body?.reassign_reports)) return;
     const { person_id: userId } = req.params;
@@ -3128,7 +3130,7 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
  * PATCH /api/v1/organization/users/:person_id/restore
  * Restore a soft-deleted user
  */
-router.patch('/users/:person_id/restore', requirePermission('people:delete'), guardTarget('person_id'), async (req: Request, res: Response) => {
+router.patch('/users/:person_id/restore', requirePermission('people:delete'), guardTarget('person_id'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
 
@@ -3367,7 +3369,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
  * POST /api/v1/organization/users/:person_id/reset-password
  * Send password reset email to user
  */
-router.post('/users/:person_id/reset-password', requirePermission('passwords:write'), guardTarget('person_id'), async (req: Request, res: Response) => {
+router.post('/users/:person_id/reset-password', requirePermission('passwords:write'), guardTarget('person_id'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
 
@@ -3450,7 +3452,7 @@ router.post('/users/:person_id/reset-password', requirePermission('passwords:wri
  * GET /api/v1/organization/users/:person_id/activity
  * Get activity log for a specific user
  */
-router.get('/users/:person_id/activity', requirePermission('audit:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/activity', requirePermission('audit:read'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
 
@@ -3498,7 +3500,7 @@ router.get('/users/:person_id/activity', requirePermission('audit:read'), async 
  * GET /api/v1/organization/users/:person_id/groups
  * Get groups for a specific user (both access groups and GW groups)
  */
-router.get('/users/:person_id/groups', requirePermission('groups:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/groups', requirePermission('groups:read'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
 
@@ -3593,7 +3595,7 @@ router.get('/admins', requirePermission('roles:read'), async (req: Request, res:
 // SECURITY: this is the ONLY way to become admin after the one-time bootstrap
 // (POST /organization/setup). It is a separate, existing-admin-performed,
 // AUDITED elevation — account creation routes never set a privileged role.
-router.post('/admins/promote/:person_id', requirePermission('roles:write'), guardTarget('person_id'), async (req: Request, res: Response) => {
+router.post('/admins/promote/:person_id', requirePermission('roles:write'), guardTarget('person_id'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
 
@@ -3689,7 +3691,7 @@ router.post('/admins/promote/:person_id', requirePermission('roles:write'), guar
  * removes owner; nobody changes their own role; the last owner and the last
  * administrator keep their access.
  */
-router.put('/users/:person_id/role', requirePermission('roles:write'), guardTarget('person_id'), async (req: Request, res: Response) => {
+router.put('/users/:person_id/role', requirePermission('roles:write'), guardTarget('person_id'), heliosIdOnly, async (req: Request, res: Response) => {
   const { person_id: userId } = req.params;
   const role = String(req.body?.role ?? '');
   if (!GRANTABLE_BUILT_IN_ROLES.includes(role as BuiltInRoleName)) {
@@ -3753,7 +3755,7 @@ router.put('/users/:person_id/role', requirePermission('roles:write'), guardTarg
 });
 
 // Demote an admin to regular user
-router.post('/admins/demote/:person_id', requirePermission('roles:write'), guardTarget('person_id', { removesAccess: true }), async (req: Request, res: Response) => {
+router.post('/admins/demote/:person_id', requirePermission('roles:write'), guardTarget('person_id', { removesAccess: true }), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
 
@@ -3904,7 +3906,7 @@ async function refusedReassignment(
  * POST /api/v1/organization/users/:person_id/block
  * Block user account (security lockout while maintaining delegation capability)
  */
-router.post('/users/:person_id/block', requirePermission('accounts:write'), guardTarget('person_id', { removesAccess: true }), refuseOldBlockNames, async (req: Request, res: Response) => {
+router.post('/users/:person_id/block', requirePermission('accounts:write'), guardTarget('person_id', { removesAccess: true }), refuseOldBlockNames, heliosIdOnly, async (req: Request, res: Response) => {
   try {
     if (refusedOldForwarding(res, req.body?.email_forwarding) || refusedOldTransfer(res, req.body?.data_transfer)) return;
     const { person_id: userId } = req.params;
@@ -4204,7 +4206,7 @@ router.post('/users/:person_id/block', requirePermission('accounts:write'), guar
  *       404:
  *         description: The person, or the person to transfer to, is not in this organization
  */
-router.post('/users/:person_id/transfer', requirePermission('data_transfers:write'), guardTarget('person_id'), refuseOldTransferNames, async (req: Request, res: Response) => {
+router.post('/users/:person_id/transfer', requirePermission('data_transfers:write'), guardTarget('person_id'), refuseOldTransferNames, heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
     const { to_person_id: toPersonId, applications } = req.body;
@@ -4329,7 +4331,7 @@ router.post('/users/:person_id/transfer', requirePermission('data_transfers:writ
  *       404:
  *         description: A new manager is not in this organization
  */
-router.post('/users/:person_id/reassign-reports', requirePermission('people:write'), async (req: Request, res: Response) => {
+router.post('/users/:person_id/reassign-reports', requirePermission('people:write'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     if (refusedOldReassignment(res, req.body)) return;
     const { person_id: userId } = req.params;
@@ -4472,7 +4474,7 @@ async function recordRefusedEmailSettings(
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/users/:person_id/email-settings', requirePermission('mail_forwarding:write'), guardTarget('person_id'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/email-settings', requirePermission('mail_forwarding:write'), guardTarget('person_id'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
     const organizationId = req.user?.organizationId;
@@ -4598,7 +4600,7 @@ router.get('/users/:person_id/email-settings', requirePermission('mail_forwardin
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/users/:person_id/email-settings', requirePermission('mail_forwarding:write'), guardTarget('person_id'), refuseOldEmailSettingNames, async (req: Request, res: Response) => {
+router.post('/users/:person_id/email-settings', requirePermission('mail_forwarding:write'), guardTarget('person_id'), refuseOldEmailSettingNames, heliosIdOnly, async (req: Request, res: Response) => {
   try {
     if (refusedOldForwarding(res, req.body?.forwarding) || refusedOldVacation(res, req.body?.vacation)) return;
     const { person_id: userId } = req.params;
@@ -4795,7 +4797,7 @@ async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organ
   return { organizationId, email: r.rows[0].email, primary: answer.account.primaryEmail }; // snake-case-allow organizationId: read by the three licence routes, not sent
 }
 
-router.get('/users/:person_id/google-license', requirePermission('platform_licenses:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/google-license', requirePermission('platform_licenses:read'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
@@ -4811,7 +4813,7 @@ router.get('/users/:person_id/google-license', requirePermission('platform_licen
   }
 });
 
-router.put('/users/:person_id/google-license', requirePermission('platform_licenses:write'), guardTarget('person_id'), refuseOldLicenceNames, async (req: Request, res: Response) => {
+router.put('/users/:person_id/google-license', requirePermission('platform_licenses:write'), guardTarget('person_id'), refuseOldLicenceNames, heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
@@ -4833,7 +4835,7 @@ router.put('/users/:person_id/google-license', requirePermission('platform_licen
   }
 });
 
-router.delete('/users/:person_id/google-license', requirePermission('platform_licenses:write'), guardTarget('person_id'), refuseOldLicenceNames, async (req: Request, res: Response) => {
+router.delete('/users/:person_id/google-license', requirePermission('platform_licenses:write'), guardTarget('person_id'), refuseOldLicenceNames, heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
@@ -4861,6 +4863,8 @@ router.delete('/users/:person_id/google-license', requirePermission('platform_li
  * mailbox is asked once, so this is well inside both of its limits.
  */
 const DELEGATE_READS_AT_ONCE = 10;
+/** One read, its sign-in to Google included. The mailbox then counts as not checked, and the list goes on. */
+const DELEGATE_READ_MS = 10_000;
 
 router.get('/delegations', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
   try {
@@ -4872,7 +4876,9 @@ router.get('/delegations', requirePermission('mail_delegates:write'), async (req
     const delegations: Array<{ mailbox: string; delegates: Array<{ email: string; verification_status: string }> }> = [];
     let checked = 0;
     const answers = await inParallel(mailboxes, DELEGATE_READS_AT_ONCE, async (mailbox) => ({
-      mailbox, r: await googleWorkspaceService.listGmailDelegates(organizationId, mailbox),
+      mailbox,
+      r: await withinTime(googleWorkspaceService.listGmailDelegates(organizationId, mailbox), DELEGATE_READ_MS, 'Google did not answer in time.')
+        .catch((error: Error) => ({ success: false, error: error.message }) as Awaited<ReturnType<typeof googleWorkspaceService.listGmailDelegates>>),
     }));
     for (const { mailbox, r } of answers) {
       if (r.success) {
