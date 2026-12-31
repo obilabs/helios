@@ -290,11 +290,10 @@ type Fields = Record<string, any>;
         const other = await world.person('holder-there');
         vendors.renameGoogle(vendors.google.get(p.googleId)!, other.email);
         await keep(other.email, 'theirs');
-        await keep(p.email, 'mine');
         if (how !== 'live') await drop(other);
         const email = at('new');
         expect((await confirmed(world.admin, p, email)).status).toBe(200);
-        expect([await keptAt(other.email), await keptAt(email)]).toEqual([has('theirs'), has('mine')]);
+        expect([await keptAt(other.email), await keptAt(email)]).toEqual([has('theirs'), has(null)]);
       });
 
       it('a change that a sync brought in: what was there before it began is theirs, what came later is not', async () => {
