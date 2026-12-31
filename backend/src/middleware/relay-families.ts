@@ -94,7 +94,7 @@ export const GOOGLE_FAMILIES: RelayFamily[] = [
   { path: `${CUSTOMER}/devices/mobile/{entity}/**`, holds: ['email'] },
   { path: `${CUSTOMER}/roles/**` },
   { path: `${CUSTOMER}/roleassignments`, body: ['assignedTo'], required: true },
-  { path: `${CUSTOMER}/roleassignments/{any}`, refused: 'A role assignment does not say whose it is. Take the role away in the Google Admin console.' },
+  { path: `${CUSTOMER}/roleassignments/{entity}`, holds: ['assignedTo'] },
   { path: 'admin/directory_v1/channels/stop' },
   { path: 'admin/reports_v1/channels/stop' },
   { path: 'admin/reports/v1/activity/users/{any}/applications/{any}/watch' },
@@ -142,9 +142,6 @@ const OF_A_GROUP = [
   'photo', 'photos', 'extensions', 'settings', 'groupLifecyclePolicies', 'permissionGrants', 'onPremisesSyncBehavior',
   'conversations', 'threads', 'calendar', 'calendarView', 'events', 'drive', 'drives', 'sites', 'onenote', 'planner', 'team',
 ].join('|');
-
-const REMOVE_A_ROLE = 'A role assignment does not say whose it is. Take the role away with DELETE /directoryRoles/{id}/members/{user}/$ref.';
-const BY_GRANT = 'This does not say whose access it is. Use /users/{id}/appRoleAssignments/{id}, or the Microsoft Entra admin center.';
 
 /**
  * A OneDrive is its owner's; a document library is a site's. Microsoft says
@@ -208,16 +205,17 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'directoryRoles/{any}/members/{member}/$ref' },
   { path: 'directoryRoles/{any}/scopedMembers', body: ['roleMemberInfo.id'], required: true },
   { path: 'roleManagement/directory/roleAssignments|roleAssignmentScheduleRequests|roleEligibilityScheduleRequests', body: ['principalId'], required: true },
-  { path: 'roleManagement/directory/roleAssignments/{any}', refused: REMOVE_A_ROLE },
+  { path: 'roleManagement/directory/roleAssignments/{entity}', holds: ['principalId'] },
   { path: 'roleManagement/directory/roleDefinitions/**' },
   { path: 'roleManagement/**', refused: 'Change this in the Microsoft Entra admin center.' },
-  { path: 'scopedRoleMemberships/**', refused: REMOVE_A_ROLE },
+  { path: 'scopedRoleMemberships/{entity}', holds: ['roleMemberInfo.id'] },
   // Administrative units and deleted items
   { path: 'directory/administrativeUnits' },
   { path: 'directory/administrativeUnits/{any}' },
   { path: 'directory/administrativeUnits/{any}/members/$ref', body: ['@id'], required: true },
   { path: 'directory/administrativeUnits/{any}/members/{member}/$ref' },
   { path: 'directory/administrativeUnits/{any}/scopedRoleMembers', body: ['roleMemberInfo.id'], required: true },
+  { path: 'directory/administrativeUnits/{any}/scopedRoleMembers/{entity}', holds: ['roleMemberInfo.id'] },
   { path: 'directory/administrativeUnits/{any}/extensions/**' },
   { path: 'directory/deletedItems/{deleted}' },
   { path: 'directory/deletedItems/{deleted}/restore', names: { newUserPrincipalName: 'sign_in' } },
@@ -232,11 +230,12 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'devices/{any}/registeredOwners|registeredUsers/{member}/$ref' },
   { path: 'devices/{any}/extensions/**' },
   { path: 'servicePrincipals/{any}/appRoleAssignedTo|appRoleAssignments', body: ['principalId'], required: true },
-  { path: 'servicePrincipals/{any}/appRoleAssignedTo|appRoleAssignments/{any}', refused: BY_GRANT },
+  { path: 'servicePrincipals/{any}/appRoleAssignedTo|appRoleAssignments/{entity}', holds: ['principalId'] },
   { path: 'applications/{any}/addPassword|removePassword|addKey|removeKey|extensionProperties|federatedIdentityCredentials|logo|restore|setVerifiedPublisher|unsetVerifiedPublisher/**' },
   { path: 'servicePrincipals/{any}/addPassword|removePassword|addKey|removeKey|addTokenSigningCertificate|claimsMappingPolicies|tokenIssuancePolicies|tokenLifetimePolicies|homeRealmDiscoveryPolicies|delegatedPermissionClassifications/**' },
   { path: 'oauth2PermissionGrants', body: ['principalId'] },
-  { path: 'oauth2PermissionGrants/{any}', refused: BY_GRANT },
+  // One for everybody (AllPrincipals) names nobody.
+  { path: 'oauth2PermissionGrants/{entity}', body: ['principalId'], holds: ['principalId'] },
   // Inviting someone again can change the address they sign in with.
   { path: 'invitations', body: ['invitedUser.id'], names: { invitedUserEmailAddress: 'invited' } },
   // Teams and chats

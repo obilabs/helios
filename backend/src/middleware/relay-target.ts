@@ -101,8 +101,9 @@ export async function decideRelayed(
   // A thing that belongs to people: whose it is.
   if (reading.entity) {
     const { holds = [], nobodys, someones } = reading.family!;
+    const unreadable = (why: string) => unread(`Helios could not read whose this is from ${vendorName}, so nothing was done (${why}). Try again.`);
     let answer: VendorAnswer;
-    try { answer = await vendor.read(reading.entity.path); } catch { return unread(`Helios could not read whose this is from ${vendorName}, so nothing was done. Try again.`); }
+    try { answer = await vendor.read(reading.entity.path); } catch { return unreadable('it did not answer'); }
     if (answer.status === GONE) return notThere(answer);
     const data = answer.data as Record<string, unknown> | null;
     const readable = answer.status < 400 && !!data && typeof data === 'object';
@@ -110,8 +111,8 @@ export async function decideRelayed(
     const owners = readable && !free ? holds.flatMap((field) => fieldAt(data, field)).filter((v): v is string => typeof v === 'string' && v.trim() !== '') : [];
     if (free === false && someones) return { ok: false, status: 400, code: 'refused_shape', message: someones, reason: 'someones-site' };
     // Where one can be nobody's the vendor says so; elsewhere an empty field does.
-    if (!readable || (nobodys ? !free && owners.length === 0 : !holds.some((field) => field in data))) {
-      return unread(`Helios could not read whose this is from ${vendorName}, so nothing was done. Try again.`);
+    if (!readable || (nobodys ? !free && owners.length === 0 : !holds.some((field) => fieldAt(data, field) !== undefined))) {
+      return unreadable(readable ? 'the answer does not say' : `it answered ${answer.status}`);
     }
     for (const key of owners) {
       const no = await refused([key], false);

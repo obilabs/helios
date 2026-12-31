@@ -183,6 +183,47 @@ run('Relayed calls and the target rule (real database)', () => {
     });
   });
 
+  describe('a role or a grant named by its own id', () => {
+    const CUSTOMER = `${DIR}/customer/my_customer`;
+    /** The call, and what a read of the same address gives for this holder. */
+    const KINDS: Array<[call: string, held: (id: string | null) => object]> = [
+      [`google DELETE ${CUSTOMER}/roleassignments/77`, (id) => ({ roleAssignmentId: '77', roleId: '9', assignedTo: id })],
+      ['graph DELETE v1.0/roleManagement/directory/roleAssignments/as-1', (id) => ({ id: 'as-1', principalId: id })],
+      ['graph DELETE v1.0/servicePrincipals/s1/appRoleAssignedTo/as-1', (id) => ({ id: 'as-1', principalId: id, principalType: 'User' })],
+      ["graph DELETE v1.0/servicePrincipals(appId='s1')/appRoleAssignments/as-1", (id) => ({ id: 'as-1', principalId: id })],
+      ['graph DELETE v1.0/oauth2PermissionGrants/gr-1', (id) => ({ id: 'gr-1', consentType: 'Principal', principalId: id })],
+      ['graph PATCH v1.0/oauth2PermissionGrants/gr-1', (id) => ({ id: 'gr-1', consentType: 'Principal', principalId: id })],
+      ['graph DELETE v1.0/scopedRoleMemberships/s-1', (id) => ({ id: 's-1', roleMemberInfo: { id } })],
+      ['graph DELETE v1.0/directory/administrativeUnits/u1/scopedRoleMembers/s-1', (id) => ({ id: 's-1', roleMemberInfo: { id } })],
+    ];
+    it.each(KINDS)('%s is judged as its holder\'s', async (call, held) => {
+      const [to, method, path] = call.split(' ') as [string, string, string];
+      const as = (who: RelayPerson, id: string | null, answered: Partial<{ status: number; data: unknown }> = {}) => {
+        relay.vendors.instead.splice(0, Infinity, {
+          when: { test: (said: string) => said.startsWith('GET ') && decodeURIComponent(said).includes(path) } as RegExp,
+          answer: { status: 200, data: held(id), ...answered },
+        });
+        return (to === 'google' ? google : graph)(who, `${method} ${path}`, method === 'PATCH' ? { scope: 'User.Read' } : undefined);
+      };
+      const holder = to === 'google' ? 'google' : 'microsoft';
+      const refused = await as(admin, owner[holder]);
+      expect([answer(refused), changes(refused)]).toEqual([[403, 'owner_only'], []]);
+      expect(last(refused)).toMatchObject({ outcome: 'failure', status_code: 403 });
+      const sent = [`${method} ${path}`];
+      const own = await as(owner, owner[holder]);
+      expect([own.status < 300, changes(own)]).toEqual([true, sent]);
+      expect(went(await as(admin, member[holder]))).toEqual([`GET ${path}`, ...sent]);
+      // A group's, and one that is nobody's.
+      for (const id of [holder === 'google' ? '03abc' : '66666666-0000-4000-8000-000000000001', null]) expect(changes(await as(admin, id))).toEqual(sent);
+      const gone = await as(admin, null, { status: 404 });
+      expect([gone.status, changes(gone)]).toEqual([404, []]);
+      for (const answered of [{ status: 500 }, { data: { id: 'as-1' } }]) {
+        const r = await as(owner, null, answered);
+        expect([answer(r), changes(r)]).toEqual([[502, 'lookup_failed'], []]);
+      }
+    });
+  });
+
   describe('a call that names many accounts', () => {
     const many = (n: number, last?: string) => {
       const names = Array.from({ length: n }, (_, i) => relay.atVendors(`many-${n}-${i}`).upn);
