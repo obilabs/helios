@@ -63,7 +63,7 @@ import {
   suspendAccount, reinstateAccount, isBlocked, settleNewAccount,
 } from '../lib/accounts.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
-import { isRunning, MADE_ACTIVE, plannedOffboardings, REMOVED_ACCOUNTS_KEPT, RESTORED, stillPlanned, stopOffboardings } from '../lib/unfinished-offboardings.js';
+import { DELETION_SENT, deletionSent, isRunning, MADE_ACTIVE, plannedOffboardings, REMOVED_ACCOUNTS_KEPT, RESTORED, stillPlanned, stopOffboardings } from '../lib/unfinished-offboardings.js';
 import { syncBuiltInRoles, setBuiltInRole } from '../lib/role-store.js';
 import { GRANTABLE_BUILT_IN_ROLES, type BuiltInRoleName } from '../lib/roles.js';
 import { checkTarget } from '../lib/account-guard.js';
@@ -2236,6 +2236,7 @@ router.put('/users/:person_id', requirePermission('people:write'), guardTarget('
       const planned = asked ? stillPlanned(await plannedOffboardings(userId)) : null;
       setNotices(organizationId, userId, 'status', [
         ...(stopped.length ? [{ code: 'offboarding_cancelled' as const, message: OFFBOARDING_CANCELLED }] : []),
+        ...(asked && deletionSent(userId) ? [{ code: 'offboarding_deletion_sent' as const, message: DELETION_SENT }] : []),
         ...(planned ? [{ code: 'offboarding_planned' as const, message: planned }] : []),
       ]);
       forgetRequestAccess(userId);
@@ -3019,12 +3020,15 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
     // To be active means not to be offboarded by a run that has begun, whatever
     // the platforms answer: stopped first, so that none goes on while they are
     // asked. One planned for a later day stays, and the reply says so.
+    // A deletion that was sent cannot be called back: then the reply says that.
     const wasRunning = status === 'active' && isRunning(userId);
+    const tooLate = status === 'active' && deletionSent(userId);
     const cancelledOffboardings = status === 'active'
       ? await stopOffboardings(userId, { reason: MADE_ACTIVE, by: req.user?.userId }) : [];
     const planned = status === 'active' ? await plannedOffboardings(userId) : [];
     const offboardings = {
-      cancelled_offboardings: cancelledOffboardings, offboarding_cancelled: wasRunning || cancelledOffboardings.length > 0, planned_offboardings: planned,
+      cancelled_offboardings: cancelledOffboardings, offboarding_cancelled: wasRunning || cancelledOffboardings.length > 0,
+      offboarding_deletion_sent: tooLate, planned_offboardings: planned,
     };
     if (status === 'suspended' || status === 'active') {
       const platformResult = await applyStatusToPlatforms(organizationId, userResult.rows[0], status);
@@ -3053,7 +3057,7 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
           changesAfter: { platforms: platformResult.platforms, cancelled_offboardings: cancelledOffboardings },
         });
         const message = platformResult.error ?? 'A connected platform refused the change.';
-        const said = [offboardings.offboarding_cancelled ? OFFBOARDING_CANCELLED : null, stillPlanned(planned)].filter(Boolean).join(' ');
+        const said = [offboardings.offboarding_cancelled ? OFFBOARDING_CANCELLED : null, tooLate ? DELETION_SENT : null, stillPlanned(planned)].filter(Boolean).join(' ');
         return fail(res, 502, 'upstream_error', said ? `${message.replace(/\.$/, '')}. ${said}` : message, { platforms: platformResult.platforms, ...offboardings });
       }
       res.locals.platforms = platformResult.platforms;
@@ -3309,9 +3313,10 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
     // Restore the person (lifts only the suspension their deletion made), then
     // record the Google account's state: a suspended one keeps the person
     // suspended in Helios too.
-    const wasRunning = isRunning(userId);
+    let [wasRunning, tooLate] = [false, false];
     const stopped = await db.inTransaction(async () => {
       await restorePerson(userId, req.user?.userId || null);
+      [wasRunning, tooLate] = [isRunning(userId), deletionSent(userId)];
       return stopOffboardings(userId, { reason: RESTORED, by: req.user?.userId });
     });
     if (user.google_workspace_id) {
@@ -3367,6 +3372,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
       });
     }
     if (stopped.length || wasRunning) restoreNotices.push({ code: 'offboarding_cancelled', message: OFFBOARDING_CANCELLED });
+    if (tooLate) restoreNotices.push({ code: 'offboarding_deletion_sent', message: DELETION_SENT });
     const planned = stillPlanned(await plannedOffboardings(userId));
     if (planned) restoreNotices.push({ code: 'offboarding_planned', message: planned });
     setNotices(organizationId, userId, 'restore', restoreNotices);

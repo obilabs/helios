@@ -204,6 +204,21 @@ describe('making the person active', () => {
   });
 });
 
+describe('making the person active while their account is being deleted', () => {
+  it('says that the deletion was sent already, and not that it was cancelled', async () => {
+    fakeApi({
+      [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
+      [`PATCH ${ORG}/users/p1/status`]: ok({ person_id: 'p1', status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings: [], offboarding_cancelled: false, offboarding_deletion_sent: true, planned_offboardings: [] }),
+    });
+    const { user } = renderPage(
+      <UserSlideOut user={{ ...PERSON, isActive: false, status: 'suspended' }} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.selectOptions(await screen.findByDisplayValue('Suspended'), 'active');
+    await user.click(await screen.findByRole('button', { name: 'Change Status' }));
+    expect(await screen.findByText('User status updated successfully. An offboarding had already sent the deletion of an account of this person, which cannot be stopped.')).toBeInTheDocument();
+  });
+});
+
 describe('restoring the person', () => {
   it('says that an offboarding of theirs is still planned, when, and where to cancel it', async () => {
     const said = 'An offboarding of this person is still planned for 2031-01-01 09:00 UTC. If they are to stay, cancel it under Scheduled Actions.';

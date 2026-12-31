@@ -59,6 +59,9 @@ export const finishDeletion = (email: string, hasMicrosoft: boolean): string => 
   ? `run "gw offboard ${email} --delete" in the Developer Console in Helios`
   : 'delete the person in Helios with "Delete in Google"');
 
+/** How long Google has to list an account's transfers. Short: MTP waits 30 seconds for its reply, and a list that was not read holds the deletion back. */
+export const TRANSFER_LIST_MS = 5_000;
+
 /**
  * Whether a transfer, as Google lists it, may still be moving files. It is over
  * when Google says that it is completed or failed, as a whole and for each

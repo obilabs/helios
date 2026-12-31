@@ -9,7 +9,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { deletePerson, restorePerson } from '../lib/person-store.js';
 import { suspendAccount, reinstateAccount } from '../lib/accounts.js';
-import { REMOVED_ACCOUNTS_KEPT, RESTORED, stopOffboardings } from '../lib/unfinished-offboardings.js';
+import { actionStored, REMOVED_ACCOUNTS_KEPT, RESTORED, stopAction, stopOffboardings } from '../lib/unfinished-offboardings.js';
 import { endSessions } from '../lib/session-gate.js';
 import { checkActionTarget, missingActionPermission } from '../lib/offboarding-target.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
@@ -66,6 +66,8 @@ function runOutcome(result: { success: boolean; errors: string[]; stepsFailed: s
  */
 const ALIVE_EVERY_MS = 60_000;
 const DEAD_AFTER_MINUTES = 10;
+/** An offboarding left for longer is not taken up: what was wanted then may not be wanted now. */
+const TOO_OLD_DAYS = 7;
 
 const INTERRUPTED = 'Helios stopped while this was being carried out.';
 
@@ -504,6 +506,9 @@ class ScheduledActionService {
     if (action.status !== 'pending' && !(action.status === 'in_progress' && action.action_type === 'offboard')) {
       throw refuse(action.status);
     }
+    if (!stopAction(id)) {
+      throw new LifecycleStepStateError('invalid_state', 'This offboarding has already sent the deletion of an account, so it can no longer be cancelled. Its log says how it goes.', action.status);
+    }
 
     const query = `
       UPDATE scheduled_user_actions
@@ -573,6 +578,8 @@ class ScheduledActionService {
           await this.updateStatus(action.id, 'failed', error.message);
         }
         result.failed++;
+      } finally {
+        actionStored(action.id);
       }
     }
 
@@ -599,24 +606,27 @@ class ScheduledActionService {
    * Takes up the actions a stopped process left in progress. An offboarding
    * goes on as its next try, which skips the steps its log has as done
    * (user-offboarding.service `earlierTries`) and asks the target rule again.
-   * Any other kind, and one without tries left, is failed: what it did is in
-   * its log, and it is scheduled again by hand. Returns how many there were.
+   * Any other kind, one without tries left, and one nobody wrote to for a week, is
+   * failed: what it did is in its log, and it is scheduled again by hand. Returns
+   * how many there were.
    */
   async recoverInterrupted(): Promise<number> {
+    const goesOn = `action_type = 'offboard' AND retry_count < max_retries AND updated_at > now() - interval '${TOO_OLD_DAYS} days'`;
     const { rows } = await db.query(
       `UPDATE scheduled_user_actions
-          SET status = CASE WHEN action_type = 'offboard' AND retry_count < max_retries THEN 'pending' ELSE 'failed' END,
-              retry_count = retry_count + CASE WHEN action_type = 'offboard' AND retry_count < max_retries THEN 1 ELSE 0 END,
+          SET status = CASE WHEN ${goesOn} THEN 'pending' ELSE 'failed' END,
+              retry_count = retry_count + CASE WHEN ${goesOn} THEN 1 ELSE 0 END,
               started_at = NULL,
-              error_message = CASE WHEN action_type = 'offboard' AND retry_count < max_retries THEN error_message ELSE $2 END
+              error_message = CASE WHEN ${goesOn} THEN error_message WHEN updated_at > now() - interval '${TOO_OLD_DAYS} days' THEN $2 ELSE $4 END
         WHERE status = 'in_progress' AND updated_at < now() - $1 * interval '1 minute' AND NOT (id = ANY($3::uuid[]))
-        RETURNING id, organization_id, action_type, user_id, target_email, status`,
-      [DEAD_AFTER_MINUTES, `${INTERRUPTED} See its log for what was done, then schedule it again.`, [...this.underWay]],
+        RETURNING id, organization_id, action_type, user_id, target_email, status, error_message`,
+      [DEAD_AFTER_MINUTES, `${INTERRUPTED} See its log for what was done, then schedule it again.`, [...this.underWay],
+        `${INTERRUPTED} That was more than ${TOO_OLD_DAYS} days ago, so it was not taken up again. See its log for what was done, then schedule it again if it is still wanted.`],
     );
     for (const row of rows) {
       logger.warn('A scheduled action was left in progress', { actionId: row.id, actionType: row.action_type, now: row.status });
       await lifecycleLogService.logWarning(row.organization_id, row.action_type, 'interrupted',
-        row.status === 'pending' ? `${INTERRUPTED} It goes on with what is not done yet.` : INTERRUPTED,
+        row.status === 'pending' ? `${INTERRUPTED} It goes on with what is not done yet.` : row.error_message,
         { actionId: row.id, userId: row.user_id ?? undefined, userEmail: row.target_email ?? undefined, triggeredBy: 'system' });
     }
     return rows.length;
@@ -795,6 +805,7 @@ class ScheduledActionService {
       {
         actionId: action.id,
         triggeredBy: 'system',
+        actsFor: action.created_by,
         configOverrides: action.config_overrides as Partial<OffboardingConfig>,
         recurredAt: action.last_recurrence_at,
         attempt: action.retry_count,

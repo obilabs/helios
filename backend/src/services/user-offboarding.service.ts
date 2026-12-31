@@ -65,10 +65,12 @@ import { trimTrailing } from '../utils/strings.js';
 import { OFFBOARDING_POLICY_NAMES, retiredStoredName } from '../lib/lifecycle-names.js';
 import { notCarriedOut, OffboardingSettingError, settingsProblem, unknownValues } from '../lib/offboarding-not-carried-out.js';
 import {
-  asksForTransfer, deletesNow, finishDeletion, followTransfer, HOLD_OR_DELETE, HOLD_STEP, holdsAndDeletes, mayStillMove, stepsThatKeepData,
+  asksForTransfer, deletesNow, finishDeletion, followTransfer, HOLD_OR_DELETE, HOLD_STEP, holdsAndDeletes, mayStillMove, stepsThatKeepData, TRANSFER_LIST_MS,
 } from '../lib/offboarding-keeps-data.js';
-import { beginRun, MADE_ACTIVE, RESTORED } from '../lib/unfinished-offboardings.js';
+import { ACTION_CANCELLED, beginRun, MADE_ACTIVE, RESTORED } from '../lib/unfinished-offboardings.js';
 import { recordTransfer, transfersNotOver, type StartedTransfer, type TransferActor } from '../lib/started-transfers.js';
+import { checkTarget } from '../lib/account-guard.js';
+import { withinTime } from '../lib/time-limit.js';
 import { readAllPages } from '../lib/list-paging.js';
 
 /** A step that did part of what was asked: failed, and not worth running everything again for. */
@@ -89,8 +91,7 @@ export interface TransferOutcome {
   application_statuses: Array<{ application_id: string; status: string }>;
 }
 
-/** Short: MTP waits 30 seconds for its reply, and a list that was not read holds the deletion back. */
-const TRANSFER_LIST_TIMEOUT_MS = 5_000;
+const LATE = 'Google did not answer in time';
 const TRANSFER_SCOPE = 'https://www.googleapis.com/auth/admin.datatransfer';
 const TRANSFERS_NOT_SEEN = 'Helios could not look at transfers of files that were started outside Helios: '
   + 'the permission "Hand over Drive and Calendar" is not granted.';
@@ -500,6 +501,8 @@ class UserOffboardingService {
       actionId?: string;
       triggeredBy?: string;
       triggeredByUserId?: string;
+      /** Who scheduled it: the target rule is asked as them. A run nobody scheduled acts for `triggeredByUserId`. */
+      actsFor?: string;
       /**
        * Org OFFBOARDING POLICY defaults. When provided, they fill any config
        * field the caller left unset (two-tier: per-offboard override wins over
@@ -542,7 +545,8 @@ class UserOffboardingService {
     };
 
     let stepOrder = 0;
-    const live = beginRun(logOptions.userId ?? config.person_id ?? config.person_email);
+    const live = beginRun(logOptions.userId ?? config.person_id ?? config.person_email, options.actionId);
+    const actor = options.actsFor ?? options.triggeredByUserId;
 
     try {
       // Step 1: Validate configuration
@@ -628,10 +632,18 @@ class UserOffboardingService {
       // to stop, and neither is having been made active before it began.
       const before = await this.standing(organizationId, logOptions.userId, options.actionId);
       let away = !!earlier.suspended && earlier.suspended === before.google_id || before.status === 'suspended' || before.status === 'deleted';
+      // Nor is someone who may not be offboarded any more, or whose account is
+      // another one now: linked or made an owner while a transfer was waited for.
+      const linkedAt = { google: googleSide.account?.id ?? before.google_id, microsoft: microsoftId ?? before.microsoft_id };
       const stopIfOver = async () => {
+        const other = (is?: string, was?: string) => (is ?? '').trim().toLowerCase() !== (was ?? '').toLowerCase();
+        // Deleted at Microsoft: a sync may have taken that link away.
+        const microsoftDone = result.stepsCompleted.includes('m365_offboard') || earlier.steps.has('m365_offboard');
+        const target = actor && logOptions.userId ? await checkTarget(actor, logOptions.userId, { removesAccess: true }) : null;
         const now = await this.standing(organizationId, logOptions.userId, options.actionId);
         const active = now.status === 'active' || now.status === 'invited';
-        const why = now.action === 'cancelled' ? 'This scheduled offboarding was cancelled.'
+        // No wait from here to the caller's next line: `live.stopped` is as it is now.
+        const why = now.action === 'cancelled' ? ACTION_CANCELLED
           // Taken for dead (scheduled-action.service `recoverInterrupted`) and started again.
           : Number(now.attempt) > (options.attempt ?? 0) ? 'Another try of this scheduled offboarding has begun.'
           : live.stopped ? live.stopped
@@ -639,6 +651,9 @@ class UserOffboardingService {
           : now.status && now.status !== 'deleted' && (earlier.steps.has('delete_account') || earlier.steps.has('delete_helios_account')) ? RESTORED
           // Google's own state, as the last sync recorded it, counts too.
           : away && active || earlier.steps.get('suspend_account')?.status === 'success' && now.google === 'active' ? MADE_ACTIVE
+          : now.status && (other(now.google_id, linkedAt.google) || !microsoftDone && other(now.microsoft_id, linkedAt.microsoft))
+            ? 'The person was linked to another account, or unlinked, while this offboarding was running.'
+          : target?.ok === false ? `This person may not be offboarded any more: ${target.error}`
           : null;
         if (why) throw new StoppedError(`${why} The offboarding stopped here; what it had already done stays as it is.`);
       };
@@ -797,7 +812,7 @@ class UserOffboardingService {
         stepOrder++;
         const driveStart = Date.now();
         try {
-          transfer = await this.handleDriveTransfer(organizationId, config, google, !calendarReason, { actorType: 'account', actorId: options.triggeredByUserId });
+          transfer = await this.handleDriveTransfer(organizationId, config, google, !calendarReason, { actorType: 'account', actorId: actor });
           await lifecycleLogService.logSuccess(
             organizationId,
             'offboard',
@@ -1595,6 +1610,7 @@ class UserOffboardingService {
             if (deletes && !keptBack) {
               // The calls above take a while too.
               await stopIfOver();
+              live.deletionSent = true;
               // Deleted, it cannot be signed in to: whether that was turned off first no longer matters.
               try { await microsoftGraphService.deleteUser(microsoftId); subErrors.length = 0; }
               catch (e: any) { subErrors.push(`delete: ${e.message}`); }
@@ -1672,7 +1688,9 @@ class UserOffboardingService {
           if (keptBack) throw notDeleted('Google Workspace');
           const deleteResult = await googleWorkspaceService.deleteUser(
             organizationId,
-            google.id
+            google.id,
+            // It reads the account once more first, which takes a while too.
+            async () => { await stopIfOver(); live.deletionSent = true; }
           );
           if (!deleteResult.success) {
             throw new Error(deleteResult.error || 'Failed to delete account');
@@ -1693,6 +1711,7 @@ class UserOffboardingService {
           result.stepsCompleted.push('delete_account');
           if (result.transfersNotSeen) result.errors.push(result.transfersNotSeen);
         } catch (error: any) {
+          if (error instanceof StoppedError) throw error;
           result.errors.push(`Failed to delete account: ${error.message}`);
           await lifecycleLogService.logFailure(
             organizationId,
@@ -1706,6 +1725,9 @@ class UserOffboardingService {
       } else {
         result.stepsSkipped.push('delete_account');
       }
+
+      // Stopped while a deletion was being sent, and not everything is done: no other try.
+      if (live.stopped && result.stepsFailed.length > 0) await stopIfOver();
 
       // Step 10: Notifications
       await recordedAsNotCarriedOut('notify_manager', 'notify_it_admin', 'notify_hr', 'notification_email_addresses');
@@ -1797,6 +1819,7 @@ class UserOffboardingService {
       configOverrides?: Partial<OffboardingConfig>;
       /** Pre-resolved org policy; resolved from the DB when omitted. */
       policy?: OffboardingPolicy;
+      actsFor?: string;
       recurredAt?: Date | null;
       attempt?: number;
     } = {}
@@ -1919,7 +1942,7 @@ class UserOffboardingService {
   private async runWithPolicy(
     organizationId: string,
     config: OffboardingConfig,
-    options: { actionId?: string; triggeredBy?: string; triggeredByUserId?: string; policy?: OffboardingPolicy; recurredAt?: Date | null; attempt?: number },
+    options: { actionId?: string; triggeredBy?: string; triggeredByUserId?: string; actsFor?: string; policy?: OffboardingPolicy; recurredAt?: Date | null; attempt?: number },
   ): Promise<OffboardingResult> {
     let policy = options.policy;
     if (!policy) {
@@ -1933,6 +1956,7 @@ class UserOffboardingService {
       actionId: options.actionId,
       triggeredBy: options.triggeredBy,
       triggeredByUserId: options.triggeredByUserId,
+      actsFor: options.actsFor,
       policy,
       recurredAt: options.recurredAt,
       attempt: options.attempt,
@@ -2289,17 +2313,20 @@ class UserOffboardingService {
    * Without the permission for transfers a deletion that asks for none (`asked`) goes
    * on when Helios's own records have none that is not over: `notSeen` says what was
    * not looked at. `addresses`: what the account is called now, for those records.
+   * Google has TRANSFER_LIST_MS to answer, retries and the token included, and no
+   * longer than `waitUntil`.
    */
   async unfinishedTransfer(
-    organizationId: string, id: GoogleAccountId, asked: boolean, addresses: string[],
+    organizationId: string, id: GoogleAccountId, asked: boolean, addresses: string[], waitUntil = Infinity,
   ): Promise<{ moving: string | null; notSeen?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);
       const adminEmail = await this.getAdminEmail(organizationId);
       if (!credentials || !adminEmail) throw new Error('Google Workspace not configured');
       const { datatransfer } = this.createDataTransferClients(credentials, adminEmail, [TRANSFER_SCOPE]);
-      const { data } = await datatransfer.transfers.list(
-        { customerId: 'my_customer', oldOwnerUserId: id, maxResults: 500 }, { timeout: TRANSFER_LIST_TIMEOUT_MS });
+      const { data } = await withinTime(
+        datatransfer.transfers.list({ customerId: 'my_customer', oldOwnerUserId: id, maxResults: 500 }, { timeout: TRANSFER_LIST_MS }),
+        Math.max(0, Math.min(TRANSFER_LIST_MS, waitUntil - Date.now())), LATE);
       if (!data || typeof data !== 'object' || data.nextPageToken) throw new Error('Google did not list all of them');
       const moving = (data.dataTransfers ?? []).filter((t) => (!t.oldOwnerUserId || t.oldOwnerUserId === id) && mayStillMove(t));
       return { moving: moving.length === 0 ? null
@@ -2321,7 +2348,7 @@ class UserOffboardingService {
           return { moving: `Helios could not read its own records of transfers of files from this account. ${denied}. ${finish}` };
         }
       }
-      return { moving: `Helios could not ask Google whether files of this account are still being transferred: ${String(error?.message).replace(/\.$/, '')}. That needs the permission "Hand over Drive and Calendar".` };
+      return { moving: `Helios could not ask Google whether files of this account are still being transferred: ${String(error?.message).replace(/\.$/, '')}.${error?.message === LATE ? '' : ' That needs the permission "Hand over Drive and Calendar".'}` };
     }
   }
 
@@ -3322,10 +3349,10 @@ class UserOffboardingService {
   /** Where the person and the scheduled action stand now, as far as that can stop a run. */
   private async standing(
     organizationId: string, personId?: string, actionId?: string,
-  ): Promise<{ status?: string; google?: string; google_id?: string; action?: string; attempt?: number }> {
+  ): Promise<{ status?: string; google?: string; google_id?: string; microsoft_id?: string; action?: string; attempt?: number }> {
     if (!personId) return {};
     const r = await db.query(
-      `SELECT pd.status, pd.google_workspace_state AS google, pd.google_workspace_id AS google_id,
+      `SELECT pd.status, pd.google_workspace_state AS google, pd.google_workspace_id AS google_id, pd.microsoft_365_id AS microsoft_id,
               (SELECT a.status FROM scheduled_user_actions a WHERE a.id = $3) AS action,
               (SELECT a.retry_count FROM scheduled_user_actions a WHERE a.id = $3) AS attempt
          FROM person_directory pd WHERE pd.id = $1 AND pd.organization_id = $2`,
@@ -3400,7 +3427,8 @@ class UserOffboardingService {
   /**
    * For a person with no usable Google link: why they may have a Google account
    * all the same, or null. A link that is marked deleted, or is not an account
-   * id, is looked up at Google: by its id, else by the addresses that go with it.
+   * id, is looked up at Google: by its id, and by the addresses that go with it,
+   * for an account made again has another id. One that is someone else's is not theirs.
    */
   private async otherGoogleAccount(organizationId: string, personId: string): Promise<string | null> {
     const links = (await db.query(
@@ -3420,10 +3448,18 @@ class UserOffboardingService {
     for (const link of links) {
       const id = asGoogleAccountId(link.external_id);
       const addresses = [link.external_id, link.email, link.person_email].filter((a) => /^[^\s@]+@[^\s@]+$/.test(a ?? ''));
-      const answers = id ? [await readGoogleAccount(directory, id)]
-        : await Promise.all([...new Set(addresses)].map((address) => readGoogleAccountAt(directory, address)));
-      const live = answers.find((a) => a.ok === true);
-      if (live?.ok) return `Google still has an account for this person (${live.account.primaryEmail}), which Helios has on record only as ${id ? 'deleted' : 'something that is not an account id'}. ${kept}`;
+      const answers = await Promise.all([
+        ...(id ? [readGoogleAccount(directory, id)] : []), ...[...new Set(addresses)].map((address) => readGoogleAccountAt(directory, address))]);
+      for (const live of answers) {
+        if (live.ok !== true) continue;
+        const others = await db.query(
+          `SELECT 1 FROM platform_accounts WHERE organization_id = $1 AND source = 'google_workspace' AND external_id = $2
+              AND person_id::text <> $3 AND platform_state <> 'deleted'`, [organizationId, live.account.id, personId]);
+        if (others?.rows?.length) continue;
+        return id && live.account.id !== id
+          ? `Google has another account at this person's address (${live.account.primaryEmail}), which is not linked to them in Helios. ${kept}`
+          : `Google still has an account for this person (${live.account.primaryEmail}), which Helios has on record only as ${id ? 'deleted' : 'something that is not an account id'}. ${kept}`;
+      }
       if (answers.length === 0 || answers.some((a) => a.ok === false && a.code !== 'account_gone')) {
         return `Helios has a Google Workspace account on record for this person and could not tell whether it still exists. ${kept}`;
       }

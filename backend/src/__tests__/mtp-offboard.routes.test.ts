@@ -317,7 +317,7 @@ describe('successful offboard', () => {
       user_email: TARGET_EMAIL,
       outcome: 'deleted',
     });
-    expect(mockDeleteUser).toHaveBeenCalledWith(ORG_ID, 'g1');
+    expect(mockDeleteUser).toHaveBeenCalledWith(ORG_ID, 'g1', expect.any(Function));
     expect(mockSuspendUser).not.toHaveBeenCalled();
     expect(mockAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({

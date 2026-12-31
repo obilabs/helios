@@ -1315,7 +1315,7 @@ describe('UserOffboardingService', () => {
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
         expect(result.stepsCompleted).toContain('delete_account');
-        expect(mockDeleteUser).toHaveBeenCalledWith(testOrgId, '1001');
+        expect(mockDeleteUser).toHaveBeenCalledWith(testOrgId, '1001', expect.any(Function));
         // The person is signed out of Helios as well: their sessions are removed.
         expect(mockQuery).toHaveBeenCalledWith('SELECT helios_delete_person($1, $2, $3) AS done', [config.person_id, null, 'offboarding']);
         expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), [config.person_id]);

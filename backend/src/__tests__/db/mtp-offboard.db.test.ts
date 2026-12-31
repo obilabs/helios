@@ -263,6 +263,47 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       });
     });
 
+    it('what changed while the account was read once more right before its deletion: not deleted', async () => {
+      const { stopOffboardings, MADE_ACTIVE } = await import('../../lib/unfinished-offboardings.js');
+      const cases: [(p: TestPerson) => Promise<unknown>, string][] = [
+        [(p) => stopOffboardings(p.id, { reason: MADE_ACTIVE }), 'target_refused'],
+        [(p) => world.db.query('DELETE FROM platform_accounts WHERE person_id = $1', [p.id]), 'workspace_error'],
+      ];
+      for (const [change, kind] of cases) {
+        vendors.clear();
+        const leaver = await person('leaver');
+        let [listed, done] = [false, false];
+        vendors.state.onCall = async (method: string) => {
+          if (method === 'transfers.list') listed = true;
+          else if (method === 'users.get' && listed && !done) { done = true; await change(leaver); }
+        };
+        const res = await remove(leaver);
+        expect([done, res.body.kind, changes()]).toEqual([true, kind, []]);
+        expect(res.body.message).toMatch(/The account was not changed\.$/);
+        expect(await cached(leaver)).toBe(false);
+      }
+    });
+
+    it('Google never answers for the list: suspended within the time a request waits, however much of it is used', async () => {
+      for (const used of [0, 17_500]) {
+        vendors.clear();
+        const leaver = await person('leaver');
+        const now = Date.now;
+        let ahead = 0;
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + ahead);
+        vendors.state.onCall = async (method: string) => {
+          if (method === 'users.get') ahead = used;
+          if (method === 'transfers.list') await new Promise(() => undefined);
+        };
+        const began = now();
+        try {
+          const res = await remove(leaver);
+          expect([res.status, res.body.error]).toEqual([502, 'Account suspended, not deleted']);
+        } finally { clock.mockRestore(); }
+        expect(now() - began).toBeLessThan(used ? 4_500 : 12_000);
+      }
+    });
+
     it('for a suspension: it does not wait until the transfer is complete', async () => {
       const leaver = await person('leaver');
       process.env['HELIOS_TRANSFER_POLL_WINDOW_MS'] = '120000';

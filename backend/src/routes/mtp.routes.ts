@@ -13,7 +13,7 @@ import { googleWorkspaceService } from '../services/google-workspace.service.js'
 import { PartlyDoneError, userOffboardingService } from '../services/user-offboarding.service.js';
 import { checkProxyTargets, decideTarget, peopleNamed, proxyActor } from '../lib/account-guard.js';
 import { accountNamed } from '../lib/mailbox-account.js';
-import { finishDeletion, followTransfer } from '../lib/offboarding-keeps-data.js';
+import { finishDeletion, followTransfer, TRANSFER_LIST_MS } from '../lib/offboarding-keeps-data.js';
 import { beginRun, type OffboardingRun } from '../lib/unfinished-offboardings.js';
 import { mayHaveSession } from '../lib/session-gate.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
@@ -422,7 +422,8 @@ router.post(
         }
         try {
           const asked = await userOffboardingService.transferDrive(orgId, account, receiver.account.id,
-            action === 'delete' ? waitUntil : 0,
+            // The list of transfers has its time before `waitUntil` too.
+            action === 'delete' ? waitUntil - TRANSFER_LIST_MS : 0,
             { actorType: 'provider', actorId: pairing.id, actorEmail: actor.email, context: { key_type: 'mtp_pairing' } });
           transfer = { ...asked };
           if (!asked.transfer_confirmed) {
@@ -441,7 +442,7 @@ router.post(
       // Whoever asked for it: a transfer that is still moving files holds the deletion back.
       let notSeen: string | undefined;
       if (action === 'delete' && !unconfirmed && !failed) {
-        ({ moving: unconfirmed, notSeen } = await userOffboardingService.unfinishedTransfer(orgId, account.id, !!transfer_drive_to, [user_email, ...live.addresses]));
+        ({ moving: unconfirmed, notSeen } = await userOffboardingService.unfinishedTransfer(orgId, account.id, !!transfer_drive_to, [user_email, ...live.addresses], waitUntil));
       }
 
       // The reply has no field for what was not looked at, and its shape is fixed: the audit log says it.
@@ -453,8 +454,13 @@ router.post(
       // Not confirmed: suspended in place of deleted, which can be undone.
       const deletes = action === 'delete' && !unconfirmed && !failed;
       const result = deletes
-        ? await googleWorkspaceService.deleteUser(orgId, account.id)
+        // It reads the account once more first: asked again after that, right before the deletion is sent.
+        ? await googleWorkspaceService.deleteUser(orgId, account.id, async () => {
+          if (await overtaken(changesAfter)) throw new Error('Answered already');
+          run!.deletionSent = true;
+        }).catch((error: unknown): null => { if (res.headersSent) return null; throw error; })
         : await googleWorkspaceService.suspendUser(orgId, account.id);
+      if (!result) return;
 
       // Reflect the change in the local cache (best-effort; the next sync
       // reconciles authoritatively from Google).

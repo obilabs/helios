@@ -483,6 +483,19 @@ run('An offboarding that deletes the account (real database)', () => {
       expect([deletes(), directory.get(leaver.googleId)!.suspended]).toEqual([0, true]);
     });
 
+    it('Google never answers for the list: given up after five seconds, and suspended', async () => {
+      const leaver = await person('leaver');
+      answersWith('transfers.list', () => new Promise(() => undefined));
+      const began = Date.now();
+      let waited = 0;
+      answersWith('users.update', () => { waited ||= Date.now() - began; return google['users.update']({ userKey: leaver.googleId, requestBody: { suspended: true } }); }, (a) => a.requestBody.suspended === true);
+      const { said } = await WAYS['a raw config'](leaver, DELETE_NOW);
+      expect([deletes(), directory.get(leaver.googleId)!.suspended]).toEqual([0, true]);
+      expect(said).toMatch(/could not ask Google whether files of this account are still being transferred: Google did not answer in time\)/);
+      expect(waited).toBeGreaterThanOrEqual(4_900);
+      expect(waited).toBeLessThan(15_000);
+    });
+
     it('transfers that are over do not hold it back, and without a deletion nobody asks', async () => {
       const leaver = await person('leaver');
       lists({ overallTransferStatusCode: 'COMPLETED', applicationDataTransfers: [part('Completed'), part('failed')] }, { overallTransferStatusCode: 'failed' })();
@@ -599,6 +612,11 @@ run('An offboarding that deletes the account (real database)', () => {
       ['marked deleted, and alive', { state: 'deleted' }, () => undefined, /Google still has an account for this person \(.*on record only as deleted/],
       ['marked deleted, and gone', { state: 'deleted' }, (id) => { directory.delete(id); }, null],
       ['marked deleted, and Google does not answer', { state: 'deleted' }, () => fails('users.get'), /could not tell whether it still exists/],
+      ['marked deleted, gone, and made again under the address', { state: 'deleted' }, (id) => {
+        const { primaryEmail } = directory.get(id)!;
+        directory.delete(id);
+        directory.set('880000000000000000001', { id: '880000000000000000001', primaryEmail, aliases: [], suspended: false, orgUnitPath: '/', groups: [] });
+      }, /Google has another account at this person's address \(leaver-.*\), which is not linked to them in Helios\./],
       ['an address, and alive', { id: 'address' }, () => undefined, /Google still has an account .*not an account id/],
       ['an address nobody has any more', { id: 'address' }, (id) => { directory.delete(id); }, null],
       ['a text, with the address of an account', { id: 'imported-7' }, () => undefined, /Google still has an account/],
@@ -614,6 +632,15 @@ run('An offboarding that deletes the account (real database)', () => {
         expect(said).toMatch(why);
         expect(said).toMatch(KEPT);
       }
+    });
+
+    it('their old Google account is gone, and someone else has the address at Google now: deleted', async () => {
+      const [leaver, other] = [await person('leaver', { microsoft: true }), await person('other')];
+      await db.query(`UPDATE platform_accounts SET platform_state = 'deleted' WHERE person_id = $1 AND source = 'google_workspace'`, [leaver.id]);
+      directory.delete(leaver.googleId);
+      directory.get(other.googleId)!.aliases.push(leaver.email);
+      await WAYS['a template, now'](leaver, DELETE_NOW);
+      expect([await isDeletedInHelios(leaver), called('users.delete').length]).toEqual([true, 0]);
     });
 
     it('Helios kept the person after all: the step failed, and the reply says so', async () => {
@@ -1341,6 +1368,118 @@ run('An offboarding that deletes the account (real database)', () => {
       expect([called('users.delete').length, (await action(id)).status]).toEqual([0, 'cancelled']);
     });
 
+    describe('while the account is read once more right before its deletion', () => {
+      /** Does `change` when Google is asked for the account after it was suspended. */
+      const atLastRead = (change: () => Promise<unknown>) => {
+        let [args, done]: [any, boolean] = [null, false];
+        answersWith('users.get', async () => {
+          const mine = args;
+          if (!done && called('users.update').some((c) => c.args.requestBody.suspended === true)) { done = true; await change(); }
+          return google['users.get'](mine);
+        }, (a) => { args = a; return true; });
+      };
+
+      it.each(Object.entries(WAYS))('%s: made active, so not deleted, and the reply says it was cancelled', async (_way, start) => {
+        const p = await person('leaver');
+        let reply: any;
+        atLastRead(async () => { reply = await patch(p, 'active'); });
+        await start(p, DELETE_NOW);
+        expect([reply.status, reply.body.data.offboarding_cancelled, reply.body.data.offboarding_deletion_sent]).toEqual([200, true, false]);
+        expect([deletes(), !!user(p).deleted, await isDeletedInHelios(p), await statusOf(p)]).toEqual([0, false, false, 'active']);
+        expect((await stops(p)).at(-1)).toEqual(['failed', expect.stringMatching(/The offboarding stopped here/)]);
+      });
+
+      it('cancelled under Scheduled Actions: not deleted', async () => {
+        const p = await person('leaver');
+        const id = await schedule(p, DELETE_NOW);
+        atLastRead(async () => { expect((await request(app).delete(`/r/scheduled-actions/${id}`).set(as(owner)).send({})).status).toBeLessThan(300); });
+        await processDue();
+        expect([deletes(), (await action(id)).status]).toEqual([0, 'cancelled']);
+      });
+    });
+
+    describe('while a deletion is being sent', () => {
+      const SENT = 'An offboarding had already sent the deletion of an account of this person, which cannot be stopped.';
+
+      it('at Google, made active or cancelled: neither is said to have cancelled it, and the action says what it did', async () => {
+        const p = await person('leaver');
+        const id = await schedule(p, DELETE_NOW);
+        const replies: any[] = [];
+        answersWith('users.delete', async () => {
+          replies.push(await request(app).delete(`/r/scheduled-actions/${id}`).set(as(owner)).send({}), await patch(p, 'active'),
+            await request(app).put(`/o/users/${p.id}`).set(as(owner)).send({ is_active: true }));
+          return google['users.delete']({ userKey: p.googleId });
+        });
+        await processDue();
+        expect([replies[0].status, replies[0].body.error.message]).toEqual([400, expect.stringMatching(/already sent the deletion of an account, so it can no longer be cancelled/)]);
+        expect(replies[1].body.data).toMatchObject({ cancelled_offboardings: [], offboarding_cancelled: false, offboarding_deletion_sent: true });
+        expect([(await action(id)).status, await isDeletedInHelios(p)]).toEqual(['completed', true]);
+        // Over, and its result stored: nothing is being carried out any more.
+        const { deletionSent } = await import('../../lib/unfinished-offboardings.js');
+        expect(deletionSent(p.id)).toBe(false);
+      });
+
+      it('at Google, and a provider refuses to make them active: the message says it too', async () => {
+        const p = await person('leaver');
+        let reply: any;
+        answersWith('users.delete', async () => { GOOGLE_REFUSES(); reply = await patch(p, 'active'); return google['users.delete']({ userKey: p.googleId }); });
+        await WAYS['a template, now'](p, DELETE_NOW);
+        expect([reply.status, reply.body.error.message.endsWith(SENT)]).toEqual([502, true]);
+      });
+
+      it('at Microsoft, made active: the Google account stays, and the action is not tried again', async () => {
+        const p = await person('leaver', { microsoft: true });
+        const id = await schedule(p, DELETE_NOW);
+        let reply: any;
+        answersWith('microsoft.deleteUser', async () => { reply = await patch(p, 'active'); microsoft.delete(p.microsoftId); });
+        await processDue();
+        expect(reply.body.data).toMatchObject({ offboarding_cancelled: false, offboarding_deletion_sent: true });
+        expect([called('users.delete').length, await action(id)]).toEqual([0, expect.objectContaining({ status: 'failed', error_message: expect.stringMatching(/The person was made active again\. The offboarding stopped here/) })]);
+      });
+
+      it('Google refuses the deletion, and they were made active meanwhile: not tried again', async () => {
+        const p = await person('leaver');
+        const id = await schedule(p, { ...DELETE_NOW, account_action: 'keep_active' });
+        answersWith('users.delete', async () => { await patch(p, 'active'); throw error(503, 'stand-in 503'); });
+        await processDue();
+        instead.clear();
+        await later();
+        expect([(await action(id)).status, called('users.delete').length, !!user(p).deleted]).toEqual(['failed', 0, false]);
+      });
+    });
+
+    describe('what changed while the files moved', () => {
+      let admin: Person;
+      beforeAll(async () => {
+        admin = await person('admin');
+        await (await import('../../lib/role-store.js')).setBuiltInRole(admin.id, 'admin', owner.id);
+      });
+      const start: Record<string, (p: Person) => Promise<string>> = {
+        'at once': async (p) => (await request(app).post('/r/offboard').set(as(admin)).send({ person_id: p.id, template_id: templateId, config_overrides: { drive_action: 'transfer_manager', ...DELETE_NOW } })).body.data.errors.join(),
+        'from a schedule': async (p) => {
+          const id = await schedule(p, { drive_action: 'transfer_manager', ...DELETE_NOW });
+          await db.query('UPDATE scheduled_user_actions SET created_by = $2 WHERE id = $1', [id, admin.id]);
+          return (await settle(id)).error_message;
+        },
+      };
+      it.each(Object.entries(start))('%s: the person is an owner now, or has another account: neither suspended nor deleted', async (_way, go) => {
+        const { grantRole } = await import('../../lib/accounts.js');
+        const cases: [(p: Person) => Promise<unknown>, RegExp][] = [
+          [(p) => grantRole(p.id, 'owner', owner.id), /^This person may not be offboarded any more: /],
+          [(p) => db.query(`UPDATE platform_accounts SET external_id = '66' || right(external_id, 17) WHERE person_id = $1 AND source = 'google_workspace'`, [p.id]), /^The person was linked to another account, or unlinked/],
+          [(p) => db.query(`DELETE FROM platform_accounts WHERE person_id = $1 AND source = 'microsoft_365'`, [p.id]), /^The person was linked to another account, or unlinked/],
+        ];
+        for (const [change, why] of cases) {
+          const p = await person('leaver', { microsoft: true });
+          let done = false;
+          answersWith('transfers.get', async () => { if (!done) { done = true; await change(p); } return through(); });
+          calls = [];
+          expect(await go(p)).toMatch(why);
+          expect([done, untouched(), await statusOf(p)]).toEqual([true, [], 'active']);
+        }
+      });
+    });
+
     it('cancelled after the list of due actions was read: not run', async () => {
       const [first, second] = [await person('leaver'), await person('leaver')];
       const a = await schedule(first, {});
@@ -1700,6 +1839,57 @@ run('An offboarding that deletes the account (real database)', () => {
         VALUES ($1, $2, 'suspend', now() - interval '1 day', $3, 'in_progress') RETURNING id`, [org, p.id, owner.id])).rows[0].id;
       expect([(await cancel(suspend)).status, (await cancel(id)).status]).toEqual([400, 400]);
       await db.query('DELETE FROM scheduled_user_actions WHERE id = $1', [suspend]);
+    });
+
+    it('an offboarding nobody wrote to for more than seven days: failed, with the reason, and nothing is done; a more recent one goes on', async () => {
+      const [old, recent] = [await person('leaver'), await person('leaver')];
+      const [a, b] = [await schedule(old, DELETE_NOW), await schedule(recent, DELETE_NOW)];
+      await left(a, 7 * 24 * 60 + 5);
+      await left(b, 7 * 24 * 60 - 5);
+      calls = [];
+      await recover();
+      const said = 'Helios stopped while this was being carried out. That was more than 7 days ago, so it was not taken up again. See its log for what was done, then schedule it again if it is still wanted.';
+      expect(await action(a)).toMatchObject({ status: 'failed', error_message: said });
+      expect((await logOf(old, 'interrupted')).map((l: any) => l.step_description ?? l.error_message)).toEqual([said]);
+      expect((await action(b)).status).toBe('pending');
+      await processDue();
+      expect([!!user(old)!.deleted, user(recent)!.deleted]).toEqual([false, true]);
+    });
+
+    it('while one is carried out its row is written to every minute', async () => {
+      const p = await person('leaver');
+      const id = await schedule(p, {});
+      const beats: Array<() => void> = [];
+      const real = globalThis.setInterval;
+      const spy = jest.spyOn(globalThis, 'setInterval').mockImplementation(((run: () => void, ms: number, ...rest: any[]) => {
+        if (ms === 60_000) beats.push(run);
+        return (real as any)(run, ms, ...rest);
+      }) as any);
+      const fresh = async () => (await db.query(`SELECT updated_at > now() - interval '1 minute' AS fresh FROM scheduled_user_actions WHERE id = $1`, [id])).rows[0].fresh;
+      const seen: boolean[] = [];
+      answersWith('users.signOut', async () => {
+        await left(id, 9);
+        seen.push(await fresh());
+        beats.forEach((beat) => beat());
+        for (let i = 0; i < 50 && !(await fresh()); i++) await new Promise((r) => setTimeout(r, 20));
+        seen.push(await fresh());
+      });
+      try { await processDue(); } finally { spy.mockRestore(); }
+      expect([beats.length, seen]).toEqual([1, [false, true]]);
+    });
+
+    it('one that ended while its cancellation was on the way: refused, and it stays as it ended', async () => {
+      const p = await person('leaver');
+      const id = await schedule(p, {});
+      const { scheduledActionService } = await import('../../services/scheduled-action.service.js');
+      const read = scheduledActionService.getAction.bind(scheduledActionService);
+      const spy = jest.spyOn(scheduledActionService, 'getAction').mockImplementation(async (...args: any[]) => {
+        const found = await (read as any)(...args);
+        await db.query(`UPDATE scheduled_user_actions SET status = 'completed' WHERE id = $1`, [id]);
+        return found;
+      });
+      try { expect((await request(app).delete(`/r/scheduled-actions/${id}`).set(as(owner)).send({})).status).toBe(400); } finally { spy.mockRestore(); }
+      expect((await action(id)).status).toBe('completed');
     });
 
     it('taken up by another try: the first one stops before it suspends', async () => {

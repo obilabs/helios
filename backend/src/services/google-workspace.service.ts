@@ -2096,8 +2096,12 @@ export class GoogleWorkspaceService {
    *
    * WARNING: This permanently deletes the user and frees the license.
    * All user data (Gmail, Drive, Calendar) is scheduled for deletion.
+   *
+   * `lastLook` is called right before the deletion is sent, after everything that is
+   * read first. When it throws, nothing is deleted and this throws the same.
    */
-  async deleteUser(organizationId: string, googleWorkspaceId: string): Promise<{ success: boolean; error?: string }> {
+  async deleteUser(organizationId: string, googleWorkspaceId: string, lastLook?: () => Promise<void>): Promise<{ success: boolean; error?: string }> {
+    let overtaken: unknown;
     try {
       const credentials = await this.getCredentials(organizationId);
       if (!credentials) {
@@ -2121,6 +2125,8 @@ export class GoogleWorkspaceService {
       // Self-lockout guard: never delete the admin Helios impersonates.
       await assertNotProtectedAdmin(admin, googleWorkspaceId, adminEmail, 'delete');
 
+      await lastLook?.().catch((error: unknown) => { overtaken = error; throw error; });
+
       // Permanently delete the user
       await admin.users.delete({
         userKey: googleWorkspaceId
@@ -2129,6 +2135,7 @@ export class GoogleWorkspaceService {
       logger.info('User permanently deleted from Google Workspace', { googleWorkspaceId });
       return { success: true };
     } catch (error: any) {
+      if (overtaken) throw overtaken;
       logger.error('Failed to delete user from Google Workspace', {
         googleWorkspaceId,
         error: error.message

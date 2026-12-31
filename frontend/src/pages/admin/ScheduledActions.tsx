@@ -376,12 +376,11 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
       </div>
 
       {/* Error Banner */}
-      {(error || cancelMutation.error || approveMutation.error || rejectMutation.error) && (
+      {(error || approveMutation.error || rejectMutation.error) && (
         <div className="error-banner">
           <AlertCircle size={16} />
           <span>
             {(error as Error)?.message ||
-              (cancelMutation.error as Error)?.message ||
               (approveMutation.error as Error)?.message ||
               (rejectMutation.error as Error)?.message}
           </span>
@@ -700,12 +699,19 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
                 rows={3}
               />
             </div>
+            {cancelMutation.error && (
+              <div className="error-banner" role="alert">
+                <AlertCircle size={16} />
+                <span>{(cancelMutation.error as Error).message}</span>
+              </div>
+            )}
             <div className="modal-actions">
               <button
                 className="btn-secondary"
                 onClick={() => {
                   setShowCancelModal(null);
                   setCancelReason('');
+                  cancelMutation.reset();
                 }}
                 disabled={cancelMutation.isPending}
               >
