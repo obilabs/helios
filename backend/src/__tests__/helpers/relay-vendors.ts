@@ -96,7 +96,11 @@ export function relayVendors() {
         microsoft.push(made);
         return { status: 201, data: made };
       }
-      return { status: 200, data: { value: microsoft.map((u) => selected(url, { ...u })) } };
+      // Whoever has an address (graphAddressFilter), as Graph compares them.
+      const filter = url.searchParams.get('$filter') ?? '';
+      const asked = filter.includes('proxyAddresses/any') ? [...filter.matchAll(/eq '((?:[^']|'')*)'/g)].map(([, text]) => text!.replace(/''/g, "'")) : null;
+      const has = (u: RelayMicrosoftUser) => asked === null || [u.userPrincipalName, u.mail ?? '', ...u.proxyAddresses].some((v) => v !== '' && asked.some((a) => same(a, v)));
+      return { status: 200, data: { value: microsoft.filter(has).map((u) => selected(url, { ...u })) } };
     }
     const user = path.match(/^users\/([^/]+)(\/.*)?$/i);
     if (user && !/^delta$|^\$count$/i.test(user[1]!)) {

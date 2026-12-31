@@ -438,12 +438,58 @@ run('Relayed calls and the target rule (real database)', () => {
       const gone = await google(admin, 'GET drive/v3/files/no-file/permissions');
       expect([gone.status, went(gone)]).toEqual([404, ['GET drive/v3/files/no-file']]);
     });
-    it('a look-up without an answer ends after ten seconds, and nothing is sent', async () => {
-      relay.vendors.instead.push({ when: /^GET .*\/users\/colleague/, answer: 'never' });
-      const started = Date.now();
-      const r = await google(admin, `GET gmail/v1/users/${colleague}/messages`);
-      expect([answer(r), went(r)]).toEqual([[502, 'lookup_failed'], [`GET ${DIR}/users/${colleague}`]]);
-      expect(Math.round((Date.now() - started) / 10_000)).toBe(1);
+    it('Microsoft: someone named by any address is looked up in the list of people, and nothing is sent when that does not say', async () => {
+      const ask = (name: string) => graph(admin, `POST v1.0/users/${member.microsoft}/calendar/getSchedule`, { schedules: [name] });
+      const [one, two] = [{ id: owner.microsoft, userPrincipalName: owner.upn, proxyAddresses: ['smtp:both@corp.example'] }, { id: member.microsoft, userPrincipalName: colleague, proxyAddresses: ['smtp:both@corp.example'] }];
+      const nobody = await ask('nobody@corp.example');
+      expect([nobody.status, went(nobody)]).toEqual([200, ['GET v1.0/users', `POST v1.0/users/${member.microsoft}/calendar/getSchedule`]]);
+      const stranger = relay.atVendors('unknown').microsoft;
+      expect(went(await ask(stranger))).toEqual([`GET v1.0/users/${stranger}`, `POST v1.0/users/${member.microsoft}/calendar/getSchedule`]);
+      const GIVEN: Array<[given: { status: number; data: unknown }, status: number, code?: string]> = [[{ status: 200, data: { value: [one] } }, 403, 'owner_only'], [{ status: 200, data: { value: [two] } }, 200], [{ status: 200, data: { value: [two, one] } }, 502, 'lookup_failed'], [{ status: 200, data: {} }, 502, 'lookup_failed'],
+        [{ status: 500, data: {} }, 502, 'lookup_failed'], [{ status: 429, data: { asked: 'to wait' } }, 429]];
+      for (const [given, status, code] of GIVEN) {
+        relay.vendors.instead.splice(0, Infinity, { when: /^GET .*\/v1\.0\/users\?/, answer: given });
+        const r = await ask('both@corp.example');
+        expect([given, answer(r), changes(r).length]).toEqual([given, [status, code], status === 200 ? 1 : 0]);
+      }
+    });
+    describe('the look-ups of one call', () => {
+      const several = (...deviceIds: string[]) => graph(admin, 'POST beta/deviceManagement/managedDevices/executeAction', { actionName: 'syncDevice', deviceIds });
+      const many = Array.from({ length: 40 }, (_one, i) => `pc-${i}`);
+      const theirs = { status: 200, data: { userId: '' } };
+      /** Fifteen seconds since then, and what a busy machine adds. */
+      const fifteen = (started: number) => { const took = Date.now() - started; expect([took, took > 14_900 && took < 18_000]).toEqual([took, true]); };
+      it('without an answer end after fifteen seconds together, however many there are, and nothing is sent', async () => {
+        const readsOf = async (call: () => Promise<Reply>) => {
+          const started = Date.now();
+          const r = await call();
+          expect([answer(r), changes(r)]).toEqual([[502, 'lookup_failed'], []]);
+          fifteen(started);
+          return r.sent.length;
+        };
+        relay.vendors.instead.push({ when: /^GET .*\/users\/colleague/, answer: 'never' }, { when: /managedDevices\/pc-/, answer: 'never' });
+        expect(await readsOf(() => google(admin, `GET gmail/v1/users/${colleague}/messages`))).toBe(1);
+        expect(await readsOf(() => several(...many))).toBe(10);
+      });
+      it('share that time when one follows another', async () => {
+        const stranger = relay.atVendors('stranger').microsoft;
+        relay.vendors.files.set('planner/tasks/slow-task', { planId: 'slow-plan' }).set('planner/plans/slow-plan', { container: { type: 'user', containerId: stranger } });
+        relay.vendors.atOnce.wait = 6000;
+        const started = Date.now();
+        const r = await graph(admin, 'GET v1.0/planner/tasks/slow-task');
+        expect([answer(r), went(r)]).toEqual([[502, 'lookup_failed'], ['GET v1.0/planner/tasks/slow-task', 'GET v1.0/planner/plans/slow-plan', `GET v1.0/users/${stranger}`]]);
+        fifteen(started);
+        relay.vendors.atOnce.wait = 10;
+        expect((await graph(admin, 'GET v1.0/planner/tasks/slow-task')).status).toBe(200);
+      });
+      it.each<[string, { status: number; data: unknown } | 'no answer', number]>([['an error', { status: 500, data: {} }, 502], ['no such device', { status: 404, data: {} }, 404], ['no answer', 'no answer', 502], ['the vendor asks to wait', { status: 429, data: {} }, 429]])(
+        'stop at the first failure: %s', async (_what, failure, status) => {
+          relay.vendors.atOnce.wait = 20;
+          relay.vendors.instead.push({ when: /managedDevices\/pc-0$/, answer: failure }, { when: /managedDevices\/pc-/, answer: theirs });
+          const r = await several(...many);
+          expect([r.status, changes(r)]).toEqual([status, []]);
+          expect(r.sent.length).toBeLessThan(25);
+        });
     });
     it('nothing is read when it cannot be told whose it is', async () => {
       expect(answer(await google(admin, 'GET drive/v3/files/silent-file'))).toEqual([502, 'lookup_failed']);
