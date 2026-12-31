@@ -95,6 +95,21 @@ run('The target rule through the routes (real database)', () => {
     await db.close();
   });
 
+  it.each([
+    ['get', ''], ['get', '/details'], ['get', '/snapshots'], ['get', '/activity'], ['get', '/groups'], ['get', '/google-license'], ['get', '/email-settings'],
+    ['put', ''], ['put', '/role'], ['put', '/google-license'], ['patch', '/status'], ['patch', '/restore'], ['delete', ''], ['delete', '/google-license'],
+    ['post', '/reset-password'], ['post', '/block'], ['post', '/transfer'], ['post', '/reassign-reports'], ['post', '/email-settings'],
+  ] as const)('%s /users/{person_id}%s takes a Helios id: an address, or no id, is refused as such', async (verb, rest) => {
+    const send = async (name: string) => {
+      const res = await request(await app('organization.routes.js'))[verb](`/r/users/${encodeURIComponent(name)}${rest}`).set(as(ids.owner)).send({});
+      return `${res.status} ${res.body.error?.code}`;
+    };
+    expect(await send(email('member'))).toBe('400 invalid_id');
+    // Where the target rule is asked first, it answers for a name nobody has.
+    expect(['400 invalid_id', '404 not_found']).toContain(await send('not-an-id'));
+    expect(await statusOf(ids.member)).toBe('active');
+  });
+
   describe('offboarding names the person it acts on', () => {
     it('an admin naming a member as person_id and the owner in config.person_email is refused; the owner stays active', async () => {
       const res = await request(await app('lifecycle.routes.js')).post('/r/offboard').set(as(ids.admin))

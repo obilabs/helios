@@ -17,6 +17,8 @@
 
 .deleg-error { display: flex; align-items: center; gap: 8px; background: var(--color-gray-100); border: 1px solid #fecaca; color: #b91c1c; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; }
 
+.deleg-done { display: flex; align-items: center; gap: 8px; background: var(--color-success-light); border: 1px solid var(--color-success); color: var(--color-gray-700); padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; }
+
 .deleg-add { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; padding: 14px; background: var(--color-gray-50); border: 1px solid var(--color-gray-200); border-radius: 10px; }
 .deleg-input { flex: 1; min-width: 220px; padding: 8px 12px; border: 1px solid var(--color-gray-200); border-radius: 8px; font-size: 13px; }
 .deleg-input:focus { outline: none; border-color: var(--theme-primary); }

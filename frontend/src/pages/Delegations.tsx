@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { RefreshCw, UserPlus, X, Mail, AlertTriangle } from 'lucide-react';
+import { RefreshCw, UserPlus, X, Mail, AlertTriangle, CheckCircle } from 'lucide-react';
 import { authFetch, apiPath, messageOf } from '../config/api';
 import { loadDelegations, type DelegationChange, type DelegationList } from '../lib/organizationSettings';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -29,9 +29,13 @@ export default function Delegations() {
   /** The list has been read at least once. */
   const [listed, setListed] = useState(false);
   const [checked, setChecked] = useState(0);
+  /** The mailboxes the last list had. A row besides these was added here, and Helios may not have checked its mailbox. */
+  const [fromList, setFromList] = useState<ReadonlySet<string>>(new Set());
   const [notChecked, setNotChecked] = useState<NonNullable<DelegationList['errors']>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The last change made here, said even when there is no list to see it in. */
+  const [done, setDone] = useState<string | null>(null);
   const [mailbox, setMailbox] = useState('');
   const [delegateEmail, setDelegateEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -52,6 +56,7 @@ export default function Delegations() {
       } while (changes.current !== before);
       setListed(true);
       setRows(list.delegations || []);
+      setFromList(new Set((list.delegations || []).map((r) => r.mailbox)));
       setChecked(list.mailboxes_checked || 0);
       setNotChecked(list.errors || []);
     } catch (e: unknown) {
@@ -77,6 +82,7 @@ export default function Delegations() {
     if (!mailbox.trim() || !delegateEmail.trim()) return;
     setBusy(true);
     setError(null);
+    setDone(null);
     try {
       const res = await authFetch(apiPath('/organization/delegations'), {
         method: 'POST',
@@ -89,6 +95,7 @@ export default function Delegations() {
       setDelegateEmail('');
       const added = json.data as DelegationChange;
       show(added.mailbox, (delegates) => [...delegates.filter((d) => d.email !== added.delegate_email), { email: added.delegate_email }]);
+      setDone(`${added.delegate_email} was added as a delegate on ${added.mailbox}.`);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -106,6 +113,7 @@ export default function Delegations() {
     setPendingRemove(null);
     setBusy(true);
     setError(null);
+    setDone(null);
     try {
       const res = await authFetch(apiPath('/organization/delegations'), {
         method: 'DELETE',
@@ -115,12 +123,16 @@ export default function Delegations() {
       const json = await res.json();
       if (!res.ok) throw new Error(errorText(json.error, 'Failed to remove delegate'));
       show(mb, (delegates) => delegates.filter((d) => d.email !== del));
+      setDone(`${del} was removed as a delegate on ${mb}.`);
     } catch (e: any) {
       setError(e.message);
     } finally {
       setBusy(false);
     }
   };
+
+  const listedRows = rows.filter((r) => fromList.has(r.mailbox)).length;
+  const addedRows = rows.length - listedRows;
 
   return (
     <div className="delegations-page">
@@ -135,6 +147,11 @@ export default function Delegations() {
       </div>
 
       {error && <div className="deleg-error"><AlertTriangle size={16} /> {error}</div>}
+      {done && (
+        <div className="deleg-done" role="status">
+          <CheckCircle size={16} /> {done}{!listed && !loading ? ' The list has not been read: Refresh tries again.' : ''}
+        </div>
+      )}
 
       <div className="deleg-add">
         <input className="deleg-input" placeholder="Mailbox (e.g. todd@example.org)" value={mailbox} onChange={(e) => setMailbox(e.target.value)} />
@@ -150,7 +167,7 @@ export default function Delegations() {
         <div className="deleg-empty"><Mail size={20} /> {nothingListed(checked, notChecked.length)}</div>
       ) : (
         <div className="deleg-list">
-          <div className="deleg-count">{rows.length} mailbox{rows.length === 1 ? '' : 'es'} with delegates{rows.length <= checked ? `, of ${checked} checked` : ''}</div>
+          <div className="deleg-count">{listedRows} mailbox{listedRows === 1 ? '' : 'es'} with delegates, of {checked} checked{addedRows > 0 ? `; ${addedRows} more added here` : ''}</div>
           {rows.map((r) => (
             <div className="deleg-row" key={r.mailbox}>
               <div className="deleg-mailbox">{r.mailbox}</div>
