@@ -26,7 +26,12 @@ jest.unstable_mockModule('../../services/microsoft-graph.service.js', vendors.mo
 /** What the Microsoft relay passes on. */
 const relayed: string[] = [];
 jest.unstable_mockModule('../../testing/graph-replay.js', () => ({
-  graphHttp: Object.assign(async (config: { method: string; url: string }) => { relayed.push(`${config.method} ${config.url}`); return { status: 200, data: {}, headers: {} }; },
+  graphHttp: Object.assign(async (config: { method: string; url: string }) => {
+    const key = decodeURIComponent(/\/users\/([^/?]+)$/.exec(config.url)?.[1] ?? '').toLowerCase();
+    if (config.method === 'GET') return { status: 200, data: [...vendors.microsoft.values()].find((u) => [u.id, u.userPrincipalName].some((name) => name.toLowerCase() === key)), headers: {} };
+    relayed.push(`${config.method} ${config.url}`);
+    return { status: 200, data: {}, headers: {} };
+  },
     { post: async () => ({ data: { access_token: 'stand-in', expires_in: 3600 } }) }),
 }));
 jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
@@ -1133,19 +1138,6 @@ type Fields = Record<string, any>;
       expect((await relay(world.accountAt(at('nobody')).id, { primaryEmail: at('new') })).status).toBe(200);
     });
 
-    it('a relayed Microsoft call: the same, for either name in any case', async () => {
-      const { refusedRename } = await import('../../middleware/relayed-rename.js');
-      const p = await both();
-      const relay = (key: string, body: unknown, method = 'PATCH') => refusedRename('microsoft', org, method, `v1.0/users/${encodeURIComponent(key)}`, body);
-      for (const body of [{ userPrincipalName: at('new') }, { MAIL: at('new') }, { mail: null as string | null }]) { // vocabulary-allow: Microsoft Graph user field
-        expect(await relay(p.microsoftId.toUpperCase(), body)).toContain('Change their email address on the person');
-      }
-      expect(await relay(p.email, { mail: at('new') })).not.toBeNull();
-      expect(await relay(p.email, { mail: p.email, jobTitle: 'x' })).toBeNull(); // vocabulary-allow: Microsoft Graph user field
-      expect(await relay(p.email, { mail: at('new') }, 'POST')).toBeNull();
-      expect(await relay(randomUUID(), { mail: at('new') })).toBeNull();
-    });
-
     it('the Microsoft relay passes on what renames nobody, and refuses the rest', async () => {
       app.use((await import('../../middleware/microsoft-transparent-proxy.js')).default);
       const { encryptionService } = await import('../../services/encryption.service.js');
@@ -1153,9 +1145,15 @@ type Fields = Record<string, any>;
         `INSERT INTO ms_credentials (organization_id, microsoft_tenant_id, client_id, client_secret_encrypted, access_token_encrypted) VALUES ($1, $2, 'c-1', $3, $3)`,
         [org, randomUUID(), encryptionService.encrypt('stand-in')]);
       const p = await both();
-      const relay = (body: Fields) => request(app).patch(`/api/v1/microsoft/graph/v1.0/users/${p.microsoftId}`).set(as(world.admin)).send(body);
-      expect(code(await relay({ userPrincipalName: at('new') }))).toEqual([409, 'use_person_email']); // vocabulary-allow: Microsoft Graph user field
+      const relay = (body: Fields, key = p.microsoftId) => request(app).patch(`/api/v1/microsoft/graph/v1.0/users/${encodeURIComponent(key)}`).set(as(world.admin)).send(body);
+      for (const key of [p.microsoftId, p.microsoftId.toUpperCase(), p.email]) {
+        for (const body of [{ userPrincipalName: at('new') }, { MAIL: at('new') }, { mail: null as string | null }]) { // vocabulary-allow: Microsoft Graph user field
+          expect(code(await relay(body, key))).toEqual([409, 'use_person_email']);
+        }
+      }
       expect(relayed).toEqual([]);
+      expect((await relay({ mail: p.email }, p.email)).status).toBe(200);
+      expect(relayed.splice(0)).toHaveLength(1);
       expect((await relay({ jobTitle: 'x' })).status).toBe(200); // vocabulary-allow: Microsoft Graph user field
       expect(relayed).toEqual([expect.stringMatching(new RegExp(`^PATCH .*/users/${p.microsoftId}$`))]);
       expect(await stored(p)).toEqual(all(p.email));

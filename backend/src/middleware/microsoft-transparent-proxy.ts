@@ -15,11 +15,11 @@
 import { openProxyAudit, type ProxyAudit } from '../lib/proxy-audit.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../database/connection.js';
-import { addGroupMember, deleteGroup, isSystemProviderGroup, proxiedGroupKey, peopleByMicrosoftId, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
+import { addGroupMember, deleteGroup, isSystemProviderGroup, peopleByMicrosoftId, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from './auth.js';
 import { encryptionService } from '../services/encryption.service.js';
-import { fromGraphUser } from '../lib/microsoft-graph-user.js';
+import { fromGraphUser, type MicrosoftAccountFields } from '../lib/microsoft-graph-user.js';
 // Record/replay seam for the two outbound Microsoft calls below (token exchange
 // + Graph API call). In production (and any test that does not opt in) this is a
 // straight passthrough to axios — no behavior change. Tests activate replay via
@@ -32,10 +32,9 @@ import { fail, forbidden, refuse } from '../lib/api-reply.js';
 
 /** Why an API key is refused on the Graph proxy. */
 export const GRAPH_KEY_REFUSED = 'The Microsoft Graph proxy takes a signed-in session, not an API key.';
-import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
-import { refuseTarget } from '../lib/refusals.js';
-import { refusedRename } from './relayed-rename.js';
-import { proxyPathTarget, proxyRefusedShape } from './proxy-paths.js';
+import { proxyActor } from '../lib/account-guard.js';
+import { readRelayed, type RelayReading } from './relay-reading.js';
+import { decideRelayed } from './relay-target.js';
 
 export const microsoftTransparentProxyRouter = Router();
 
@@ -44,9 +43,8 @@ export const microsoftTransparentProxyRouter = Router();
 interface ProxyRequest {
   method: string;
   path: string;
-  body: any;
-  query: any;
-  headers: any;
+  body?: any;
+  query?: any;
 }
 
 
@@ -64,7 +62,7 @@ const tokenCache: Map<string, { token: string; expiresAt: number }> = new Map();
 /**
  * /api/v1/microsoft/graph/v1.0/users → v1.0/users. Express matches the route
  * without regard to case, so the prefix is taken off the same way; the rest
- * is kept exactly as sent (still percent-encoded, which proxy-paths.ts reads).
+ * is kept exactly as sent (still percent-encoded, which relay-reading.ts reads).
  */
 export function graphApiPathOf(req: Request): string {
   return req.path.replace(/^\/api\/v1\/microsoft\/graph\//i, '');
@@ -75,10 +73,10 @@ export function graphApiPathOf(req: Request): string {
  * the handler and for one the administrator gate refuses, so both are recorded
  * with the same fields.
  */
-function openAuditEntry(req: Request): Promise<ProxyAudit> {
+function openAuditEntry(req: Request, path = graphApiPathOf(req)): Promise<ProxyAudit> {
   return openProxyAudit(req, {
     api: 'microsoft_graph',
-    path: graphApiPathOf(req),
+    path,
   });
 }
 
@@ -221,8 +219,12 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
   let audit: ProxyAudit | null = null;
 
   try {
-    // 1. EXTRACT GRAPH API PATH
-    const graphApiPath = graphApiPathOf(req);
+    // 1. READ THE CALL, once: everything below is about this address and the
+    // accounts it names (relay-reading.ts).
+    const reading = readRelayed({
+      provider: 'microsoft', method: req.method, path: graphApiPathOf(req), query: req.query, body: req.body, headers: req.headers,
+    });
+    const graphApiPath = reading.ok ? reading.path : graphApiPathOf(req);
 
     logger.info('Microsoft Graph proxy request received', {
       method: req.method,
@@ -231,7 +233,12 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
     });
 
     // 2-3. CREATE AUDIT LOG ENTRY (START), with the actor.
-    audit = await openAuditEntry(req);
+    audit = await openAuditEntry(req, graphApiPath);
+
+    if (reading.ok === false) {
+      await audit.done({ status: 'failure', statusCode: 400, error: `refused-shape: ${reading.message}`, duration: Date.now() - startTime });
+      return fail(res, 400, 'refused_shape', reading.message);
+    }
 
     // 4. GET MICROSOFT CREDENTIALS
     const msCreds = await getMicrosoftCredentials(req.user?.organizationId);
@@ -249,11 +256,9 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
 
     // 4.5 TARGET RULE: a change to an owner's or administrator's Microsoft
     // 365 account is held to the same rule as one made in Helios
-    // (lib/account-guard.ts). An API key is held to the rule of the account
-    // that made it.
+    // (lib/account-guard.ts, relay-target.ts).
     // A system group (mail forwarding): its members are Helios's to change.
-    const groupKey = proxiedGroupKey('microsoft', req.method, graphApiPath);
-    if (groupKey && await isSystemProviderGroup(req.user?.organizationId, 'microsoft_365', groupKey)) {
+    if (reading.changes && reading.group && await isSystemProviderGroup(req.user?.organizationId, 'microsoft_365', reading.group)) {
       await audit.done({
         status: 'failure',
         statusCode: 409,
@@ -262,58 +267,49 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
       });
       return fail(res, 409, 'system_group', 'This is a system group (mail forwarding). Its members are managed by Helios.');
     }
-    const rawQuery = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
-    const refusedShape = proxyRefusedShape('microsoft', req.method, graphApiPath + rawQuery, req.body);
-    if (refusedShape) {
+    if (reading.refused) {
       await audit.done({
         status: 'failure',
         statusCode: 400,
-        error: `refused-shape: ${refusedShape}`,
+        error: `refused-shape: ${reading.refused}`,
         duration: Date.now() - startTime
       });
-      return fail(res, 400, 'refused_shape', refusedShape);
+      return fail(res, 400, 'refused_shape', reading.refused);
     }
-    const pathTarget = proxyPathTarget('microsoft', req.method, graphApiPath, req.body);
-    if (pathTarget) {
-      const actor = await proxyActor(req.user, req.apiKey?.id);
-      const decision = await checkProxyTargets(actor, req.user?.organizationId, [pathTarget]);
-      if (!decision.ok) {
-        await audit.done({
-          status: 'failure',
-          statusCode: 403,
-          error: `target-denied: ${decision.code}`,
-          duration: Date.now() - startTime
-        });
-        return refuseTarget(res, { ...decision, status: 403 });
-      }
-    }
-    const renames = await refusedRename('microsoft', req.user?.organizationId, req.method, graphApiPath, req.body);
-    if (renames) {
+    const decision = await decideRelayed(reading, {
+      actor: await proxyActor(req.user, req.apiKey?.id),
+      organizationId: req.user?.organizationId,
+      body: req.body,
+      vendor: { source: 'microsoft_365', read: (path, query) => readFromGraph(path, query, msCreds) },
+    });
+    if (decision.ok === false) {
       await audit.done({
         status: 'failure',
-        statusCode: 409,
-        error: 'use-person-email',
+        statusCode: decision.status,
+        error: decision.reason,
+        ...('answer' in decision ? { responseBody: decision.answer } : {}),
         duration: Date.now() - startTime
       });
-      return fail(res, 409, 'use_person_email', renames);
+      if ('answer' in decision) return res.status(decision.status).json(decision.answer);
+      return fail(res, decision.status, decision.code, decision.message);
     }
 
     // 5. PROXY TO MICROSOFT GRAPH
     const graphResponse = await proxyToMicrosoftGraph({
       method: req.method,
-      path: graphApiPath,
-      body: req.body,
-      query: req.query,
-      headers: req.headers
+      path: decision.path,
+      body: decision.body,
+      query: req.query
     }, msCreds);
 
     // 6. INTELLIGENT SYNC
     await intelligentSync({
       method: req.method,
-      path: graphApiPath,
+      reading,
+      userKeys: decision.userKeys,
+      memberKey: decision.memberKey,
       response: graphResponse,
       organizationId: req.user?.organizationId,
-      body: req.body,
       actorId: req.apiKey ? null : (req.user?.userId ?? null),
       context: { ...requestContext(req), reason: 'Microsoft Graph call through Helios' },
     });
@@ -323,6 +319,8 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
       status: 'success',
       statusCode: graphResponse.status,
       responseBody: graphResponse.data,
+      sentPath: decision.path === graphApiPath ? undefined : decision.path,
+      accountIds: decision.accountIds,
       duration: Date.now() - startTime
     });
 
@@ -445,38 +443,8 @@ async function proxyToMicrosoftGraph(
 
   const accessToken = await getAccessToken(credentials);
 
-  // Build URL for Microsoft Graph API
-  const baseUrl = 'https://graph.microsoft.com';
-  const url = `${baseUrl}/${proxyRequest.path}`;
-
-  logger.info('Proxying to Microsoft Graph API', {
-    method: proxyRequest.method,
-    url,
-    hasBody: !!proxyRequest.body,
-    hasQuery: !!proxyRequest.query && Object.keys(proxyRequest.query).length > 0
-  });
-
   try {
-    const requestConfig: any = {
-      method: proxyRequest.method,
-      url: url,
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      }
-    };
-
-    // Add query parameters
-    if (proxyRequest.query && Object.keys(proxyRequest.query).length > 0) {
-      requestConfig.params = proxyRequest.query;
-    }
-
-    // Add body for POST/PUT/PATCH
-    if (['POST', 'PUT', 'PATCH'].includes(proxyRequest.method.toUpperCase()) && proxyRequest.body) {
-      requestConfig.data = proxyRequest.body;
-    }
-
-    const response = await graphHttp(requestConfig);
+    const response = await requestGraph(proxyRequest, accessToken);
 
     logger.info('Microsoft Graph API request successful', {
       status: response.status,
@@ -505,221 +473,182 @@ async function proxyToMicrosoftGraph(
   }
 }
 
+/** One HTTP call to Microsoft Graph. */
+function requestGraph(proxyRequest: ProxyRequest, accessToken: string): Promise<any> {
+  const baseUrl = 'https://graph.microsoft.com';
+  const url = `${baseUrl}/${proxyRequest.path}`;
+
+  logger.info('Proxying to Microsoft Graph API', {
+    method: proxyRequest.method,
+    url,
+    hasBody: !!proxyRequest.body,
+    hasQuery: !!proxyRequest.query && Object.keys(proxyRequest.query).length > 0
+  });
+
+  const requestConfig: any = {
+    method: proxyRequest.method,
+    url: url,
+    headers: {
+      'Authorization': `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    }
+  };
+
+  // Add query parameters
+  if (proxyRequest.query && Object.keys(proxyRequest.query).length > 0) {
+    requestConfig.params = proxyRequest.query;
+  }
+
+  // Add body for POST/PUT/PATCH
+  if (['POST', 'PUT', 'PATCH'].includes(proxyRequest.method.toUpperCase()) && proxyRequest.body) {
+    requestConfig.data = proxyRequest.body;
+  }
+  return graphHttp(requestConfig);
+}
+
+/** A read Helios makes for itself: any status is an answer, and it throws when there is none. */
+async function readFromGraph(path: string, query: Record<string, string> | undefined, credentials: MicrosoftCredentials): Promise<{ status: number; data: unknown }> {
+  const accessToken = await getAccessToken(credentials);
+  try {
+    const { status, data } = await requestGraph({ method: 'GET', path, query }, accessToken);
+    return { status, data };
+  } catch (error: any) {
+    if (!error?.response) throw error;
+    return { status: error.response.status, data: error.response.data };
+  }
+}
+
+/** What Helios's own copy follows of a relayed call that Microsoft accepted. */
+interface SyncParams {
+  method: string;
+  reading: RelayReading;
+  /** The keys the account in the path may be on record under. */
+  userKeys: string[];
+  /** The object a member change is about, by its id. */
+  memberKey: string | null;
+  response: any;
+  organizationId?: string;
+  actorId?: string | null;
+  context?: GroupChangeContext;
+}
+
 /**
  * Intelligent sync - update Helios DB based on proxied request
  */
-async function intelligentSync(params: {
-  method: string;
-  path: string;
-  response: any;
-  organizationId?: string;
-  body?: any;
-  actorId?: string | null;
-  context?: GroupChangeContext;
-}): Promise<void> {
+async function intelligentSync(params: SyncParams): Promise<void> {
   if (!params.organizationId) {
     return;
   }
 
-  const resourceType = identifyResourceType(params.path);
+  // Only a call about a user, a group or its members itself: a person's
+  // messages or a group's member list are not users or groups to copy in.
+  const about = params.reading.about;
 
-  if (!resourceType) {
-    logger.debug('Skipping sync for non-tracked resource', { path: params.path });
+  if (!about) {
+    logger.debug('Skipping sync for non-tracked resource', { path: params.reading.path });
     return;
   }
 
   try {
-    switch (resourceType) {
-      case 'users':
-        await syncUserResource(params);
-        break;
-      case 'groups':
-        await syncGroupResource(params);
-        break;
-      default:
-        logger.debug('No sync handler for resource type', { resourceType });
-    }
+    if (about === 'users' || about === 'user') await syncUserResource(params);
+    else await syncGroupResource(params);
   } catch {
     logger.error('Microsoft intelligent sync failed', {
-      resourceType,
+      about,
       organizationId: params.organizationId
     });
     // Don't throw - sync failures shouldn't break the proxy
   }
 }
 
+/** The columns of ms_synced_users a reply can fill, and the Graph field each comes from. */
+const USER_COLUMNS: ReadonlyArray<[Exclude<keyof MicrosoftAccountFields, 'ms_id' | 'assigned_licenses'>, string]> = [
+  ['upn', 'userPrincipalName'],
+  ['display_name', 'displayName'],
+  ['given_name', 'givenName'],
+  ['surname', 'surname'],
+  ['email', 'mail'],
+  ['job_title_name', 'jobTitle'], // vocabulary-allow: Microsoft Graph user field
+  ['department', 'department'],
+  ['office_location', 'officeLocation'],
+  ['company_name', 'companyName'],
+  ['mobile_phone', 'mobilePhone'], // vocabulary-allow: Microsoft Graph user field
+  ['business_phones', 'businessPhones'],
+  ['is_account_enabled', 'accountEnabled'],
+];
+
+const GROUP_COLUMNS: ReadonlyArray<[string, string]> = [
+  ['display_name', 'displayName'],
+  ['description', 'description'],
+  ['mail', 'mail'],
+  ['mail_enabled', 'mailEnabled'],
+  ['security_enabled', 'securityEnabled'],
+  ['group_types', 'groupTypes'],
+];
+
 /**
- * Identify resource type from API path
+ * Keeps what a reply says about a user or group. A caller can ask for only
+ * some fields ($select): the ones that did not come leave what is stored as it
+ * is, and a record is only made when `needed` came.
  */
-function identifyResourceType(path: string): string | null {
-  const pathLower = path.toLowerCase();
-
-  if (pathLower.includes('/users')) return 'users';
-  if (pathLower.includes('/groups')) return 'groups';
-
-  return null;
+async function keepReply(
+  table: 'ms_synced_users' | 'ms_synced_groups', organizationId: string, reply: Record<string, any>,
+  columns: ReadonlyArray<[string, string]>, values: Record<string, unknown>, needed: string,
+): Promise<void> {
+  if (!reply?.id || '@removed' in reply) return;
+  const came = columns.filter(([, field]) => reply[field] !== undefined);
+  const params: unknown[] = [organizationId, reply.id];
+  const set = came.map(([column]) => {
+    const value = values[column] ?? null;
+    params.push(value !== null && typeof value === 'object' ? JSON.stringify(value) : value);
+    return { column, value: `$${params.length}` };
+  });
+  const updated = await db.query(
+    `UPDATE ${table} SET ${[...set.map(({ column, value }) => `${column} = ${value}`), 'last_sync_at = NOW()'].join(', ')}
+      WHERE organization_id = $1 AND ms_id = $2`, params);
+  if (updated.rowCount || !reply[needed]) return;
+  await db.query(
+    `INSERT INTO ${table} (organization_id, ms_id, ${set.map(({ column }) => `${column}, `).join('')}last_sync_at)
+     VALUES ($1, $2, ${set.map(({ value }) => `${value}, `).join('')}NOW())
+     ON CONFLICT (organization_id, ms_id) DO NOTHING`, params);
 }
+
+const keepUser = (organizationId: string, user: Record<string, any>) =>
+  keepReply('ms_synced_users', organizationId, user, USER_COLUMNS, { ...fromGraphUser(user) }, 'userPrincipalName');
+
+const keepGroup = (organizationId: string, group: Record<string, any>) =>
+  keepReply('ms_synced_groups', organizationId, group, GROUP_COLUMNS,
+    Object.fromEntries(GROUP_COLUMNS.map(([column, field]) => [column, group?.[field]])), 'displayName');
 
 /**
  * Sync user resource changes to Helios DB
  */
-async function syncUserResource(params: {
-  method: string;
-  path: string;
-  response: any;
-  organizationId?: string;
-}): Promise<void> {
+async function syncUserResource(params: SyncParams): Promise<void> {
   const method = params.method.toUpperCase();
   const responseData = params.response.data;
-
-  // CREATE USER (POST)
-  if (method === 'POST' && responseData?.id) {
-    const fields = fromGraphUser(responseData);
-    await db.query(`
-      INSERT INTO ms_synced_users (
-        organization_id,
-        ms_id,
-        upn,
-        display_name,
-        given_name,
-        surname,
-        email,
-        job_title_name,
-        department,
-        office_location,
-        company_name,
-        mobile_phone,
-        business_phones,
-        is_account_enabled,
-        last_sync_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
-      ON CONFLICT (organization_id, ms_id)
-      DO UPDATE SET
-        upn = EXCLUDED.upn,
-        display_name = EXCLUDED.display_name,
-        given_name = EXCLUDED.given_name,
-        surname = EXCLUDED.surname,
-        email = EXCLUDED.email,
-        job_title_name = EXCLUDED.job_title_name,
-        department = EXCLUDED.department,
-        is_account_enabled = EXCLUDED.is_account_enabled,
-        last_sync_at = NOW()
-    `, [
-      params.organizationId,
-      responseData.id,
-      fields.upn,
-      fields.display_name,
-      fields.given_name,
-      fields.surname,
-      fields.email,
-      fields.job_title_name,
-      fields.department,
-      fields.office_location,
-      fields.company_name,
-      fields.mobile_phone,
-      JSON.stringify(fields.business_phones),
-      fields.is_account_enabled !== false
-    ]);
-
-    logger.info('Synced Microsoft user creation', {
-      upn: fields.upn,
-      msId: responseData.id
-    });
-  }
+  const organizationId = params.organizationId!;
 
   // DELETE USER (DELETE)
-  else if (method === 'DELETE') {
-    const userKey = extractUserKeyFromPath(params.path);
-
+  if (method === 'DELETE') {
+    const userKeys = params.userKeys.map((key) => key.toLowerCase());
     await db.query(`
       DELETE FROM ms_synced_users
       WHERE organization_id = $1
-        AND (upn = $2 OR ms_id = $2)
-    `, [params.organizationId, userKey]);
+        AND (LOWER(upn) = ANY($2) OR LOWER(ms_id) = ANY($2))
+    `, [organizationId, userKeys]);
 
-    logger.info('Synced Microsoft user deletion', { userKey });
+    logger.info('Synced Microsoft user deletion', { userKeys });
   }
 
-  // UPDATE USER (PATCH)
-  else if (method === 'PATCH' && responseData?.id) {
-    const fields = fromGraphUser(responseData);
-    await db.query(`
-      UPDATE ms_synced_users
-      SET
-        display_name = COALESCE($1, display_name),
-        given_name = COALESCE($2, given_name),
-        surname = COALESCE($3, surname),
-        job_title_name = COALESCE($4, job_title_name),
-        department = COALESCE($5, department),
-        is_account_enabled = COALESCE($6, is_account_enabled),
-        last_sync_at = NOW()
-      WHERE organization_id = $7
-        AND ms_id = $8
-    `, [
-      fields.display_name,
-      fields.given_name,
-      fields.surname,
-      fields.job_title_name,
-      fields.department,
-      fields.is_account_enabled,
-      params.organizationId,
-      responseData.id
-    ]);
-
-    logger.info('Synced Microsoft user update', { msId: responseData.id });
+  // CREATE USER (POST) or UPDATE USER (PATCH)
+  else if ((method === 'POST' || method === 'PATCH') && responseData?.id) {
+    await keepUser(organizationId, responseData);
+    logger.info('Synced Microsoft user', { msId: responseData.id });
   }
 
   // LIST USERS (GET)
-  else if (method === 'GET' && responseData?.value && Array.isArray(responseData.value)) {
-    for (const user of responseData.value) {
-      const fields = fromGraphUser(user);
-      await db.query(`
-        INSERT INTO ms_synced_users (
-          organization_id,
-          ms_id,
-          upn,
-          display_name,
-          given_name,
-          surname,
-          email,
-          job_title_name,
-          department,
-          office_location,
-          company_name,
-          mobile_phone,
-          business_phones,
-          is_account_enabled,
-          last_sync_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
-        ON CONFLICT (organization_id, ms_id)
-        DO UPDATE SET
-          upn = EXCLUDED.upn,
-          display_name = EXCLUDED.display_name,
-          given_name = EXCLUDED.given_name,
-          surname = EXCLUDED.surname,
-          email = EXCLUDED.email,
-          job_title_name = EXCLUDED.job_title_name,
-          department = EXCLUDED.department,
-          is_account_enabled = EXCLUDED.is_account_enabled,
-          last_sync_at = NOW()
-      `, [
-        params.organizationId,
-        user.id,
-        fields.upn,
-        fields.display_name,
-        fields.given_name,
-        fields.surname,
-        fields.email,
-        fields.job_title_name,
-        fields.department,
-        fields.office_location,
-        fields.company_name,
-        fields.mobile_phone,
-        JSON.stringify(fields.business_phones),
-        fields.is_account_enabled !== false
-      ]);
-    }
-
+  else if (method === 'GET' && Array.isArray(responseData?.value)) {
+    for (const user of responseData.value) await keepUser(organizationId, user);
     logger.info('Synced Microsoft user list', { count: responseData.value.length });
   }
 }
@@ -727,18 +656,11 @@ async function syncUserResource(params: {
 /**
  * Sync group resource changes to Helios DB
  */
-async function syncGroupResource(params: {
-  method: string;
-  path: string;
-  response: any;
-  organizationId?: string;
-  body?: any;
-  actorId?: string | null;
-  context?: GroupChangeContext;
-}): Promise<void> {
+async function syncGroupResource(params: SyncParams): Promise<void> {
   const method = params.method.toUpperCase();
   const responseData = params.response.data;
   const organizationId = params.organizationId!;
+  const { about, group: groupKey } = params.reading;
 
   // Helios's group (core groups) follows each change, its members through the
   // audited member functions (lib/group-members.ts), as synced members.
@@ -761,53 +683,43 @@ async function syncGroupResource(params: {
   };
 
   // ADD MEMBER: POST groups/{gid}/members/$ref { "@odata.id": ".../directoryObjects/{uid}" }
-  const addMember = method === 'POST' ? params.path.match(/groups\/([^/?]+)\/members\/\$ref/i) : null;
-  if (addMember) {
-    const ref = String(params.body?.['@odata.id'] || '');
-    const uid = ref.match(/\/(?:users|directoryObjects)\/([^/?]+)\/?$/i)?.[1];
-    if (uid) {
+  if (about === 'members') {
+    if (method === 'POST' && groupKey && params.memberKey) {
       try {
-        await heliosMember(decodeURIComponent(addMember[1]), decodeURIComponent(uid), 'add');
+        await heliosMember(groupKey, params.memberKey, 'add');
       } catch {
-        logger.warn('proxy member-add mirror failed', { organizationId: params.organizationId });
+        logger.warn('proxy member-add mirror failed', { organizationId });
       }
     }
     return;
   }
 
+  // REMOVE MEMBER: DELETE groups/{gid}/members/{uid}/$ref: the membership, never the group.
+  if (about === 'member') {
+    const userKey = params.memberKey;
+    if (method !== 'DELETE' || !groupKey || !userKey) return;
+    try {
+      await db.query(`
+        DELETE FROM ms_group_memberships m
+        USING ms_synced_groups g, ms_synced_users u
+        WHERE m.group_id = g.id AND m.user_id = u.id
+          AND m.organization_id = $1 AND g.ms_id = $2 AND u.ms_id = $3
+      `, [organizationId, groupKey, userKey]);
+      await db.query(`
+        UPDATE ms_synced_groups SET member_count = (SELECT COUNT(*) FROM ms_group_memberships WHERE group_id = ms_synced_groups.id)
+        WHERE organization_id = $1 AND ms_id = $2
+      `, [organizationId, groupKey]);
+      await heliosMember(groupKey, userKey, 'remove');
+    } catch {
+      logger.warn('proxy member-remove mirror failed', { organizationId });
+    }
+    logger.info('Synced Microsoft group member removal', { group: groupKey, user: userKey });
+    return;
+  }
+
   // CREATE GROUP
-  if (method === 'POST' && responseData?.id) {
-    await db.query(`
-      INSERT INTO ms_synced_groups (
-        organization_id,
-        ms_id,
-        display_name,
-        description,
-        mail,
-        mail_enabled,
-        security_enabled,
-        group_types,
-        last_sync_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
-      ON CONFLICT (organization_id, ms_id)
-      DO UPDATE SET
-        display_name = EXCLUDED.display_name,
-        description = EXCLUDED.description,
-        mail = EXCLUDED.mail,
-        mail_enabled = EXCLUDED.mail_enabled,
-        security_enabled = EXCLUDED.security_enabled,
-        group_types = EXCLUDED.group_types,
-        last_sync_at = NOW()
-    `, [
-      params.organizationId,
-      responseData.id,
-      responseData.displayName,
-      responseData.description,
-      responseData.mail,
-      responseData.mailEnabled || false,
-      responseData.securityEnabled || false,
-      JSON.stringify(responseData.groupTypes || [])
-    ]);
+  if (method === 'POST' && about === 'groups' && responseData?.id) {
+    await keepGroup(organizationId, responseData);
 
     const isUnified = Array.isArray(responseData.groupTypes) && responseData.groupTypes.includes('Unified');
     await upsertExternalGroup({
@@ -826,108 +738,23 @@ async function syncGroupResource(params: {
     });
   }
 
-  // DELETE — group OR member removal
-  else if (method === 'DELETE') {
-    // A member-remove path is /groups/{gid}/members/{uid}/$ref. The historic bug
-    // ran extractGroupKeyFromPath here (which matches the GROUP id in that path)
-    // and DELETE'd the whole group row, cascading away every membership. Detect
-    // the member path and remove only the membership.
-    const memberMatch = params.path.match(/groups\/([^/?]+)\/members\/([^/?]+)/i);
-    if (memberMatch) {
-      const gMsId = decodeURIComponent(memberMatch[1]);
-      const uMsId = decodeURIComponent(memberMatch[2]);
-      try {
-        await db.query(`
-          DELETE FROM ms_group_memberships m
-          USING ms_synced_groups g, ms_synced_users u
-          WHERE m.group_id = g.id AND m.user_id = u.id
-            AND m.organization_id = $1 AND g.ms_id = $2 AND u.ms_id = $3
-        `, [params.organizationId, gMsId, uMsId]);
-        await db.query(`
-          UPDATE ms_synced_groups SET member_count = (SELECT COUNT(*) FROM ms_group_memberships WHERE group_id = ms_synced_groups.id)
-          WHERE organization_id = $1 AND ms_id = $2
-        `, [params.organizationId, gMsId]);
-        await heliosMember(gMsId, uMsId, 'remove');
-      } catch {
-        logger.warn('proxy member-remove mirror failed', { organizationId: params.organizationId });
-      }
-      logger.info('Synced Microsoft group member removal', { group: gMsId, user: uMsId });
-    } else if (/groups\/[^/?]+\/?(\?.*)?$/i.test(params.path)) {
-      // ONLY a bare /groups/{id} delete removes the group row. Any other group
-      // sub-resource DELETE (/owners/{id}/$ref, /acceptedSenders/..., etc.) must
-      // NOT touch ms_synced_groups — extractGroupKeyFromPath would return the
-      // GROUP id and cascade-delete every membership.
-      const groupKey = extractGroupKeyFromPath(params.path);
-      await db.query(`
-        DELETE FROM ms_synced_groups
-        WHERE organization_id = $1
-          AND ms_id = $2
-      `, [params.organizationId, groupKey]);
-      const groupId = await heliosGroup(groupKey);
-      if (groupId) await deleteGroup({ groupId, actorId: params.actorId ?? null, context: params.context });
-      logger.info('Synced Microsoft group deletion', { groupKey });
-    } else {
-      // Some other group sub-resource (owners / senders / …) the mirror doesn't
-      // track — leave ms_synced_groups untouched.
-      logger.debug('Proxy DELETE on unmirrored group sub-resource — mirror untouched', { path: params.path });
-    }
+  // DELETE GROUP: the group itself
+  else if (method === 'DELETE' && about === 'group' && groupKey) {
+    await db.query(`
+      DELETE FROM ms_synced_groups
+      WHERE organization_id = $1
+        AND ms_id = $2
+    `, [organizationId, groupKey]);
+    const groupId = await heliosGroup(groupKey);
+    if (groupId) await deleteGroup({ groupId, actorId: params.actorId ?? null, context: params.context });
+    logger.info('Synced Microsoft group deletion', { groupKey });
   }
 
   // LIST GROUPS (GET)
-  else if (method === 'GET' && responseData?.value && Array.isArray(responseData.value)) {
-    for (const group of responseData.value) {
-      await db.query(`
-        INSERT INTO ms_synced_groups (
-          organization_id,
-          ms_id,
-          display_name,
-          description,
-          mail,
-          mail_enabled,
-          security_enabled,
-          group_types,
-          last_sync_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
-        ON CONFLICT (organization_id, ms_id)
-        DO UPDATE SET
-          display_name = EXCLUDED.display_name,
-          description = EXCLUDED.description,
-          mail = EXCLUDED.mail,
-          mail_enabled = EXCLUDED.mail_enabled,
-          security_enabled = EXCLUDED.security_enabled,
-          group_types = EXCLUDED.group_types,
-          last_sync_at = NOW()
-      `, [
-        params.organizationId,
-        group.id,
-        group.displayName,
-        group.description,
-        group.mail,
-        group.mailEnabled || false,
-        group.securityEnabled || false,
-        JSON.stringify(group.groupTypes || [])
-      ]);
-    }
-
+  else if (method === 'GET' && Array.isArray(responseData?.value)) {
+    for (const group of responseData.value) await keepGroup(organizationId, group);
     logger.info('Synced Microsoft group list', { count: responseData.value.length });
   }
-}
-
-/**
- * Extract user key from API path
- * Example: v1.0/users/john@company.com → john@company.com
- */
-function extractUserKeyFromPath(path: string): string {
-  const match = path.match(/users\/([^\/\?]+)/);
-  return match ? match[1] : '';
-}
-
-/**
- * Extract group key from API path
- */
-function extractGroupKeyFromPath(path: string): string {
-  const match = path.match(/groups\/([^\/\?]+)/);
-  return match ? match[1] : '';
 }
 
 export default microsoftTransparentProxyRouter;

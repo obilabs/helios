@@ -29,6 +29,26 @@ export class ProtectedAdminError extends Error {
   }
 }
 
+const isTheAdmin = (adminEmail: string, action: string) => new ProtectedAdminError(
+  `Refusing to ${action} ${adminEmail}: it is the Google Workspace admin Helios uses to stay ` +
+    `connected. Doing this through Helios would lock Helios out of your Workspace (and likely lock ` +
+    `you out too). If you truly intend to ${action} this account, do it directly in the Google Admin console.`,
+)
+
+/**
+ * assertNotProtectedAdmin for an account already read from Google: `addresses`
+ * is every address it answers to, so the admin's own is among them exactly
+ * when it is the admin's account.
+ */
+export function assertAccountIsNotTheAdmin(
+  account: { id: string; addresses: string[] }, adminEmail: string | null | undefined, action = 'modify',
+): void {
+  const configured = (adminEmail || '').trim().toLowerCase()
+  if (configured && [account.id, ...account.addresses].some((name) => name.toLowerCase() === configured)) {
+    throw isTheAdmin(configured, action)
+  }
+}
+
 /** Minimal shape of the Directory client this guard needs (a `users.get`). */
 export type DirectoryUserLookup = GoogleAccountReader
 
@@ -52,11 +72,6 @@ export async function assertNotProtectedAdmin(
   if (!configured) return
 
   const named = (target || '').trim()
-  const isTheAdmin = () => new ProtectedAdminError(
-    `Refusing to ${action} ${configured.toLowerCase()}: it is the Google Workspace admin Helios uses to stay ` +
-      `connected. Doing this through Helios would lock Helios out of your Workspace (and likely lock ` +
-      `you out too). If you truly intend to ${action} this account, do it directly in the Google Admin console.`,
-  )
   const unverified = (why: string) => new ProtectedAdminError(
     `Refusing to ${action} "${named}": Helios could not verify whether it is the ` +
       `Google Workspace admin it connects with (${why}). ` +
@@ -65,7 +80,7 @@ export async function assertNotProtectedAdmin(
   )
 
   // The same address needs no lookup.
-  if (named.toLowerCase() === configured.toLowerCase()) throw isTheAdmin()
+  if (named.toLowerCase() === configured.toLowerCase()) throw isTheAdmin(configured.toLowerCase(), action)
   if (!directory) throw unverified('no directory client')
 
   /** The unique id of the account at this key. Anything but an id is a refusal. */
@@ -82,5 +97,5 @@ export async function assertNotProtectedAdmin(
 
   const targetId = asGoogleAccountId(named) ?? (await idOf(named))
   const adminId = await idOf(configured)
-  if (targetId === adminId) throw isTheAdmin()
+  if (targetId === adminId) throw isTheAdmin(configured.toLowerCase(), action)
 }

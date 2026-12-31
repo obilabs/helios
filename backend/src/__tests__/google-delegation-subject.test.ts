@@ -209,6 +209,26 @@ describe('the workspace domain check', () => {
   });
 });
 
+describe('an address that is certainly another workspace\'s', () => {
+  const outside = (address: string) => subjectLib.isOutsideWorkspace('org-1', ORG_DOMAIN, address);
+
+  it('is in no domain Google lists: not one that waits for verification, a domain alias or the test domain', async () => {
+    const [waiting, alias] = [['waiting', 'test'].join('.'), ['nick', 'test'].join('.')];
+    domainsList.mockResolvedValue({
+      data: { domains: [{ domainName: ORG_DOMAIN, verified: true, domainAliases: [{ domainAliasName: alias }] }, { domainName: waiting, verified: false }] },
+    });
+    expect(await outside(OUTSIDER)).toBe(true);
+    for (const address of [COLLEAGUE, `pat@${waiting}`, `pat@${alias}`, `pat@${ORG_DOMAIN}.test-google-a.com`, 'pat']) {
+      expect([address, await outside(address)]).toEqual([address, false]);
+    }
+  });
+
+  it('is not known when Google does not give its domains', async () => {
+    domainsList.mockRejectedValue(new Error('unavailable'));
+    expect(await outside(OUTSIDER)).toBe(false);
+  });
+});
+
 describe('the workspace domain check: malformed addresses and the cached list', () => {
   const inside = (address: string) => subjectLib.inWorkspaceDomains('org-1', ORG_DOMAIN, address);
 
