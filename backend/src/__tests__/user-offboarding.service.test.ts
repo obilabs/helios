@@ -84,6 +84,7 @@ jest.unstable_mockModule('googleapis', () => ({
       transfers: {
         insert: mockTransfersInsert,
         get: mockTransfersGet,
+        list: jest.fn(async () => ({ data: { dataTransfers: [] as unknown[] } })),
       },
     })),
     gmail: jest.fn(() => ({

@@ -44,17 +44,19 @@ export interface StatusChange {
   is_active: boolean;
   reassigned: unknown;
   platforms: unknown[];
-  /** The offboardings under way that making the person active stopped (ids of scheduled actions). */
+  /** The offboardings that making the person active stopped, planned or under way (ids of scheduled actions). */
   cancelled_offboardings: string[];
+  /** Whether it stopped any, one asked for at once included. */
+  offboarding_cancelled: boolean;
 }
 
 /** What to tell the admin who made people active when that stopped an offboarding; null when it did not. */
 export function cancelledOffboardingsNote(changes: StatusChange[]): string | null {
-  const people = changes.filter((c) => c.cancelled_offboardings?.length > 0).length;
+  const people = changes.filter((c) => c.offboarding_cancelled).length;
   if (people === 0) return null;
   return people === 1 && changes.length === 1
-    ? 'The offboarding that was under way for this person was cancelled.'
-    : `The offboarding that was under way for ${people} of them was cancelled.`;
+    ? 'The offboarding planned or under way for this person was cancelled.'
+    : `The offboarding planned or under way for ${people} of them was cancelled.`;
 }
 
 /**

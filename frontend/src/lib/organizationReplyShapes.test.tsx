@@ -14,7 +14,7 @@ import {
 } from './userActions';
 
 const U = '/api/v1/organization/users';
-const status: StatusChange = { person_id: 'p1', status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings: ['a1'] };
+const status: StatusChange = { person_id: 'p1', status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings: ['a1'], offboarding_cancelled: true };
 const settings: EmailSettings = {
   person_id: 'p1', email: 'pat@example.com', delegates: [{ email: 'd@example.com', verification_status: 'accepted' }], delegate_count: 1, max_delegates: 25,
 };

@@ -64,6 +64,10 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
   cancelled: { label: 'Cancelled', color: '#6b7280', bgColor: '#f3f4f6' },
 };
 
+/** An offboarding can be cancelled after it began too: it then stops before it suspends or deletes. */
+const canCancel = (action: ScheduledAction) =>
+  action.status === 'pending' || (action.status === 'in_progress' && action.action_type === 'offboard');
+
 // Get action type icon
 const getActionIcon = (type: string) => {
   switch (type) {
@@ -311,14 +315,16 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
                     </button>
                   </>
                 )}
-                <button
-                  className="icon-btn cancel"
-                  onClick={() => setShowCancelModal(action.id)}
-                  title="Cancel"
-                >
-                  <XCircle size={16} />
-                </button>
               </>
+            )}
+            {canCancel(action) && (
+              <button
+                className="icon-btn cancel"
+                onClick={() => setShowCancelModal(action.id)}
+                title="Cancel"
+              >
+                <XCircle size={16} />
+              </button>
             )}
           </div>
         );
@@ -663,7 +669,7 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
                 )}
               </div>
 
-              {selectedAction.status === 'pending' && (
+              {canCancel(selectedAction) && (
                 <div className="panel-actions">
                   <button
                     className="btn-danger"
@@ -684,7 +690,7 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
         <div className="modal-overlay">
           <div className="modal-content">
             <h3>Cancel Scheduled Action</h3>
-            <p>Are you sure you want to cancel this action? This cannot be undone.</p>
+            <p>Are you sure you want to cancel this action? This cannot be undone. An offboarding that has begun stops before its next suspension or deletion; what it did stays as it is.</p>
             <div className="form-group">
               <label>Reason (optional)</label>
               <textarea

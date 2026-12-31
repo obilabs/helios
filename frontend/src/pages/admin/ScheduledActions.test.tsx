@@ -4,9 +4,9 @@
  * A clean completion and a failure are shown as before.
  */
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import ScheduledActions from './ScheduledActions';
-import { fakeApi, page, renderPage } from '../../test/renderPage';
+import { fakeApi, ok, page, renderPage } from '../../test/renderPage';
 import type { ActionLog, ScheduledAction } from '../../hooks/queries/useScheduledActions';
 
 const ACTIONS = '/api/v1/lifecycle/scheduled-actions';
@@ -54,6 +54,26 @@ describe('Scheduled actions: a run completed with items not done', () => {
     expect(await screen.findByRole('heading', { name: 'Error' })).toBeInTheDocument();
     expect(screen.getByText('Release address failed: Backend Error')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Not done by this run' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Scheduled actions: cancelling', () => {
+  it('is offered for what is planned and for an offboarding in progress, in the row and the panel', async () => {
+    const api = fakeApi({
+      [`GET ${ACTIONS}`]: page([action('Ann', 'ann@example.net', 'pending'), action('Ben', 'ben@example.net', 'in_progress'),
+        { ...action('Cy', 'cy@example.net', 'in_progress'), action_type: 'suspend' }, action('Di', 'di@example.net', 'completed')]),
+      [`GET ${LOGS}`]: page([]), [`DELETE ${ACTIONS}/Ben`]: ok({}),
+    });
+    const { user } = renderPage(<ScheduledActions organizationId="org-1" />, { permissions: ['admin:full'] });
+    const row = async (email: string) => within((await screen.findByText(new RegExp(email.replace('.', '\\.')))).closest('tr')!);
+    const offered = [];
+    for (const who of ['ann', 'ben', 'cy', 'di']) offered.push((await row(`${who}@example.net`)).queryByTitle('Cancel') !== null);
+    expect(offered).toEqual([true, true, false, false]);
+    await user.click((await row('ben@example.net')).getByText(/ben@example\.net/));
+    await user.click(await screen.findByRole('button', { name: 'Cancel Action' }));
+    const buttons = await screen.findAllByRole('button', { name: 'Cancel Action' });
+    await user.click(buttons[buttons.length - 1]);
+    await waitFor(() => expect(api.calls.some((c) => c.key === `DELETE ${ACTIONS}/Ben`)).toBe(true));
   });
 });
 

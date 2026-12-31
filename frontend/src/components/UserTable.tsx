@@ -97,6 +97,7 @@ export function UserTable({
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
   const [googleAction, setGoogleAction] = useState<GoogleDeleteAction>('keep');
+  const [bulkStatusFailures, setBulkStatusFailures] = useState<Array<{ email: string; error: string }> | null>(null);
   const [bulkDeleteFailures, setBulkDeleteFailures] = useState<Array<{ email: string; error: string }> | null>(null);
   const deletionDefault = useDeletionDefault();
   const queryClient = useQueryClient();
@@ -325,12 +326,19 @@ export function UserTable({
   const executeBulkAction = async () => {
     if (!bulkConfirmAction) return;
 
-    if (bulkConfirmAction === 'activate') {
-      const changes = await bulkUpdateMutation.mutateAsync({ userIds: selectedUserIds, status: 'active' });
-      const note = cancelledOffboardingsNote(changes);
-      if (note) showSuccess(`${changes.length === 1 ? 'The person is' : `${changes.length} people are`} active again. ${note}`);
-    } else if (bulkConfirmAction === 'suspend') {
-      await bulkUpdateMutation.mutateAsync({ userIds: selectedUserIds, status: 'suspended' });
+    if (bulkConfirmAction === 'activate' || bulkConfirmAction === 'suspend') {
+      const activate = bulkConfirmAction === 'activate';
+      const outcomes = await bulkUpdateMutation.mutateAsync({
+        users: selectedUsers.map((u) => ({ id: u.id, email: u.email })),
+        status: activate ? 'active' : 'suspended',
+      });
+      const changes = outcomes.flatMap((o) => (o.ok ? [o.change] : []));
+      const failed = outcomes.flatMap((o) => (o.ok ? [] : [{ email: o.email, error: o.error }]));
+      const note = activate ? cancelledOffboardingsNote(changes) : null;
+      if (changes.length > 0 && (note || failed.length > 0)) {
+        showSuccess(`${changes.length === 1 ? 'One person is' : `${changes.length} people are`} ${activate ? 'active again' : 'suspended'}.${note ? ` ${note}` : ''}`);
+      }
+      if (failed.length > 0) setBulkStatusFailures(failed);
     } else if (bulkConfirmAction === 'delete') {
       const outcomes: BulkDeleteOutcome[] = await bulkDeleteMutation.mutateAsync({
         users: selectedUsers.map((u) => ({ id: u.id, email: u.email })),
@@ -885,6 +893,21 @@ export function UserTable({
             name="googleActionBulk"
           />
         )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={bulkStatusFailures !== null}
+        title="Some people were not changed"
+        message={bulkStatusFailures ? `The change did not go through for ${bulkStatusFailures.length}.` : ''}
+        confirmText="OK"
+        variant="warning"
+        onConfirm={() => setBulkStatusFailures(null)}
+        onCancel={() => setBulkStatusFailures(null)}
+      >
+        <ul style={{ marginTop: 8, paddingLeft: 18 }}>
+          {(bulkStatusFailures || []).map((f) => (
+            <li key={f.email}><strong>{f.email}</strong>: {f.error}</li>
+          ))}
+        </ul>
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={bulkDeleteFailures !== null}

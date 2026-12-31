@@ -24,7 +24,7 @@ export interface MicrosoftUser {
 }
 export interface VendorCall { vendor: 'google' | 'proxy' | 'microsoft'; method: string; args: any; subject?: string }
 
-const READS = new Set(['users.get', 'users.list', 'transfers.get', 'groups.list', 'licenseAssignments.listForProduct', 'domains.list', 'getUser', 'readAccount', 'tokens.list',
+const READS = new Set(['users.get', 'users.list', 'transfers.get', 'transfers.list', 'groups.list', 'licenseAssignments.listForProduct', 'domains.list', 'getUser', 'readAccount', 'tokens.list',
   'users.settings.getAutoForwarding', 'users.settings.getVacation', 'users.settings.delegates.list', 'users.settings.sendAs.list']);
 let made = 0;
 
@@ -47,6 +47,8 @@ export function vendorDirectory() {
     transferId: 'transfer-1' as string | null,
     transferred: [] as string[],
     transferStatus: null as (() => unknown) | null,
+    /** What Google lists of an account's transfers. */
+    otherTransfers: [] as unknown[],
   };
   /** Google's answer about a transfer of which every part is `status`. */
   const transferThrough = (status = 'completed') => ({
@@ -88,6 +90,7 @@ export function vendorDirectory() {
       return state.transferId ? { id: state.transferId } : {};
     },
     'transfers.get': () => (state.transferStatus ? state.transferStatus() : transferThrough()),
+    'transfers.list': () => ({ dataTransfers: state.otherTransfers }),
     'groups.list': ({ userKey }) => { googleUser(userKey); return { groups: [{ id: 'group-1', email: 'team@workspace.example' }] }; },
     'licenseAssignments.listForProduct': ({ productId }) => ({
       items: productId === 'Google-Apps' ? [...google.values()].map((u) => ({ productId, skuId: '1010020027', userId: u.primaryEmail })) : [],
@@ -152,7 +155,7 @@ export function vendorDirectory() {
     calls, google, microsoft, unanswered, refused, deleted, delegates, state, transferThrough, addGoogle, addMicrosoft,
     /** The calls that change something at a vendor. */
     changes: () => calls.filter((c) => !READS.has(c.method) && !c.method.startsWith('GET ')),
-    clear: () => { calls.length = 0; unanswered.clear(); refused.clear(); state.microsoftConnected = true; state.onCall = null; state.transferId = 'transfer-1'; state.transferStatus = null; },
+    clear: () => { calls.length = 0; unanswered.clear(); refused.clear(); state.microsoftConnected = true; state.onCall = null; state.transferId = 'transfer-1'; state.transferStatus = null; state.otherTransfers = []; },
     privateKey: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
     modules: {
       googleapis: () => ({ google: new Proxy({}, { get: () => (options: any) => recorder(options?.auth?.subject) }) }),

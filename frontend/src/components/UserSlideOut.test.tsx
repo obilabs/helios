@@ -187,12 +187,12 @@ describe('deleting a person with a Google account', () => {
 
 describe('making the person active', () => {
   it.each([
-    [['a1'], 'User status updated successfully. The offboarding that was under way for this person was cancelled.'],
+    [['a1'], 'User status updated successfully. The offboarding planned or under way for this person was cancelled.'],
     [[], 'User status updated successfully'],
   ])('says when that stopped an offboarding (%j)', async (cancelled_offboardings, said) => {
     fakeApi({
       [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
-      [`PATCH ${ORG}/users/p1/status`]: ok({ person_id: 'p1', status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings }),
+      [`PATCH ${ORG}/users/p1/status`]: ok({ person_id: 'p1', status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings, offboarding_cancelled: cancelled_offboardings.length > 0 }),
     });
     const { user } = renderPage(
       <UserSlideOut user={{ ...PERSON, isActive: false, status: 'suspended' }} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] });
