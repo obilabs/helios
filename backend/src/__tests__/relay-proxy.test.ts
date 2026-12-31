@@ -22,7 +22,8 @@ import { auditWritesFor, isAuditWrite } from './helpers/audit-writes.js';
 type QueryResult = { rows: any[] };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
 // The target rule is tested on its own (helpers/target-rule.ts).
-jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
+// No account here is one Helios has linked.
+jest.unstable_mockModule('../lib/account-guard.js', () => ({ ...targetRuleAllowsAll, linkedAccounts: async () => new Map<string, string[]>() }));
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: { query: mockQuery },
 }));
