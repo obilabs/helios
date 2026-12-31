@@ -21,7 +21,7 @@ import { lifecycleLogService } from './lifecycle-log.service.js';
 import { activityTracker } from './activity-tracker.service.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
 import {
-  asGoogleAccountId, googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, readGoogleAccountAt, readMicrosoftAccount, renamedGoogleAccount,
+  asGoogleAccountId, googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, readGoogleAccountAt, renamedGoogleAccount,
   type GoogleAccount, type GoogleAccountId, type GooglePrimaryAddress, type MicrosoftAccountId,
 } from '../lib/vendor-account.js';
 import { mailDelegate } from '../lib/mailbox-account.js';
@@ -71,6 +71,8 @@ import { ACTION_CANCELLED, beginRun, MADE_ACTIVE, RESTORED } from '../lib/unfini
 import { recordTransfer, transfersNotOver, type StartedTransfer, type TransferActor } from '../lib/started-transfers.js';
 import { checkTarget } from '../lib/account-guard.js';
 import { withinTime } from '../lib/time-limit.js';
+import { awayFromMicrosoft, microsoftStanding, recordMicrosoftDeleted } from '../lib/restore-microsoft.js';
+import { isRefusal } from '../lib/vendor-refusal.js';
 import { readAllPages } from '../lib/list-paging.js';
 
 /** A step that did part of what was asked: failed, and not worth running everything again for. */
@@ -547,6 +549,8 @@ class UserOffboardingService {
     let stepOrder = 0;
     const live = beginRun(logOptions.userId ?? config.person_id ?? config.person_email, options.actionId);
     const actor = options.actsFor ?? options.triggeredByUserId;
+    /** Their Microsoft 365 account, when this offboarding deleted it or found it deleted. */
+    let microsoftGone: MicrosoftAccountId | null = null;
 
     try {
       // Step 1: Validate configuration
@@ -661,6 +665,7 @@ class UserOffboardingService {
 
       let google = googleSide.account;
       const microsoftOnly = !google && !!microsoftId;
+      if (deletesNow(config) && earlier.steps.get('m365_offboard')?.status === 'success') microsoftGone = microsoftId;
 
       // Steps that failed with part of their work done. Running everything again
       // for them would repeat the rest: the password, the sign-out, and a
@@ -1485,9 +1490,9 @@ class UserOffboardingService {
         result.transfersNotSeen = notSeen;
       }
       const keptBack = unconfirmed.length > 0;
+      const unconfirmedSteps = () => unconfirmed.map((step) => `${step} (${(why.get(step) ?? 'not done').replace(/\.$/, '')})`).join('; ');
       const notDeleted = (provider: string) => new PartlyDoneError(
-        `The ${provider} account was not deleted, because what was to be kept first is not confirmed: `
-        + `${unconfirmed.map((step) => `${step} (${(why.get(step) ?? 'not done').replace(/\.$/, '')})`).join('; ')}. `
+        `The ${provider} account was not deleted, because what was to be kept first is not confirmed: ${unconfirmedSteps()}. `
         + `Once it is safe, ${finishDeletion(config.person_email, !!microsoftId)}.`,
         { deleted: false, unconfirmed_steps: unconfirmed },
       );
@@ -1588,12 +1593,23 @@ class UserOffboardingService {
           } else if (!microsoftWanted) {
             await skipMicrosoft('Nothing was asked for on the Microsoft 365 account.');
           } else {
-            await this.checkMicrosoftAccount(microsoftId);
+            const standing = await microsoftStanding(microsoftId);
+            if (standing.state === 'unknown') throw new Error(standing.why);
+            // Deleted before this run, or in an earlier one whose answer was lost: what was asked for is done.
+            const already = standing.state === 'present' ? null : awayFromMicrosoft(standing);
+            if (already && !deletes) {
+              microsoftGone = microsoftId;
+              throw new PartlyDoneError(`${already}. Nothing was done there. To bring it back, restore it from the Connections tab of the person.`);
+            }
+            if (already && keptBack) {
+              const { details } = notDeleted('Microsoft 365');
+              throw new PartlyDoneError(`${already}. What was to be kept first is not confirmed: ${unconfirmedSteps()}.`, { ...details, deleted: true });
+            }
             // Each sub-op is independent: a redundant license-removal failure
             // (e.g. a group-inherited SKU Graph refuses to strip) must NOT block
             // the requested account delete, which is the operation of record.
             const subErrors: string[] = [];
-            if (suspends) {
+            if (suspends && !already) {
               try { await microsoftGraphService.disableUser(microsoftId); signInOff = true; }
               catch (e: any) { subErrors.push(`disable: ${e.message}`); }
             }
@@ -1607,13 +1623,19 @@ class UserOffboardingService {
                 if (skuIds.length) await microsoftGraphService.removeLicense(microsoftId, skuIds);
               } catch (e: any) { subErrors.push(`removeLicense: ${e.message}`); }
             }
-            if (deletes && !keptBack) {
+            if (deletes && !keptBack && !already) {
               // The calls above take a while too.
               await stopIfOver();
               live.deletionSent = true;
               // Deleted, it cannot be signed in to: whether that was turned off first no longer matters.
               try { await microsoftGraphService.deleteUser(microsoftId); subErrors.length = 0; }
-              catch (e: any) { subErrors.push(`delete: ${e.message}`); }
+              catch (e: any) {
+                // Without an answer it may be deleted all the same.
+                const now = isRefusal(e.statusCode) && e.statusCode !== 404 ? null : await microsoftStanding(microsoftId);
+                if (now?.state === 'deleted' || now?.state === 'gone') subErrors.length = 0;
+                else subErrors.push(now?.state === 'unknown' ? `delete: Microsoft 365 did not confirm whether the account was deleted (${e.message})` : `delete: ${e.message}`);
+              }
+              if (subErrors.length === 0) microsoftGone = microsoftId;
             }
             if (keptBack) {
               const { message, details } = notDeleted('Microsoft 365');
@@ -1625,8 +1647,9 @@ class UserOffboardingService {
             }
             await lifecycleLogService.logSuccess(
               organizationId, 'offboard', 'm365_offboard',
-              { ...logOptions, stepOrder, durationMs: Date.now() - msStart }
+              { ...logOptions, stepOrder, durationMs: Date.now() - msStart, ...(already && { stepDescription: `${already}.` }) }
             );
+            if (already) result.errors.push(`${already}.`);
             result.stepsCompleted.push('m365_offboard');
           }
         } catch (error: any) {
@@ -1761,6 +1784,7 @@ class UserOffboardingService {
       if (result.stepsCompleted.includes('delete_account') && !result.stepsFailed.includes('m365_offboard')) result.final = true;
       // Their only account and the person are gone.
       if (result.stepsCompleted.includes('delete_helios_account')) result.final = true;
+      if (microsoftGone && !deletes) await this.noteMicrosoftDeleted(organizationId, config.person_id, microsoftGone);
 
     } catch (error: any) {
       if (error instanceof StoppedError) {
@@ -1770,6 +1794,7 @@ class UserOffboardingService {
         result.final = true;
         result.stepsFailed.push('stop_offboarding');
         result.errors.push(error.message);
+        if (microsoftGone) await this.noteMicrosoftDeleted(organizationId, config.person_id, microsoftGone);
         await activityTracker.trackLifecycleRun(organizationId, 'offboarded', { userId: logOptions.userId, email: config.person_email }, result, options.triggeredByUserId);
         return result;
       }
@@ -3334,11 +3359,15 @@ class UserOffboardingService {
     await endSessions(personId);
   }
 
-  /** Throws unless Microsoft has the account with this id: nothing is sent for it. */
-  private async checkMicrosoftAccount(microsoftId: MicrosoftAccountId): Promise<void> {
-    const answer = await readMicrosoftAccount((id) => microsoftGraphService.readAccount(id), microsoftId);
-    if (answer.ok !== false) return;
-    throw new Error(answer.code === 'lookup_failed' ? answer.message : 'The Microsoft 365 account Helios has on record for this person no longer exists in Microsoft, so nothing was done in Microsoft. Run a sync.');
+  /** Records that the Microsoft 365 account of a person who stays is deleted, unless it is back by now. */
+  private async noteMicrosoftDeleted(organizationId: string, personId: string, microsoftId: MicrosoftAccountId): Promise<void> {
+    try {
+      if ((await this.standing(organizationId, personId)).status === 'deleted') return;
+      const { state } = await microsoftStanding(microsoftId);
+      if (state === 'deleted' || state === 'gone') await recordMicrosoftDeleted(personId);
+    } catch (error: any) {
+      logger.warn('Could not record that a Microsoft 365 account is deleted', { personId, error: error.message });
+    }
   }
 
   /** What a run was asked to do, as one short text: the same for the next try unless something changed. */

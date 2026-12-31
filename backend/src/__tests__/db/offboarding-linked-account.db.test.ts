@@ -99,6 +99,7 @@ jest.unstable_mockModule('googleapis', () => ({
 jest.unstable_mockModule('google-auth-library', () => ({
   JWT: class { subject?: string; constructor(o: any) { this.subject = o?.subject; } async authorize() { return {}; } },
 }));
+let microsoftSilent = false;
 const graph = (method: string, answer: (id: string) => unknown = () => undefined) => async (id: string) => {
   calls.push({ vendor: 'microsoft', method, args: { id } });
   return answer(id);
@@ -107,10 +108,11 @@ jest.unstable_mockModule('../../services/microsoft-graph.service.js', () => ({
   microsoftGraphService: {
     initialize: async () => microsoftConnected,
     readAccount: graph('readAccount', (id) => (microsoft.has(id) ? { id, sign_in_name: `${id}@${domain}`, proxy_addresses: [] } : null)),
-    disableUser: graph('disableUser'),
+    disableUser: graph('disableUser', () => { if (microsoftSilent) throw new Error('timeout'); }),
     getUserLicenses: graph('getUserLicenses', () => [{ skuId: 'sku-1' }]),
     removeLicense: graph('removeLicense'),
     deleteUser: graph('deleteUser'),
+    readDeletedAccount: graph('readDeletedAccount', () => null),
   },
 }));
 jest.unstable_mockModule('../../lib/auth.js', () => ({
@@ -608,9 +610,11 @@ run('The account an offboarding acts on (real database)', () => {
       const leaver = await person('leaver', { microsoft: true });
       microsoft.delete(leaver.microsoftId);
       const res = await offboard(admin, { person_id: leaver.id, template_id: templateId });
-      expect(graphCalls()).toEqual([['readAccount', leaver.microsoftId]]);
+      // Asked about before the step and once more at the end, where the link is recorded as deleted.
+      const asked = [['readAccount', leaver.microsoftId], ['readDeletedAccount', leaver.microsoftId]];
+      expect(graphCalls()).toEqual([...asked, ...asked]);
       expect([res.status, res.body.data?.steps_failed]).toEqual([207, ['m365_offboard']]);
-      expect(res.body.data.errors).toEqual([expect.stringMatching(/no longer exists in Microsoft/)]);
+      expect(res.body.data.errors).toEqual([expect.stringMatching(/Microsoft 365 no longer has this account, also not among the deleted ones it keeps\. Nothing was done there/)]);
       expect(res.body.data.steps_completed).toContain('suspend_account');
     });
 
@@ -1048,9 +1052,10 @@ run('The account an offboarding acts on (real database)', () => {
     it('a missing account and a step that failed at the other provider: tried again', async () => {
       const leaver = await person('leaver', { microsoft: true });
       directory.delete(leaver.googleId);
-      microsoft.delete(leaver.microsoftId);
+      microsoftSilent = true;
       const { id } = await scheduledBy('admin', leaver);
       await processDue();
+      microsoftSilent = false;
       expect(await action(id)).toMatchObject({ status: 'pending', retry_count: 1, next_retry_at: expect.any(Date) });
     });
 

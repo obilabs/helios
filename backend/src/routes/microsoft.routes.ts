@@ -241,7 +241,7 @@ router.post('/connect', requirePermission('admin:full'), refuseRetiredNames(MICR
  *                 type: string
  *     responses:
  *       200:
- *         description: "`{ data: { message, details } }`"
+ *         description: "`{ data: { message, details } }`. `details.missing_permissions` lists the optional permissions the app was not given"
  *       400:
  *         description: "A credential is missing (`validation_failed`) or Microsoft refused them (`connection_failed`)"
  */

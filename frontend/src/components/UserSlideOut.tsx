@@ -16,7 +16,8 @@ import { deletionDefaultOf, loadSyncSettings } from '../lib/organizationSettings
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { GoogleDeleteChoice, describeGoogleResult } from './GoogleDeleteChoice';
 import { LinkAccountForm } from './LinkAccountForm';
-import { deletePerson, isPartiallyApplied, loadNotices, loadPeople, loadPerson, loadPersonDetails, restorePerson, updatePerson } from '../lib/people';
+import { deletePerson, isPartiallyApplied, loadNotices, loadPeople, loadPerson, loadPersonDetails, updatePerson } from '../lib/people';
+import { RestorePersonDialog } from './RestorePersonDialog';
 import { useDeletionDefault } from '../hooks/queries/useUsers';
 import type { GoogleDeleteAction } from '../hooks/queries/useUsers';
 import { PLATFORM_NAMES, type EmailResult } from '../lib/emailChange';
@@ -150,7 +151,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   // Confirmation dialog state
   const [statusChangeConfirm, setStatusChangeConfirm] = useState<string | null>(null);
   const [showCreateInGoogleConfirm, setShowCreateInGoogleConfirm] = useState(false);
-  const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
+  const [restoring, setRestoring] = useState<'person' | 'microsoft' | null>(null);
+  /** Their Microsoft 365 account is deleted there, or Helios could not see whether it is. */
+  const [microsoftRestorable, setMicrosoftRestorable] = useState(false);
   const [groupToRemove, setGroupToRemove] = useState<string | null>(null);
   const [availableOrgUnits, setAvailableOrgUnits] = useState<any[]>([]);
   const [availableDepartments, setAvailableDepartments] = useState<any[]>([]);
@@ -534,13 +537,13 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   // What an earlier email change left with the old address.
   const [unfinishedEmail, setUnfinishedEmail] = useState<UnfinishedEmail[] | 'unknown'>([]);
   useEffect(() => {
-    if (!hasAccount) { setUnfinishedEmail([]); return; }
+    if (!hasAccount && !microsoftConnected) { setUnfinishedEmail([]); setMicrosoftRestorable(false); return; }
     let current = true;
     loadPersonDetails(user.id)
-      .then((d) => { if (current) setUnfinishedEmail(d.email_change_unfinished ?? []); })
-      .catch(() => { if (current) setUnfinishedEmail('unknown'); });
+      .then((d) => { if (current) { setUnfinishedEmail(d.email_change_unfinished ?? []); setMicrosoftRestorable(d.microsoft_365_restorable === true); } })
+      .catch(() => { if (current) setUnfinishedEmail(hasAccount ? 'unknown' : []); });
     return () => { current = false; };
-  }, [user, hasAccount, emailTries]);
+  }, [user, hasAccount, microsoftConnected, emailTries]);
 
   const handleSaveUser = async () => {
     setIsSaving(true);
@@ -730,21 +733,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   };
 
   const handleRestoreUser = () => {
-    setShowRestoreConfirm(true);
-  };
-
-  const confirmRestoreUser = async () => {
-    setShowRestoreConfirm(false);
-
-    try {
-      await restorePerson(user.id);
-      const notices = await loadNotices(user.id, 'restore');
-      showSuccess(notices.length ? notices.map((n) => n.message).join(' ') : 'User restored successfully');
-      onUserUpdated?.();
-      onClose();
-    } catch (error: any) {
-      showError(error.message || 'Failed to restore user');
-    }
+    setRestoring('person');
   };
 
   const handleAddToGroups = async () => {
@@ -1884,7 +1873,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
                 {/* Microsoft 365 Integration — only when a tenant is connected or
                     this user is already linked to one. */}
-                {(microsoftConnected || user.microsoft365Id) && (
+                {(microsoftConnected || user.microsoft365Id || microsoftRestorable) && (
                 <div className="platform-card connection-card microsoft">
                   <div className="platform-header">
                     <div className="platform-icon" style={{ backgroundColor: '#00a4ef' }}>
@@ -1906,6 +1895,16 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                     </div>
                   </div>
                   <div className="platform-details">
+                    {microsoftRestorable && user.status !== 'deleted' && (
+                      <div className="platform-info-box">
+                        <p className="help-text" style={{ marginBottom: '8px' }}>
+                          Their Microsoft 365 account is deleted, or Helios could not see whether it is. Microsoft keeps a deleted account for 30 days.
+                        </p>
+                        {can('people:delete') && (
+                          <button className="btn-secondary" onClick={() => setRestoring('microsoft')}>Restore Microsoft 365 account</button>
+                        )}
+                      </div>
+                    )}
                     {user.microsoft365Id ? (
                       <div className="sync-info">
                         <div className="info-row">
@@ -2467,16 +2466,19 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         onCancel={() => setShowCreateInGoogleConfirm(false)}
       />
 
-      {/* Restore User Confirmation */}
-      <ConfirmDialog
-        isOpen={showRestoreConfirm}
-        title="Restore User"
-        message={`Are you sure you want to restore ${user.firstName} ${user.lastName}?`}
-        variant="info"
-        confirmText="Restore"
-        onConfirm={confirmRestoreUser}
-        onCancel={() => setShowRestoreConfirm(false)}
-      />
+      {restoring && (
+        <RestorePersonDialog
+          person={user}
+          hasAccounts={hasAccount || microsoftRestorable}
+          microsoftOnly={restoring === 'microsoft'}
+          onClose={(restored) => {
+            setRestoring(null);
+            if (!restored) return;
+            onUserUpdated?.();
+            onClose();
+          }}
+        />
+      )}
 
       {/* Remove from Group Confirmation */}
       <ConfirmDialog

@@ -400,6 +400,14 @@ export async function setPlatformState(
   return r.rowCount ?? 0;
 }
 
+/**
+ * Lifts the suspension of the person's Helios account that came from their account
+ * on one platform: that account is gone, or another one took its place.
+ */
+export async function liftPlatformSuspension(personId: string, source: PlatformSource, q: Queryable = db): Promise<void> {
+  await q.query('SELECT helios_lift_suspension(a.id, $2) FROM accounts a WHERE a.person_id = $1', [personId, source]);
+}
+
 /** Removes the link between a person and their account on one platform (the row stays, unowned). */
 export async function unlinkPlatformAccount(personId: string, source: PlatformSource, q: Queryable = db): Promise<number> {
   const r = await q.query(

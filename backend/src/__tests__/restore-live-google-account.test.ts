@@ -113,7 +113,7 @@ function app(): Express {
   return a;
 }
 
-const restore = () => request(app()).patch(`/api/v1/organization/users/${PERSON}/restore`).send();
+const restore = (body: object = {}) => request(app()).patch(`/api/v1/organization/users/${PERSON}/restore`).send(body);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -187,16 +187,18 @@ describe('restore when the Google account truly does not exist', () => {
     expect(res.status).toBe(409);
     expect(res.body.error).toMatchObject({
       code: 'past_restore_window',
-      message: 'Google no longer has this account, deleted or active (Helios marked this person deleted 3 day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.',
+      message: 'Google no longer has this account, deleted or active (Helios marked this person deleted 3 day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to make a new one from. You can restore the person without a Google Workspace account. Nothing was changed.',
       details: { past_window: true, snapshot: false },
     });
     expect(restoredAs()).toBeNull();
   });
 
-  it('still re-creates the account from a snapshot when there is one', async () => {
+  it('makes a new account from a snapshot when there is one and the request asks for it', async () => {
     snapshots.latest.mockResolvedValue({ id: 'snap-1', taken_at: '2026-11-20T00:00:00.000Z', primary_email: EMAIL });
     snapshots.recreate.mockResolvedValue({ success: true, googleWorkspaceId: 'g-new', restored: { groups: 2, licenses: 1 }, failures: [] });
-    const res = await restore();
+    expect((await restore()).body.error.code).toBe('new_google_account_needed');
+    expect(snapshots.recreate).not.toHaveBeenCalled();
+    const res = await restore({ if_google_gone: 'new_account' });
 
     expect(res.status).toBe(200);
     expect(snapshots.recreate).toHaveBeenCalledWith(ORG_ID, 'snap-before', { actorId: 'admin-1', primaryEmailOverride: EMAIL });

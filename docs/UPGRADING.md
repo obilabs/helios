@@ -314,6 +314,36 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     (`data_transfer.create.requested`, or the relay's row), with its number once
     Google gives it. One started through the relay before this version has no
     number on record, so it counts as unfinished.
+- **Restoring a person restores their Microsoft 365 account too, and says how it
+  went at each provider.**
+  - Microsoft keeps a deleted account for 30 days. Helios restores it with the new
+    optional application permission `User.DeleteRestore.All`: add it to the app
+    registration and grant admin consent. Without it the rest is restored, and the
+    result says what is missing. Testing the connection lists it under
+    `details.missing_permissions`.
+  - When Google no longer has the account (after 20 days), a restore changes
+    nothing until you choose. The reply is 409 `new_google_account_needed`; send
+    `if_google_gone` with `new_account` (Helios makes a new account from its
+    snapshot) or `without` (the person has no Google account). A new account is
+    not a restore: the mail, files and calendar of the old one do not come back.
+    The question, the result and the audit log say so. A script that relied on the
+    account being made without asking has to send `new_account`.
+  - After Microsoft's 30 days the account is gone. Helios keeps no copy of it,
+    says so and unlinks it. `helios m365 users create` in the Developer Console
+    makes a new one.
+  - The restore notices on `GET /organization/users/{id}/details` have `provider`
+    and `outcome` (`restored`, `new_account`, `not_deleted`, `not_possible`,
+    `failed`). An account that was suspended before it was deleted comes back
+    suspended, and its notice says so. New codes: `google_restored`,
+    `google_account_gone`, `microsoft_restored`, `microsoft_not_deleted`.
+  - A Microsoft 365 account that was not restored can be restored later, from the
+    Connections tab of the person or with the same restore call. `details` has
+    `microsoft_365_restorable`.
+- **A deletion that was done already, or whose answer was lost, is looked at
+  again.** "Delete now" for an account Microsoft 365 has already deleted counts as
+  done, and the reply and the log say when it was deleted. When Google or Microsoft
+  does not answer a deletion, Helios asks for the account again; when that is not
+  answered either, the reply says that the deletion is not confirmed.
 - **Making someone active says what it stopped, and what each provider did.**
   - Making someone active cancels an offboarding that is under way or waits for its
     next try, whatever the providers answer. `PATCH /organization/users/{id}/status`
@@ -344,9 +374,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   person in Helios too**, once Microsoft has deleted the account. Someone whose
   Google link is marked deleted, or is not an account id, is looked up at Google
   first, by that id and by their address, and is kept while Google has an account
-  for them or does not answer. The reply names the account. They can be
-  restored in Helios; that changes nothing in Microsoft 365, and the restore says
-  so (notice `microsoft_not_restored`).
+  for them or does not answer. The reply names the account.
 - **A template that something still needs is not deleted.** `DELETE` on an
   onboarding or offboarding template answers 409 `template_in_use`, and
   `details.waiting` lists the scheduled offboardings and the undecided requests
@@ -2413,7 +2441,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `details.failed_steps` (create) or `details.warnings` (update). Google
   refusing a delete is 502 `upstream_error`; a restore Google cannot complete
   is 409 with `google_account_linked_elsewhere`, `google_state_unknown`,
-  `past_restore_window`, `recreate_failed` or `google_refused`, and restoring
+  `new_google_account_needed`, `past_restore_window`, `recreate_failed` or `google_refused`, and restoring
   someone who is not deleted is 400 `not_deleted`. The `?organizationId=`
   query parameter these routes and `count`, `stats` and `export` accepted
   when the session had no organization is gone: such a request answers 401.

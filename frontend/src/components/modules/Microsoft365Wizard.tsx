@@ -21,7 +21,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
-  const [testDetails, setTestDetails] = useState<{ display_name?: string } | null>(null);
+  const [testDetails, setTestDetails] = useState<{ display_name?: string; missing_permissions?: string[] } | null>(null);
   const [existingConfig, setExistingConfig] = useState(false);
   const [showOverwriteDialog, setShowOverwriteDialog] = useState(false);
 
@@ -167,6 +167,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                     <ul style={{ marginTop: '0.5rem' }}>
                       <li><code>User.Read.All</code> - Read all users</li>
                       <li><code>User.ReadWrite.All</code> - Create/update users</li>
+                      <li><code>User.DeleteRestore.All</code> - Bring back a deleted account when a person is restored (within 30 days)</li>
                       <li><code>Group.Read.All</code> - Read all groups</li>
                       <li><code>Group.ReadWrite.All</code> - Create/update groups</li>
                       <li><code>Directory.Read.All</code> - Read directory data</li>
@@ -293,6 +294,13 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                     <p>Successfully connected to Microsoft 365</p>
                     {testDetails.display_name && <p>Organization: {testDetails.display_name}</p>}
                     <p>Tenant ID: {microsoftTenantId}</p>
+                    {!!testDetails.missing_permissions?.length && (
+                      <p role="status">
+                        Not granted: {testDetails.missing_permissions.map((name) => <code key={name}>{name}</code>)}. Without it, restoring
+                        a person does not bring back their deleted Microsoft 365 account. Everything else works. You can add it to the app
+                        registration later and grant admin consent.
+                      </p>
+                    )}
                   </div>
                 )}
 

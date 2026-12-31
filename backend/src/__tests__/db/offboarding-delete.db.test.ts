@@ -29,12 +29,16 @@ const directory = new Map<string, GoogleUser>();
 /** The groups at Google, by address: what they were made with, and their settings. */
 const groups = new Map<string, { description?: string; settings: object }>();
 const microsoft = new Set<string>();
+/** The accounts Microsoft keeps for 30 days after their deletion, with whether sign-in was blocked. */
+const deletedAtMicrosoft = new Set<string>();
+const blockedAtMicrosoft = new Set<string>();
+let holdersAtMicrosoft: { kind: string; id: string; display_name: string | null }[] = [];
 /** Addresses with a licence, besides the admin's. */
 const licensed = new Set<string>();
 let calls: { method: string; args: any }[] = [];
 /** What a method does instead of answering: an error to throw, or another answer; for the calls `only` picks. */
 const instead = new Map<string, { answer: () => unknown; only?: (args: any) => boolean; times?: number }>();
-const error = (code: number, message: string) => Object.assign(new Error(message), { code, response: { status: code, data: { error: { code, message } } } });
+const error = (code: number, message: string) => Object.assign(new Error(message), { code, statusCode: code, response: { status: code, data: { error: { code, message } } } });
 const fails = (method: string, code = 503, over: { only?: (args: any) => boolean; times?: number } = {}) =>
   instead.set(method, { answer: () => { throw error(code, `stand-in ${code}`); }, ...over });
 /** Google's answer to a request for a token with a permission nobody authorised. */
@@ -129,13 +133,18 @@ jest.unstable_mockModule('google-auth-library', () => ({ JWT: class { async auth
 const { microsoftGraphService } = await import('../../services/microsoft-graph.service.js');
 const graph = (method: string) => async (id: string) => call(`microsoft.${method}`, { id });
 Object.assign(google, {
-  'microsoft.readAccount': ({ id }: any): unknown => (microsoft.has(id) ? { id, sign_in_name: `${id}@${domain}`, proxy_addresses: [] } : null),
+  'microsoft.readAccount': ({ id }: any): unknown => (microsoft.has(id) ? { id, sign_in_name: `${id}@${domain}`, proxy_addresses: [], is_account_enabled: !blockedAtMicrosoft.has(id) } : null),
   'microsoft.getUserLicenses': () => [{ skuId: 'sku-1' }],
-  'microsoft.deleteUser': ({ id }: any) => { microsoft.delete(id); },
+  'microsoft.disableUser': ({ id }: any) => { blockedAtMicrosoft.add(id); },
+  'microsoft.enableUser': ({ id }: any) => { blockedAtMicrosoft.delete(id); },
+  'microsoft.deleteUser': ({ id }: any) => { microsoft.delete(id); deletedAtMicrosoft.add(id); },
+  'microsoft.readDeletedAccount': ({ id }: any) => (deletedAtMicrosoft.has(id) ? { deleted_at: '2026-12-01T10:00:00Z' } : null),
+  'microsoft.restoreDeletedAccount': ({ id }: any) => { deletedAtMicrosoft.delete(id); microsoft.add(id); },
 });
 Object.assign(microsoftGraphService, {
   initialize: async () => true, readAccount: graph('readAccount'),
   disableUser: graph('disableUser'), enableUser: graph('enableUser'), getUserLicenses: async () => [{ skuId: 'sku-1' }], removeLicense: graph('removeLicense'), deleteUser: graph('deleteUser'),
+  readDeletedAccount: graph('readDeletedAccount'), restoreDeletedAccount: graph('restoreDeletedAccount'), addressHolders: async () => holdersAtMicrosoft,
 });
 jest.unstable_mockModule('../../lib/auth.js', () => ({
   reloadAuth: jest.fn(),
@@ -588,7 +597,7 @@ run('An offboarding that deletes the account (real database)', () => {
       ['Microsoft refuses it', {}, () => fails('microsoft.deleteUser', 403)],
       ['Microsoft does not answer', {}, () => answersWith('microsoft.deleteUser', () => { throw new Error('timeout'); })],
       ['Microsoft does not say whether the account exists', {}, () => fails('microsoft.readAccount')],
-      ['the account was not found there', {}, () => answers('microsoft.readAccount', null)],
+      ['it is not there, and Microsoft does not say whether it is deleted', {}, () => { answers('microsoft.readAccount', null); fails('microsoft.readDeletedAccount'); }],
       ['the deletion is kept back', { drive_action: 'transfer_manager' }, () => undefined],
     ])('%s: the person is kept, and the reply and the log say so', async (_what, settings, arrange) => {
       const leaver = await only();
@@ -607,12 +616,43 @@ run('An offboarding that deletes the account (real database)', () => {
       expect(await isDeletedInHelios(leaver)).toBe(false);
     });
 
-    it('no answer though Microsoft deleted it: kept, and the next try does not guess', async () => {
+    const answerLost = (p: Person) => answersWith('microsoft.deleteUser', () => { microsoft.delete(p.microsoftId); deletedAtMicrosoft.add(p.microsoftId); throw new Error('timeout'); });
+    it('no answer though Microsoft deleted it: looked at again, and done', async () => {
       const leaver = await only();
-      answersWith('microsoft.deleteUser', () => { microsoft.delete(leaver.microsoftId); throw new Error('timeout'); });
+      answerLost(leaver);
       const row = await settle(await schedule(leaver, ALONE));
-      expect([row.status, called('microsoft.deleteUser').length, await isDeletedInHelios(leaver)]).toEqual(['failed', 1, false]);
-      expect(row.error_message).toMatch(/no longer exists in Microsoft.*The person was not deleted in Helios/);
+      expect([row.status, called('microsoft.deleteUser').length, await isDeletedInHelios(leaver)]).toEqual(['completed', 1, true]);
+    });
+
+    it('no answer, and it cannot be looked at either: not confirmed, and the next try finds it deleted', async () => {
+      const leaver = await only();
+      answerLost(leaver);
+      fails('microsoft.readDeletedAccount', 503, { times: 1 });
+      const id = await schedule(leaver, ALONE);
+      await processDue();
+      expect([(await action(id)).status, await isDeletedInHelios(leaver)]).toEqual(['pending', false]);
+      expect((await logOf(leaver, 'm365_offboard'))[0].error_message).toMatch(/Microsoft 365 did not confirm whether the account was deleted \(timeout\)/);
+      expect([(await settle(id)).status, called('microsoft.deleteUser').length, await isDeletedInHelios(leaver)]).toEqual(['completed', 1, true]);
+    });
+
+    it.each(Object.keys(WAYS))('%s, deleted at Microsoft before: done, and the reply and the log say so', async (way) => {
+      const leaver = await only();
+      microsoft.delete(leaver.microsoftId);
+      deletedAtMicrosoft.add(leaver.microsoftId);
+      const { failed, said } = await WAYS[way]!(leaver, ALONE);
+      expect([failed, deletes(), await isDeletedInHelios(leaver)]).toEqual([[], 0, true]);
+      const ALREADY = /^This Microsoft 365 account was deleted already on 2026-12-01; Microsoft keeps it until about 2026-12-31\.$/m;
+      if (way !== 'a scheduled action') expect(said).toMatch(ALREADY);
+      expect((await logOf(leaver, 'm365_offboard'))[0]).toMatchObject({ status: 'success', step_description: expect.stringMatching(ALREADY) });
+    });
+
+    it('deleted at Microsoft before, and the files are not confirmed kept: the reply says both', async () => {
+      const leaver = await only();
+      microsoft.delete(leaver.microsoftId);
+      deletedAtMicrosoft.add(leaver.microsoftId);
+      const { failed, said } = await WAYS['a template, now'](leaver, { drive_action: 'transfer_manager', ...DELETE_NOW });
+      expect([failed, await isDeletedInHelios(leaver)]).toEqual([['m365_offboard'], false]);
+      expect(said).toMatch(/was deleted already on 2026-12-01; .*What was to be kept first is not confirmed: transfer_drive_files/);
     });
 
     it.each<[string, { id?: string; email?: string | null; state?: string }, (id: string) => void, RegExp | null]>([
@@ -744,16 +784,6 @@ run('An offboarding that deletes the account (real database)', () => {
       expect([failed, deletes(), await isDeletedInHelios(boss)]).toEqual([['validate_config'], 0, false]);
     });
 
-    it('restored afterwards: back in Helios, and the reply says that Microsoft was not changed', async () => {
-      const leaver = await only();
-      await offboard({ config: { person_email: leaver.email, account_action: 'keep_active', ...DELETE_NOW } });
-      expect(await isDeletedInHelios(leaver)).toBe(true);
-      calls = [];
-      expect((await request(app).patch(`/o/users/${leaver.id}/restore`).set(as(owner)).send({})).status).toBe(200);
-      expect([await isDeletedInHelios(leaver), await statusOf(leaver), calls]).toEqual([false, 'active', []]);
-      const { body } = await request(app).get(`/o/users/${leaver.id}/details`).set(as(owner));
-      expect(body.data.notices).toEqual([expect.objectContaining({ action: 'restore', code: 'microsoft_not_restored', message: expect.stringMatching(/^Nothing was changed in Microsoft 365\./) })]);
-    });
 
     it('is not deleted when files were to be transferred: there is no Google account to transfer from', async () => {
       const leaver = await person('leaver', { google: false, microsoft: true });
@@ -1546,6 +1576,210 @@ run('An offboarding that deletes the account (real database)', () => {
     });
   });
 
+  describe('restoring the person', () => {
+    const restore = (p: Person, body: object = {}) => request(app).patch(`/o/users/${p.id}/restore`).set(as(owner)).send(body);
+    const user = (p: Person) => directory.get(p.googleId)!;
+    const detailsOf = async (p: Person) => (await request(app).get(`/o/users/${p.id}/details`).set(as(owner))).body.data;
+    /** What the restore said of each provider. */
+    const said = async (p: Person): Promise<Record<string, [string, string]>> => Object.fromEntries((await detailsOf(p)).notices
+      .filter((n: any) => n.action === 'restore' && n.provider).map((n: any) => [n.provider, [n.outcome, n.message]]));
+    const microsoftLink = async (p: Person) => (await db.query(`SELECT platform_state FROM platform_accounts WHERE person_id = $1 AND source = 'microsoft_365'`, [p.id])).rows[0]?.platform_state;
+    const auditOf = async (p: Person) => (await db.query(`SELECT outcome, changes_after FROM audit_logs WHERE target_id = $1 AND action = 'person.restore' ORDER BY chain_seq DESC LIMIT 1`, [p.id])).rows[0];
+    const gone = async (has: Parameters<typeof person>[1], settings: object = {}) => {
+      const p = await person('back', { microsoft: true, ...has });
+      await WAYS['a template, now'](p, { ...DELETE_NOW, account_action: 'keep_active', ...settings });
+      expect(await isDeletedInHelios(p)).toBe(true);
+      calls = [];
+      return p;
+    };
+    const ALONE = { google: false };
+
+    it('brings both accounts back, and says so of each', async () => {
+      const p = await gone({});
+      expect((await restore(p)).status).toBe(200);
+      expect([user(p).deleted, microsoft.has(p.microsoftId), await isDeletedInHelios(p), await statusOf(p)]).toEqual([false, true, false, 'active']);
+      expect(await said(p)).toEqual({
+        google_workspace: ['restored', 'Their Google Workspace account was restored.'],
+        microsoft_365: ['restored', 'Their Microsoft 365 account was restored, and Microsoft brings its mailbox, licences and groups back with it.'],
+      });
+      expect((await auditOf(p)).changes_after).toMatchObject({ google: { outcome: 'restored', suspended: false }, microsoft: { outcome: 'restored', suspended: false } });
+    });
+
+    it('suspended by the offboarding first: they come back suspended, and the notes say so and what to do', async () => {
+      const p = await gone({}, { account_action: 'suspend_immediately' });
+      expect((await restore(p)).status).toBe(200);
+      expect([user(p).suspended, blockedAtMicrosoft.has(p.microsoftId), await statusOf(p)]).toEqual([true, true, 'suspended']);
+      const notes = await said(p);
+      expect(notes.google_workspace![1]).toMatch(/was restored\. It is suspended in Google, as it was when it was deleted: an offboarding does that first\. Make the person active to let them sign in again\.$/);
+      expect(notes.microsoft_365![1]).toMatch(/Sign-in to it is blocked in Microsoft 365, as it was .* Make the person active to let them sign in again\.$/);
+      expect((await request(app).patch(`/o/users/${p.id}/status`).set(as(owner)).send({ status: 'active' })).status).toBe(200);
+      expect([user(p).suspended, blockedAtMicrosoft.has(p.microsoftId), await statusOf(p)]).toEqual([false, false, 'active']);
+    });
+
+    it('Microsoft alone, blocked there: suspended in Helios too', async () => {
+      const p = await gone(ALONE, { account_action: 'suspend_immediately' });
+      expect((await restore(p)).status).toBe(200);
+      expect([await microsoftLink(p), await statusOf(p)]).toEqual(['suspended', 'suspended']);
+    });
+
+    it.each<[string, () => void, string, RegExp]>([
+      ['the permission is missing', () => fails('microsoft.restoreDeletedAccount', 403), 'not_possible', /needs the application permission User\.DeleteRestore\.All with admin consent; .*Microsoft keeps it until about 2026-12-31\. You can restore it later/],
+      ['another account has the address', () => { fails('microsoft.restoreDeletedAccount', 400); holdersAtMicrosoft = [{ kind: 'user', id: 'x', display_name: 'Someone Else' }]; }, 'not_possible', /belongs to another account \(Someone Else\) there now/],
+      ['Microsoft refuses for a reason of its own', () => fails('microsoft.restoreDeletedAccount', 400), 'failed', /^Microsoft 365 did not restore their account\. Microsoft keeps it/],
+      ['Microsoft does not answer', () => fails('microsoft.restoreDeletedAccount', 503), 'failed', /^Microsoft 365 did not restore their account\. Microsoft keeps it/],
+    ])('%s: the rest is restored, and Microsoft 365 alone can be restored later', async (_what, arrange, outcome, why) => {
+      for (const has of [{}, ALONE]) {
+        const p = await gone(has, { account_action: 'suspend_immediately' });
+        await db.query(`UPDATE platform_accounts SET platform_state = 'suspended' WHERE person_id = $1 AND source = 'microsoft_365'`, [p.id]);
+        arrange();
+        expect((await restore(p)).status).toBe(200);
+        expect((await said(p)).microsoft_365).toEqual([outcome, expect.stringMatching(why)]);
+        expect([await isDeletedInHelios(p), await microsoftLink(p), (await detailsOf(p)).microsoft_365_restorable]).toEqual([false, 'deleted', true]);
+        // The account that is not there keeps nobody out, and stands in nobody's way.
+        expect((await request(app).patch(`/o/users/${p.id}/status`).set(as(owner)).send({ status: 'active' })).status).toBe(200);
+        expect(await statusOf(p)).toBe('active');
+        const refused = await restore(p);
+        expect([refused.status, refused.body.error.code, await microsoftLink(p)]).toEqual([409, 'microsoft_not_restored', 'deleted']);
+        instead.clear();
+        holdersAtMicrosoft = [];
+        expect((await restore(p)).status).toBe(200);
+        expect([microsoft.has(p.microsoftId), await microsoftLink(p), (await detailsOf(p)).microsoft_365_restorable, (await auditOf(p)).outcome])
+          .toEqual([true, has === ALONE ? 'suspended' : 'active', false, 'success']);
+        expect((await restore(p)).body.error.code).toBe('not_deleted');
+      }
+    });
+
+    it('no answer though Microsoft restored it: looked at again, and restored', async () => {
+      const p = await gone(ALONE);
+      answersWith('microsoft.restoreDeletedAccount', () => { deletedAtMicrosoft.delete(p.microsoftId); microsoft.add(p.microsoftId); throw new Error('timeout'); });
+      expect((await restore(p)).status).toBe(200);
+      expect((await said(p)).microsoft_365![0]).toBe('restored');
+    });
+
+    it('Microsoft does not say whether it is deleted, or is not connected: nothing is changed there, and it can be tried again', async () => {
+      const connected = jest.spyOn(microsoftGraphService, 'initialize');
+      try {
+        for (const arrange of [() => fails('microsoft.readAccount'), () => fails('microsoft.readDeletedAccount'), () => { connected.mockResolvedValue(false); }]) {
+          const p = await gone(ALONE);
+          arrange();
+          expect((await restore(p)).status).toBe(200);
+          expect((await said(p)).microsoft_365![0]).toBe('failed');
+          expect([called('microsoft.restoreDeletedAccount').length, await microsoftLink(p), (await detailsOf(p)).microsoft_365_restorable]).toEqual([0, 'active', true]);
+          instead.clear();
+        }
+      } finally { connected.mockRestore(); Object.assign(microsoftGraphService, { initialize: async () => true }); }
+    });
+
+    it('past the 30 days: said, unlinked, and no account is made', async () => {
+      const p = await gone(ALONE);
+      await db.query(`UPDATE platform_accounts SET platform_state = 'suspended' WHERE person_id = $1`, [p.id]);
+      deletedAtMicrosoft.delete(p.microsoftId);
+      expect((await restore(p)).status).toBe(200);
+      expect((await said(p)).microsoft_365).toEqual(['not_possible', expect.stringMatching(/^Microsoft 365 no longer has their account: .*Helios keeps no copy.*helios m365 users create /)]);
+      expect([await microsoftLink(p), await statusOf(p), (await detailsOf(p)).microsoft_365_restorable]).toEqual([undefined, 'active', false]);
+    });
+
+    it('not deleted at Microsoft: left as it is', async () => {
+      const p = await person('back', { microsoft: true });
+      expect((await request(app).delete(`/o/users/${p.id}`).set(as(owner)).send({ google_action: 'keep' })).status).toBe(200);
+      expect((await restore(p)).status).toBe(200);
+      expect([called('microsoft.restoreDeletedAccount').length, await said(p)]).toEqual([0, {
+        google_workspace: ['not_deleted', expect.stringMatching(/was not deleted, so nothing was changed in Google\.$/)],
+        microsoft_365: ['not_deleted', 'Their Microsoft 365 account was not deleted, so nothing was changed there.'],
+      }]);
+    });
+
+    describe('Google no longer has the account', () => {
+      const past = async () => { const p = await gone({}); directory.delete(p.googleId); return p; };
+
+      it('nothing is changed until the request says what to do', async () => {
+        const p = await past();
+        const { status, body } = await restore(p);
+        expect([status, body.error.code, body.error.details]).toEqual([409, 'new_google_account_needed', expect.objectContaining({ choices: ['new_account', 'without'] })]);
+        expect(body.error.message).toMatch(/It is a new account, not a restore: the mail, files and calendar of the old one do not come back\. Nothing was changed\.$/);
+        expect([called('users.insert').length, called('microsoft.restoreDeletedAccount').length, await isDeletedInHelios(p)]).toEqual([0, 0, true]);
+        expect((await restore(p, { if_google_gone: 'yes' })).status).toBe(400);
+      });
+
+      it('a new account: the note and the audit say that it is one, and Microsoft 365 is restored', async () => {
+        const p = await past();
+        expect((await restore(p, { if_google_gone: 'new_account' })).status).toBe(200);
+        const notes = await said(p);
+        expect(notes.google_workspace).toEqual(['new_account', expect.stringMatching(/^Google no longer had their account, so Helios made .* It is a new account, not a restore: the mail, files and calendar of the old one do not come back\. /)]);
+        expect(notes.microsoft_365![0]).toBe('restored');
+        expect((await auditOf(p)).changes_after.google).toMatchObject({ outcome: 'new_account', message: expect.stringMatching(/not a restore/) });
+      });
+
+      it('without one: the person comes back with none, and what the old one was keeps them out no longer', async () => {
+        const p = await past();
+        await db.query(`UPDATE platform_accounts SET platform_state = 'suspended' WHERE person_id = $1 AND source = 'google_workspace'`, [p.id]);
+        expect((await restore(p, { if_google_gone: 'without' })).status).toBe(200);
+        expect([called('users.insert').length, await isDeletedInHelios(p), await statusOf(p)]).toEqual([0, false, 'active']);
+        expect((await db.query(`SELECT source FROM platform_accounts WHERE person_id = $1`, [p.id])).rows).toEqual([{ source: 'microsoft_365' }]);
+        expect((await said(p)).google_workspace![0]).toBe('not_possible');
+      });
+
+      it('no snapshot: only without one', async () => {
+        const p = await past();
+        await db.query('DELETE FROM user_google_snapshots WHERE user_id = $1', [p.id]);
+        const { body } = await restore(p, { if_google_gone: 'new_account' });
+        expect([body.error.code, body.error.details.choices, await isDeletedInHelios(p)]).toEqual(['past_restore_window', ['without'], true]);
+      });
+
+      it('the choice is not taken while Google still has the account', async () => {
+        const p = await gone({});
+        expect((await restore(p, { if_google_gone: 'without' })).status).toBe(200);
+        expect([user(p).deleted, (await said(p)).google_workspace![0]]).toEqual([false, 'restored']);
+      });
+    });
+
+    it('an offboarding that is stopped after Microsoft took the deletion: the person stays, and Microsoft 365 can be restored', async () => {
+      const p = await person('stays', { microsoft: true });
+      const { stopOffboardings, MADE_ACTIVE } = await import('../../lib/unfinished-offboardings.js');
+      answersWith('microsoft.deleteUser', async () => { await stopOffboardings(p.id, { reason: MADE_ACTIVE }); microsoft.delete(p.microsoftId); deletedAtMicrosoft.add(p.microsoftId); });
+      await WAYS['a template, now'](p, { ...DELETE_NOW, account_action: 'keep_active' });
+      expect([user(p).deleted, await isDeletedInHelios(p), await statusOf(p), await microsoftLink(p), (await detailsOf(p)).microsoft_365_restorable]).toEqual([undefined, false, 'active', 'deleted', true]);
+      expect((await restore(p)).status).toBe(200);
+      expect([microsoft.has(p.microsoftId), await microsoftLink(p)]).toEqual([true, 'active']);
+    });
+
+    it('a suspension of an account that is deleted at Microsoft: said, and it can be restored', async () => {
+      const p = await person('stays', { microsoft: true });
+      microsoft.delete(p.microsoftId);
+      deletedAtMicrosoft.add(p.microsoftId);
+      const { failed, said: errors } = await WAYS['a template, now'](p, { account_action: 'suspend_immediately' });
+      expect([failed, errors, called('microsoft.disableUser').length]).toEqual([['m365_offboard'], expect.stringMatching(/was deleted already.*Nothing was done there\. To bring it back, restore it from the Connections tab/), 0]);
+      expect((await detailsOf(p)).microsoft_365_restorable).toBe(true);
+    });
+  });
+
+  describe('deleting a person with a Google account whose answer is lost', () => {
+    const remove = (p: Person) => request(app).delete(`/o/users/${p.id}`).set(as(owner)).send({ google_action: 'delete' });
+    const lost = (p: Person) => answersWith('users.delete', () => { google['users.delete']!({ userKey: p.googleId }); throw new Error('timeout'); });
+
+    it('Google has it no more: deleted', async () => {
+      const p = await person('leaver');
+      lost(p);
+      expect([(await remove(p)).status, await isDeletedInHelios(p)]).toEqual([200, true]);
+    });
+
+    it('Google cannot say: not confirmed, and the next try deletes the person', async () => {
+      const p = await person('leaver');
+      answersWith('users.delete', () => { google['users.delete']!({ userKey: p.googleId }); fails('users.get', 503); throw new Error('timeout'); });
+      const { status, body } = await remove(p);
+      expect([status, body.error.message, await isDeletedInHelios(p)]).toEqual([502, expect.stringMatching(/^Google did not confirm whether .* was deleted there\. Nothing was changed in Helios\. Try again/), false]);
+      instead.clear();
+      expect([(await remove(p)).status, await isDeletedInHelios(p)]).toEqual([200, true]);
+    });
+
+    it('Google still has it: not deleted', async () => {
+      const p = await person('leaver');
+      fails('users.delete', 503);
+      const { status, body } = await remove(p);
+      expect([status, body.error.message, await isDeletedInHelios(p)]).toEqual([502, expect.stringMatching(/^Google did not delete /), false]);
+    });
+  });
+
   describe('a raw config and per-run settings', () => {
     it('are not taken together: refused, with nothing done', async () => {
       const leaver = await person('leaver');
@@ -1561,7 +1795,7 @@ run('An offboarding that deletes the account (real database)', () => {
     const user = (p: Person) => directory.get(p.googleId)!;
     const remove = (p: Person, google_action = 'delete') => request(app).delete(`/o/users/${p.id}`).set(as(owner)).send({ google_action });
     const setActive = (p: Person) => request(app).patch(`/o/users/${p.id}/status`).set(as(owner)).send({ status: 'active' });
-    const restore = (p: Person) => request(app).patch(`/o/users/${p.id}/restore`).set(as(owner)).send({});
+    const restore = (p: Person) => request(app).patch(`/o/users/${p.id}/restore`).set(as(owner)).send({ if_google_gone: 'new_account' });
     const offboardOnce = (p: Person, config_overrides: object = {}) => offboard({ person_id: p.id, template_id: templateId, config_overrides: { offboarded_group_email: former, org_unit_path: '/Former', ...config_overrides } });
     /** Deleted in Helios and at Google, past the 20 days, then restored: what the new account has. */
     async function madeAgain(p: Person): Promise<{ groups: string[]; address: string; orgUnit: string }> {
