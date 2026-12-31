@@ -145,8 +145,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 - **The Google and Microsoft relays read an address in one way, and send what
   they read.** Applies to `/api/v1/google/*` and `/api/v1/microsoft/graph/*`.
-  Ordinary calls from GAM, PSGSuite, scripts and the Developer Console need no
-  change.
+  Most ordinary calls from GAM, PSGSuite, scripts and the Developer Console need
+  no change.
   - An address needs one plain reading. These answer 400 `refused_shape`: a
     backslash, a dot segment, a doubled slash, an encoded slash or control
     character, an encoded letter in a fixed word, `X-HTTP-Method-Override` and
@@ -161,11 +161,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `$batch`, Conditional Access and the rest of `identity`, `identityGovernance`,
     `security`, `education`, and Intune beyond devices, configurations and
     compliance policies. Use the vendor's admin center for those.
-  - Something that does not say whose it is cannot be removed by its own id.
-    Take a role away with `DELETE /directoryRoles/{id}/members/{user}/$ref`, an
-    app with `DELETE /users/{id}/appRoleAssignments/{id}`, and a Google admin
-    role in the Google Admin console. Remove a group member with
-    `DELETE /groups/{id}/members/{member}/$ref`.
+  - A role assignment, an app assignment or a permission grant named by its own
+    id is read first and held to the rule as its holder's. Remove a group member
+    with `DELETE /groups/{id}/members/{member}/$ref`.
   - The rule for whom an administrator may act on (only an owner acts on an
     owner) covers every account a call names, in the path or the body: data
     transfers, licences, group members, roles, devices, Teams members and
