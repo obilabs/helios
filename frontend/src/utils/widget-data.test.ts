@@ -12,7 +12,7 @@ const LICENSES: GoogleLicenseCard = {
 const stats = (microsoftConnected: boolean): OrganizationStats => ({
   google: {
     connected: true, person_count: 6, suspended_count: 2, admin_count: 1, last_synced_at: new Date().toISOString(),
-    licenses: LICENSES, recently_deleted: 5, inactive_30d: 3,
+    licenses: LICENSES, inactive_30d: 3,
   },
   microsoft: { connected: microsoftConnected, person_count: 2, suspended_count: 0, admin_count: 1, last_synced_at: null, licenses: null },
   helios: { person_count: 2, guest_count: 0 },
@@ -34,7 +34,7 @@ describe('dashboard cards', () => {
   it('turns on the cards that need action by default', () => {
     const on = getEnabledWidgets().map((w) => w.id);
     for (const id of [
-      'google-recently-deleted', 'google-inactive-users', 'system-sync-errors',
+      'google-inactive-users', 'system-sync-errors',
       'system-pending-offboarding', 'system-scheduled-actions', 'security-2fa-adoption',
     ]) {
       expect(on).toContain(id);
@@ -84,7 +84,7 @@ describe('dashboard cards', () => {
 
 it('each card shows its own figure from the reply', () => {
   const s: OrganizationStats = {
-    google: { connected: true, person_count: 11, suspended_count: 12, admin_count: 13, last_synced_at: null, recently_deleted: 14, inactive_30d: 15 },
+    google: { connected: true, person_count: 11, suspended_count: 12, admin_count: 13, last_synced_at: null, inactive_30d: 15 },
     microsoft: { connected: true, person_count: 21, suspended_count: 22, admin_count: 23, last_synced_at: null, licenses: null },
     helios: { person_count: 31, guest_count: 32 },
     lifecycle: { scheduled_actions: 41, pending_offboarding: 42 },
@@ -97,12 +97,12 @@ it('each card shows its own figure from the reply', () => {
     },
   };
   const shown = Object.fromEntries(([
-    'google-total-users', 'google-suspended', 'google-admins', 'google-recently-deleted', 'google-inactive-users',
+    'google-total-users', 'google-suspended', 'google-admins', 'google-inactive-users',
     'microsoft-total-users', 'microsoft-disabled', 'microsoft-admins', 'helios-total-users', 'helios-guests',
     'system-scheduled-actions', 'system-pending-offboarding', 'security-users-without-2fa', 'security-connected-apps',
   ] as const).map((id) => [id, getWidgetData(id, s)?.value]));
   expect(shown).toEqual({
-    'google-total-users': 11, 'google-suspended': 12, 'google-admins': 13, 'google-recently-deleted': 14, 'google-inactive-users': 15,
+    'google-total-users': 11, 'google-suspended': 12, 'google-admins': 13, 'google-inactive-users': 15,
     'microsoft-total-users': 21, 'microsoft-disabled': 22, 'microsoft-admins': 23, 'helios-total-users': 31, 'helios-guests': 32,
     'system-scheduled-actions': 41, 'system-pending-offboarding': 42, 'security-users-without-2fa': 53, 'security-connected-apps': 61,
   });

@@ -29,6 +29,7 @@ import {
   Image,
   UserPlus,
   UserMinus,
+  UserX,
   Clock,
   Share2,
   Search,
@@ -70,6 +71,7 @@ export const PAGES = {
   // Core
   'dashboard': { title: 'Home', flag: 'core.dashboard', adminPath: '/admin', userPath: '/', aliases: ['/admin/dashboard', '/home', '/dashboard', '/user/dashboard'] },
   'users': { title: 'Users', flag: 'core.users', permission: 'people:read', adminPath: '/admin/users', aliases: ['/users'] },
+  'deleted-people': { title: 'Deleted people', flag: 'core.users', permission: 'admin:full', adminPath: '/admin/deleted-people' },
   'add-user': { title: 'Add user', flag: 'core.users', permission: ['people:write', 'passwords:write'], adminPath: '/add-user' },
   'settings': { title: 'Settings', flag: 'core.settings', permission: 'settings:read', adminPath: '/admin/settings', aliases: ['/settings', '/admin/administrators'] },
   'my-profile': { title: 'My Profile', flag: 'core.profile', userPath: '/my-profile' },
@@ -264,6 +266,7 @@ export const ADMIN_NAV: NavSectionDef[] = [
     { page: 'bulk-operations', label: 'Bulk Operations', icon: Layers, testId: 'nav-bulk-operations' },
     { page: 'migration', label: 'Migration', icon: ArrowRightLeft, testId: 'nav-migration' },
     { page: 'delegations', label: 'Delegations', icon: MailPlus, testId: 'nav-delegations' },
+    { page: 'deleted-people', label: 'Deleted people', icon: UserX, testId: 'nav-deleted-people' },
   ] },
   { title: 'Lifecycle', items: [
     { page: 'onboarding-templates', label: 'Onboarding templates', icon: UserPlus, testId: 'nav-onboarding-templates' },

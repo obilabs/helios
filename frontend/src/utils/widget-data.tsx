@@ -27,7 +27,6 @@ export interface OrganizationStats {
     last_synced_at: string | null;
     licenses?: GoogleLicenseCard | null;
     /** null when the count could not be read. */
-    recently_deleted?: number | null;
     inactive_30d?: number | null;
   };
   sync?: {
@@ -197,18 +196,6 @@ export const getWidgetData = (
       value: formatLastSync(lastSync || null),
       label: 'last sync',
       state: needsSync ? 'warning' : 'default',
-    };
-  }
-
-  if (widgetId === 'google-recently-deleted') {
-    const n = stats?.google?.recently_deleted;
-    if (n == null) return unavailable(baseData, 'deleted users');
-    return {
-      ...baseData,
-      value: n,
-      label: 'deleted in the last 20 days',
-      footer: n > 0 ? 'Google can restore them for 20 days' : 'None to restore',
-      state: n > 0 ? 'warning' : 'success',
     };
   }
 
