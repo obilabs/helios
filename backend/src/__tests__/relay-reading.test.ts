@@ -174,7 +174,7 @@ describe('what counts as an action', () => {
       expect(read(graph('GET', `v1.0/${person}/${theirs}`))).toMatchObject({ acts: true, refused: null, accounts: [{ key: 'ana@corp.test' }] });
     }
     for (const path of ['users/a1/manager', 'groups/g1/members/a1', 'users/b2/directReports/a1/microsoft.graph.user', 'devices/d1/registeredOwners/a1', 'groups/g1/owners/a1',
-      'education/users/a1/user', 'deviceManagement/managedDevices/d1/users/a1', 'roleManagement/directory/roleAssignments/r1/principal/microsoft.graph.user']) {
+      'education/users/a1/user', 'groups/g1/members/a1:', 'users/b2/drive/root:/a:/b:/createdByUser/a1', 'deviceManagement/managedDevices/d1/users/a1', 'roleManagement/directory/roleAssignments/r1/principal/microsoft.graph.user']) {
       expect(read(graph('GET', `beta/${path}/${theirs}`)).refused).toContain('plain path');
     }
   });
@@ -189,7 +189,7 @@ describe('what counts as an action', () => {
   });
   it('Microsoft: other reads of a person, and those of a group or a team, are not', () => {
     for (const path of ['users', 'users/delta', 'users/a1', 'users/a1/memberOf', 'users/a1/transitiveMemberOf', 'users/a1/licenseDetails', 'users/a1/manager', 'users/a1/directReports', 'users/a1/photo/$value',
-      'users/a1/ownedDevices', 'users/a1/managedDevices', 'groups/g1/members', 'groups/g1/events', 'groups/g1/calendarView', 'groups/g1/threads', 'groups/g1/drive/root/children', 'groups/g1/drive/root:/Members/Events/x.txt', 'groups/g1/drive/root:/RecoveryKeys/x.txt', 'print/shares/s1/allowedGroups', 'teamwork', 'teamwork/devices/d1',
+      'users/a1/ownedDevices', 'users/a1/managedDevices', 'groups/g1/members', 'groups/g1/events', 'groups/g1/calendarView', 'groups/g1/threads', 'groups/g1/drive/root/children', 'groups/g1/drive/root:/Members/Events/x.txt', 'groups/g1/drive/root:/RecoveryKeys/x.txt', 'groups/g1/drive/items/i1:/Members/Events:/versions', 'print/shares/s1/allowedGroups', 'teamwork', 'teamwork/devices/d1',
       'teams/t1/channels/c1/messages', 'teams/t1/primaryChannel/messages', 'teams/t1/channels/getAllMessages', 'sites', 'sites/delta', 'sites/getAllSites', 'directoryObjects/a1', 'auditLogs/signIns',
       'deviceManagement/managedDevices/d1', 'deviceManagement/managedDevices/d1/deviceCompliancePolicyStates', 'directory/deviceLocalCredentials', 'informationProtection/bitlocker/recoveryKeys']) {
       expect([path, read(graph('GET', `v1.0/${path}`))]).toEqual([path, expect.objectContaining({ acts: false, refused: null, ownersOnly: null })]);
@@ -202,7 +202,8 @@ describe('what counts as an action', () => {
     ['sites/corp-my.example:/personal/ana:/drive/root', 'sites/corp-my.example:/personal/ana'], ['sites/corp-my.example:/personal/ana', 'sites/corp-my.example:/personal/ana'],
     ["sites/root/getByPath(path='personal')/drive", "sites/root/getByPath(path='personal')"], ['shares/u!1/driveItem/content', 'shares/u!1'],
     ...['', '/messages', '/members', '/lastMessagePreview/body', '/microsoft.graph.chat/messages', '/messages/1615971548136/replies'].map((rest): [string, string] => [`chats/19:0a1b@thread.v2${rest}`, 'chats/19:0a1b@thread.v2']),
-    ["chats('19:0a1b@thread.v2')/messages", 'chats/19%3A0a1b%40thread.v2'], ['chats/19%3A0a1b%40thread.v2/messages', 'chats/19%3A0a1b%40thread.v2'], ['planner/tasks/t1/details', 'planner/tasks/t1'], ['planner/plans/p1/tasks', 'planner/plans/p1'], ['planner/buckets/b1/tasks', 'planner/buckets/b1'], ['deviceManagement/comanagedDevices/d1/getFileVaultKey', 'deviceManagement/comanagedDevices/d1'], ['users/a1/followedSites/h,1,2/drive', 'sites/h,1,2'],
+    ["chats('19:0a1b@thread.v2')/messages", 'chats/19%3A0a1b%40thread.v2'], ['chats/19%3A0a1b%40thread.v2/messages', 'chats/19%3A0a1b%40thread.v2'], ['planner/tasks/t1/details', 'planner/tasks/t1'], ['planner/plans/p1/tasks', 'planner/plans/p1'], ['planner/buckets/b1/tasks', 'planner/buckets/b1'], ['deviceManagement/comanagedDevices/d1/getFileVaultKey', 'deviceManagement/comanagedDevices/d1'], ['users/a1/followedSites/h,1,2/drive', 'sites/h,1,2'], ['users/a1/followedSites/h.example:/personal/x:/drive', 'users/a1/followedSites/h.example:/personal/x'], ['sites/bulk.sharepoint.example,1,2/lists', 'sites/bulk.sharepoint.example,1,2'], ['sites/getall.sharepoint.example,1,2/lists', 'sites/getall.sharepoint.example,1,2'],
+    ["drives/b!1/root/getByPath(path='x')", "drives/b!1 drives/b!1/root/getByPath(path='x')"],
     ...['', '/credentials', '/microsoft.graph.deviceLocalCredentialInfo'].map((rest): [string, string] => [`directory/deviceLocalCredentials/d1${rest}`, 'directory/deviceLocalCredentials/d1']),
     ...['', '/key', '/key/$value', '/graph.bitlockerRecoveryKey'].map((rest): [string, string] => [`informationProtection/bitlocker/recoveryKeys/k1${rest}`, 'informationProtection/bitlocker/recoveryKeys/k1']),
     ...['getFileVaultKey', 'getFileVaultKey/value', 'activationLockBypassCode', 'retrieveDeviceLocalAdminAccountDetail', 'aNewOne'].map((rest): [string, string] => [`deviceManagement/managedDevices/d1/${rest}`, 'deviceManagement/managedDevices/d1']),
@@ -226,9 +227,11 @@ describe('what counts as an action', () => {
     const chosen = { query: { $select: 'id,activationLockBypassCode' } };
     expect(read(graph('GET', 'beta/deviceManagement/managedDevices/d1', chosen)).things.map((t) => t.id)).toEqual(['d1']);
     expect(read(graph('GET', 'beta/deviceManagement/managedDevices', chosen)).ownersOnly).toContain('only an owner');
+    for (const [path, field] of [['directory/deviceLocalCredentials', 'credentials'], ['informationProtection/bitlocker/recoveryKeys', 'id,key']]) expect(read(graph('GET', `v1.0/${path}`, { query: { $select: field } })).ownersOnly).toContain('only an owner');
     expect(read(graph('GET', 'beta/deviceManagement/deviceShellScripts/s1/deviceRunStates/r1/managedDevice/getFileVaultKey')).ownersOnly).toContain('only an owner');
   });
   it('Microsoft: the name of a type before an id is not the id', () => {
+    expect(read(graph('GET', "users('a1')/contacts"))).toMatchObject({ acts: true, accounts: [{ key: 'a1' }] });
     for (const path of ['users/microsoft.graph.user/a1/messages', 'users/graph.user/a1/messages', 'directoryObjects/microsoft.graph.user/a1/messages', 'users/a1/graph.user/messages', 'users/a1/planner/tasks', 'users/a1/outlook/masterCategories', 'users/a1/aNewOne']) {
       expect([path, read(graph('GET', `v1.0/${path}`))]).toEqual([path, expect.objectContaining({ acts: true, refused: null, accounts: [expect.objectContaining({ key: 'a1' })] })]);
     }

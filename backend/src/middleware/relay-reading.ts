@@ -166,18 +166,21 @@ function match(provider: RelayProvider, segments: Segment[]): Match | null {
   return null;
 }
 
-/** The fixed words of a Graph path, without the names of files inside it (`root:/a/b:/content`). */
-function graphWords(segments: Segment[]): string[] {
-  const words: string[] = [];
-  let inFileName = false;
-  for (const { text } of segments) {
-    if (!inFileName) words.push(graphWord(text).replace(/[(:].*$/, '').toLowerCase());
-    if (text.endsWith(':')) inFileName = !inFileName;
-  }
-  return words;
-}
-
 const wordOf = (segment: Segment | undefined) => graphWord(segment?.text ?? '').replace(/[(:].*$/, '').toLowerCase();
+
+/** After which a colon opens the path of a file, as in root:/a/b: or items/{id}:/a, or of a site ({host}:/a). */
+const TAKES_A_PATH = /^(items|children|special|following|bundles|recent|sites|followedsites)$/;
+/** For each part of a Graph path, whether it is in the name of a file or a site (`root:/a/b:/content`). */
+function inNames(segments: Segment[]): boolean[] {
+  let inside = false;
+  return segments.map(({ text }, i) => {
+    const was = inside;
+    if (text.endsWith(':')) inside = !was && (/^(root|approot|driveitem)$/.test(wordOf(segments[i])) || TAKES_A_PATH.test(wordOf(segments[i - 1])));
+    return was;
+  });
+}
+/** The fixed words of a Graph path, without the names of files inside it. */
+const graphWords = (segments: Segment[]): string[] => { const named = inNames(segments); return segments.filter((_segment, i) => !named[i]).map(wordOf); };
 /** The key of name('key') or name(id='key'); undefined without one. */
 const inParentheses = (text: string) => /\((?:\w+=)?'?([^()']+)'?\)/.exec(text)?.[1];
 /** The first part from `at` that is not the name of a type: users/microsoft.graph.user/{id} is users/{id}. */
@@ -195,21 +198,21 @@ function personOf(segments: Segment[]): { key: string; at: number; rest: number 
 }
 
 /** What follows a collection in Graph and is not the id of one of them. */
-const NO_ID = /^(\$.*|delta|getall.*|add|remove|count|executeaction|movedevicestoou|bulk.*)$/;
+const NO_ID = /^(\$.*|delta|getall\w*|add|remove|count|executeaction|movedevicestoou|bulk\w*)$/;
 /** Each thing of a person's (relay-families.ts, HELD) that a Graph path goes through, by its id, and where its id ends. */
 function heldIn(segments: Segment[]): Array<{ held: typeof HELD[string]; id: string; raw: string; end: number }> {
   const all: ReturnType<typeof heldIn> = [];
-  let inFileName = false;
+  const named = inNames(segments);
   for (let i = 0; i < segments.length; i++) {
     const { text } = segments[i]!;
     const word = wordOf(segments[i]);
     // A list can have any title, one of these words too; printers are shared too; tasks and plans are Planner's; devices have their own area.
-    const held = inFileName || (i > 0 && (wordOf(segments[i - 1]) === 'lists' || word === 'shares')) || (/^(plans|tasks|buckets)$/.test(word) && !segments.slice(0, i).some((s) => wordOf(s) === 'planner'))
+    const held = named[i] || (i > 0 && (wordOf(segments[i - 1]) === 'lists' || word === 'shares')) || (/^(plans|tasks|buckets)$/.test(word) && !segments.slice(0, i).some((s) => wordOf(s) === 'planner'))
       || (word === 'devices' && i > 0 && !(personOf(segments) && i === personOf(segments)!.rest)) || !Object.hasOwn(HELD, word) ? undefined : HELD[word];
-    if (!inFileName && word === 'getbypath') {
-      while (i + 1 < segments.length && !segments[i]!.text.includes(')')) i++;
+    if (!named[i] && word === 'getbypath') {
       // The site it starts from is not the one it leads to.
-      all.pop();
+      if (all.at(-1)?.end === i - 1) all.pop();
+      while (i + 1 < segments.length && !segments[i]!.text.includes(')')) i++;
       all.push({ held: HELD['sites']!, id: ':', raw: '', end: i });
       continue;
     }
@@ -219,12 +222,10 @@ function heldIn(segments: Segment[]): Array<{ held: typeof HELD[string]; id: str
       if (at < segments.length && (inside !== undefined || !NO_ID.test(segments[at]!.text.toLowerCase().replace(/\(.*$/, '')))) {
         i = at;
         // {host}:/{path}: goes on to the next colon, or to the end.
-        if (held === HELD['sites'] && inside === undefined && segments[i]!.text.endsWith(':')) while (i + 1 < segments.length && !segments[++i]!.text.endsWith(':'));
+        if (held.root === 'sites' && inside === undefined && segments[i]!.text.endsWith(':')) while (i + 1 < segments.length && !segments[++i]!.text.endsWith(':'));
         all.push({ held, id: inside ?? segments[at]!.text, raw: inside === undefined ? segments[at]!.raw : encodeURIComponent(inside), end: i });
-        continue;
       }
     }
-    if (text.endsWith(':')) inFileName = !inFileName;
   }
   return all;
 }
@@ -251,7 +252,7 @@ function whoseIn(segments: Segment[], typed: (end: number) => string, reads: { s
     const next = wordOf(segments[pastTypes(segments, end + 1)] ?? segments[end + 1]);
     const isRead = !reads || held.reads === 'all' || (held.reads === 'secrets' && (secret || (next !== '' && !NO_ID.test(next) && !OPEN_OF_A_DEVICE.has(next))));
     if (isRead) {
-      const path = (id.includes(':') && held === HELD['sites']) || id.startsWith('(') ? typed(end).replace(/:$/, '') : `v1.0/${held.root}/${raw}`;
+      const path = (id.includes(':') && held.root === 'sites') || id.startsWith('(') ? typed(end).replace(/:$/, '') : `v1.0/${held.root}/${raw}`;
       things.push({ path, id, of: reads && held.reads === 'secrets' ? secretsOf(held.of) : held.of });
     }
   }
@@ -446,7 +447,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
   const versioned = provider === 'microsoft';
   const version = versioned ? all[0]?.raw.toLowerCase() : undefined;
   const known = !versioned || version === 'v1.0' || version === 'beta';
-  const segments = versioned ? all.slice(1) : all;
+  const segments = versioned && known ? all.slice(1) : all;
   const otherKey = versioned ? TAKES_OTHER_KEYS.exec(segments[0]?.raw ?? '') : null;
   if (otherKey) segments.splice(0, 1, ...otherKey.slice(1).map((raw) => ({ raw, text: raw })));
   const found = known && segments.length > 0 ? match(provider, segments) : null;
@@ -475,7 +476,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
     return { ok: false, message: PLAIN_PATH };
   }
   const addressOf = (parts: string[], end = '') =>
-    [...(versioned && all.length ? [known ? version! : all[0]!.raw] : []), ...(otherKey ? [parts.slice(0, 2).join(''), ...parts.slice(2)] : parts)].join('/') + end;
+    [...(versioned && known ? [version!] : []), ...(otherKey ? [parts.slice(0, 2).join(''), ...parts.slice(2)] : parts)].join('/') + end;
   reading.path = addressOf(sent, call.path.endsWith('/') ? '/' : '');
   if (!sentAsWritten(reading.path)) return { ok: false, message: PLAIN_PATH };
 
@@ -508,7 +509,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
       reading.ofSubject = reading.acts && !family?.reads;
       const drive = only('driveId') ?? only('teamDriveId');
       if (kind === 'drives' || kind === 'teamdrives' || (kind === 'files' && id === 'generateIds')) reading.acts = reading.ofSubject = false;
-      else if (kind === 'files' && id) { /* judged by its owner, below */ } else if (typeof drive === 'string' && drive && (kind === 'changes' || (kind === 'files' && (only('corpora') === 'drive' || only('corpora') === 'teamDrive') && only('corpus') === undefined))) {
+      else if (kind === 'files' && id) { /* judged by its owner, above */ } else if (typeof drive === 'string' && drive && (kind === 'changes' || (kind === 'files' && (only('corpora') === 'drive' || only('corpora') === 'teamDrive') && only('corpus') === undefined))) {
         reading.things.push({ path: `drive/v3/drives/${encodeURIComponent(drive)}`, id: drive, of: OF_A_SHARED_DRIVE });
       }
     }
