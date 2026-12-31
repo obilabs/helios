@@ -2980,16 +2980,16 @@
    ]
   },
   {
-   "call": "google PATCH admin/directory/v1/customer/my_customer/devices/chromeos/device-1",
+   "call": "google PATCH admin/directory/v1/customer/my_customer/devices/chromeos/desk-book",
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "PATCH admin/directory/v1/customer/my_customer/devices/chromeos/device-1"
+    "asked": "PATCH admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/device-1?projection=FULL",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f?projection=FULL",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user admin.directory.group admin.directory.group.member admin.directory.orgunit admin.directory.domain"
     },
@@ -3001,7 +3001,7 @@
     },
     {
      "method": "PATCH",
-     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/device-1",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user admin.directory.group admin.directory.group.member admin.directory.orgunit admin.directory.domain",
      "body": {
@@ -3012,26 +3012,26 @@
    "audit": [
     {
      "action": "google_api.patch.requested",
-     "target_id": "admin/directory/v1/customer/my_customer/devices/chromeos/device-1",
-     "target_name": "PATCH admin/directory/v1/customer/my_customer/devices/chromeos/device-1",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f",
+     "target_name": "PATCH admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f",
      "outcome": "success",
      "body": {
       "annotatedLocation": "Desk"
      },
-     "path": "admin/directory/v1/customer/my_customer/devices/chromeos/device-1",
+     "path": "admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f",
      "query": {},
      "method": "PATCH"
     },
     {
      "action": "google_api.patch",
-     "target_id": "admin/directory/v1/customer/my_customer/devices/chromeos/device-1",
-     "target_name": "PATCH admin/directory/v1/customer/my_customer/devices/chromeos/device-1",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f",
+     "target_name": "PATCH admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f",
      "outcome": "success",
      "account_ids": [
       "100000000000000000003"
      ],
      "status_code": 200,
-     "response_bytes": 101
+     "response_bytes": 129
     }
    ]
   },
@@ -3075,7 +3075,7 @@
    "call": "google GET admin/directory/v1/customer/my_customer/devices/mobile/{phone}",
    "status": 200,
    "body": {
-    "resourceId": "phone-1",
+    "resourceId": "AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
     "email": [
      "member@relay-TAG.example"
     ]
@@ -3083,7 +3083,7 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.device.mobile"
     }
@@ -3091,21 +3091,21 @@
    "audit": [
     {
      "action": "google_api.get.requested",
-     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
-     "target_name": "GET admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
+     "target_name": "GET admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
      "outcome": "success",
      "body": {},
-     "path": "admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
+     "path": "admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
      "query": {},
      "method": "GET"
     },
     {
      "action": "google_api.get",
-     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
-     "target_name": "GET admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
+     "target_name": "GET admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 66
+     "response_bytes": 123
     }
    ]
   },
@@ -3114,12 +3114,12 @@
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "POST admin/directory/v1/customer/my_customer/devices/mobile/phone-1/action"
+    "asked": "POST admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux/action"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.device.mobile"
     },
@@ -3131,7 +3131,7 @@
     },
     {
      "method": "POST",
-     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/phone-1/action",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux/action",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.device.mobile",
      "body": {
@@ -3142,26 +3142,26 @@
    "audit": [
     {
      "action": "google_api.post.requested",
-     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/phone-1/action",
-     "target_name": "POST admin/directory/v1/customer/my_customer/devices/mobile/phone-1/action",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux/action",
+     "target_name": "POST admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux/action",
      "outcome": "success",
      "body": {
       "action": "approve"
      },
-     "path": "admin/directory/v1/customer/my_customer/devices/mobile/phone-1/action",
+     "path": "admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux/action",
      "query": {},
      "method": "POST"
     },
     {
      "action": "google_api.post",
-     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/phone-1/action",
-     "target_name": "POST admin/directory/v1/customer/my_customer/devices/mobile/phone-1/action",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux/action",
+     "target_name": "POST admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux/action",
      "outcome": "success",
      "account_ids": [
       "100000000000000000003"
      ],
      "status_code": 200,
-     "response_bytes": 104
+     "response_bytes": 161
     }
    ]
   },
@@ -3172,7 +3172,7 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.device.mobile"
     },
@@ -3184,7 +3184,7 @@
     },
     {
      "method": "DELETE",
-     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.device.mobile"
     }
@@ -3192,18 +3192,18 @@
    "audit": [
     {
      "action": "google_api.delete.requested",
-     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
-     "target_name": "DELETE admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
+     "target_name": "DELETE admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
      "outcome": "success",
      "body": {},
-     "path": "admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
+     "path": "admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
      "query": {},
      "method": "DELETE"
     },
     {
      "action": "google_api.delete",
-     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
-     "target_name": "DELETE admin/directory/v1/customer/my_customer/devices/mobile/phone-1",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
+     "target_name": "DELETE admin/directory/v1/customer/my_customer/devices/mobile/AFiA_kZmQhI-rOhVHZnbsR7E5p4VNpatsFGnocDUKkrtj8D-RmZCEj6s6FUdmdux",
      "outcome": "success",
      "account_ids": [
       "100000000000000000003"
@@ -4460,12 +4460,12 @@
    ]
   },
   {
-   "call": "google PATCH calendar/v3/calendars/{member%}/events/event-1?sendUpdates=all",
+   "call": "google PATCH calendar/v3/calendars/{member%}/events/moved-event?sendUpdates=all",
    "as": "{member}",
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "PATCH calendar/v3/calendars/member%40relay-TAG.example/events/event-1"
+    "asked": "PATCH calendar/v3/calendars/member%40relay-TAG.example/events/d821c353a163d3174fe793e75c"
    },
    "sent": [
     {
@@ -4476,7 +4476,7 @@
     },
     {
      "method": "PATCH",
-     "url": "https://www.googleapis.com/calendar/v3/calendars/member%40relay-TAG.example/events/event-1?sendUpdates=all",
+     "url": "https://www.googleapis.com/calendar/v3/calendars/member%40relay-TAG.example/events/d821c353a163d3174fe793e75c?sendUpdates=all",
      "subject": "member@relay-TAG.example",
      "scopes": "calendar",
      "body": {
@@ -4487,13 +4487,13 @@
    "audit": [
     {
      "action": "google_api.patch.requested",
-     "target_id": "calendar/v3/calendars/member%40relay-TAG.example/events/event-1",
-     "target_name": "PATCH calendar/v3/calendars/member%40relay-TAG.example/events/event-1 as member@relay-TAG.example",
+     "target_id": "calendar/v3/calendars/member%40relay-TAG.example/events/d821c353a163d3174fe793e75c",
+     "target_name": "PATCH calendar/v3/calendars/member%40relay-TAG.example/events/d821c353a163d3174fe793e75c as member@relay-TAG.example",
      "outcome": "success",
      "body": {
       "summary": "Moved"
      },
-     "path": "calendar/v3/calendars/member%40relay-TAG.example/events/event-1",
+     "path": "calendar/v3/calendars/member%40relay-TAG.example/events/d821c353a163d3174fe793e75c",
      "query": {
       "sendUpdates": "all"
      },
@@ -4502,20 +4502,20 @@
     },
     {
      "action": "google_api.patch",
-     "target_id": "calendar/v3/calendars/member%40relay-TAG.example/events/event-1",
-     "target_name": "PATCH calendar/v3/calendars/member%40relay-TAG.example/events/event-1 as member@relay-TAG.example",
+     "target_id": "calendar/v3/calendars/member%40relay-TAG.example/events/d821c353a163d3174fe793e75c",
+     "target_name": "PATCH calendar/v3/calendars/member%40relay-TAG.example/events/d821c353a163d3174fe793e75c as member@relay-TAG.example",
      "outcome": "success",
      "account_ids": [
       "100000000000000000003"
      ],
      "status_code": 200,
-     "response_bytes": 104,
+     "response_bytes": 123,
      "impersonated_subject": "member@relay-TAG.example"
     }
    ]
   },
   {
-   "call": "google DELETE calendar/v3/calendars/c_room%40resource.calendar.google.com/events/event-2",
+   "call": "google DELETE calendar/v3/calendars/c_room%40resource.calendar.google.com/events/cancelled-event",
    "status": 204,
    "body": {},
    "sent": [
@@ -4527,7 +4527,7 @@
     },
     {
      "method": "DELETE",
-     "url": "https://www.googleapis.com/calendar/v3/calendars/c_room%40resource.calendar.google.com/events/event-2",
+     "url": "https://www.googleapis.com/calendar/v3/calendars/c_room%40resource.calendar.google.com/events/5eb64ce402abe9491a77884504",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "calendar"
     }
@@ -4535,18 +4535,18 @@
    "audit": [
     {
      "action": "google_api.delete.requested",
-     "target_id": "calendar/v3/calendars/c_room%40resource.calendar.google.com/events/event-2",
-     "target_name": "DELETE calendar/v3/calendars/c_room%40resource.calendar.google.com/events/event-2",
+     "target_id": "calendar/v3/calendars/c_room%40resource.calendar.google.com/events/5eb64ce402abe9491a77884504",
+     "target_name": "DELETE calendar/v3/calendars/c_room%40resource.calendar.google.com/events/5eb64ce402abe9491a77884504",
      "outcome": "success",
      "body": {},
-     "path": "calendar/v3/calendars/c_room%40resource.calendar.google.com/events/event-2",
+     "path": "calendar/v3/calendars/c_room%40resource.calendar.google.com/events/5eb64ce402abe9491a77884504",
      "query": {},
      "method": "DELETE"
     },
     {
      "action": "google_api.delete",
-     "target_id": "calendar/v3/calendars/c_room%40resource.calendar.google.com/events/event-2",
-     "target_name": "DELETE calendar/v3/calendars/c_room%40resource.calendar.google.com/events/event-2",
+     "target_id": "calendar/v3/calendars/c_room%40resource.calendar.google.com/events/5eb64ce402abe9491a77884504",
+     "target_name": "DELETE calendar/v3/calendars/c_room%40resource.calendar.google.com/events/5eb64ce402abe9491a77884504",
      "outcome": "success",
      "account_ids": [
       "100000000000000000004"
@@ -5004,11 +5004,11 @@
    ]
   },
   {
-   "call": "google GET drive/v3/files/file-1?fields=id,name,owners",
+   "call": "google GET drive/v3/files/member-file?fields=id,name,owners",
    "as": "{member}",
    "status": 200,
    "body": {
-    "id": "file-1",
+    "id": "1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
     "owners": [
      {
       "emailAddress": "member@relay-TAG.example"
@@ -5018,7 +5018,7 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/files/file-1?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "url": "https://www.googleapis.com/drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
      "subject": "member@relay-TAG.example",
      "scopes": "drive.readonly"
     },
@@ -5030,7 +5030,7 @@
     },
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/files/file-1?fields=id,name,owners",
+     "url": "https://www.googleapis.com/drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4?fields=id,name,owners",
      "subject": "member@relay-TAG.example",
      "scopes": "drive.readonly"
     }
@@ -5038,11 +5038,11 @@
    "audit": [
     {
      "action": "google_api.get.requested",
-     "target_id": "drive/v3/files/file-1",
-     "target_name": "GET drive/v3/files/file-1 as member@relay-TAG.example",
+     "target_id": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
+     "target_name": "GET drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4 as member@relay-TAG.example",
      "outcome": "success",
      "body": {},
-     "path": "drive/v3/files/file-1",
+     "path": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
      "query": {
       "fields": "id,name,owners"
      },
@@ -5051,30 +5051,30 @@
     },
     {
      "action": "google_api.get",
-     "target_id": "drive/v3/files/file-1",
-     "target_name": "GET drive/v3/files/file-1 as member@relay-TAG.example",
+     "target_id": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
+     "target_name": "GET drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4 as member@relay-TAG.example",
      "outcome": "success",
      "account_ids": [
       "100000000000000000003"
      ],
      "status_code": 200,
-     "response_bytes": 75,
+     "response_bytes": 113,
      "impersonated_subject": "member@relay-TAG.example"
     }
    ]
   },
   {
-   "call": "google GET drive/v3/files/file-1/permissions?fields=*",
+   "call": "google GET drive/v3/files/member-file/permissions?fields=*",
    "as": "{member}",
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "GET drive/v3/files/file-1/permissions"
+    "asked": "GET drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/files/file-1?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "url": "https://www.googleapis.com/drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
      "subject": "member@relay-TAG.example",
      "scopes": "drive.readonly"
     },
@@ -5086,7 +5086,7 @@
     },
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/files/file-1/permissions?fields=*",
+     "url": "https://www.googleapis.com/drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions?fields=*",
      "subject": "member@relay-TAG.example",
      "scopes": "drive.readonly"
     }
@@ -5094,11 +5094,11 @@
    "audit": [
     {
      "action": "google_api.get.requested",
-     "target_id": "drive/v3/files/file-1/permissions",
-     "target_name": "GET drive/v3/files/file-1/permissions as member@relay-TAG.example",
+     "target_id": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions",
+     "target_name": "GET drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions as member@relay-TAG.example",
      "outcome": "success",
      "body": {},
-     "path": "drive/v3/files/file-1/permissions",
+     "path": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions",
      "query": {
       "fields": "*"
      },
@@ -5107,35 +5107,35 @@
     },
     {
      "action": "google_api.get",
-     "target_id": "drive/v3/files/file-1/permissions",
-     "target_name": "GET drive/v3/files/file-1/permissions as member@relay-TAG.example",
+     "target_id": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions",
+     "target_name": "GET drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions as member@relay-TAG.example",
      "outcome": "success",
      "account_ids": [
       "100000000000000000003"
      ],
      "status_code": 200,
-     "response_bytes": 67,
+     "response_bytes": 105,
      "impersonated_subject": "member@relay-TAG.example"
     }
    ]
   },
   {
-   "call": "google GET drive/v3/files/file-3/permissions?supportsAllDrives=true",
+   "call": "google GET drive/v3/files/projects-file/permissions?supportsAllDrives=true",
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "GET drive/v3/files/file-3/permissions"
+    "asked": "GET drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/permissions"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/files/file-3?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "url": "https://www.googleapis.com/drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive.readonly"
     },
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/files/file-3/permissions?supportsAllDrives=true",
+     "url": "https://www.googleapis.com/drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/permissions?supportsAllDrives=true",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive.readonly"
     }
@@ -5143,11 +5143,11 @@
    "audit": [
     {
      "action": "google_api.get.requested",
-     "target_id": "drive/v3/files/file-3/permissions",
-     "target_name": "GET drive/v3/files/file-3/permissions",
+     "target_id": "drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/permissions",
+     "target_name": "GET drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/permissions",
      "outcome": "success",
      "body": {},
-     "path": "drive/v3/files/file-3/permissions",
+     "path": "drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/permissions",
      "query": {
       "supportsAllDrives": "true"
      },
@@ -5155,37 +5155,37 @@
     },
     {
      "action": "google_api.get",
-     "target_id": "drive/v3/files/file-3/permissions",
-     "target_name": "GET drive/v3/files/file-3/permissions",
+     "target_id": "drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/permissions",
+     "target_name": "GET drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/permissions",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 67
+     "response_bytes": 105
     }
    ]
   },
   {
-   "call": "google GET drive/v3/files/drive-1/permissions?useDomainAdminAccess=true&supportsAllDrives=true",
+   "call": "google GET drive/v3/files/projects-drive/permissions?useDomainAdminAccess=true&supportsAllDrives=true",
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "GET drive/v3/files/drive-1/permissions"
+    "asked": "GET drive/v3/files/0Au_j0wmEjW0Y4kUk9PVA/permissions"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/files/drive-1?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "url": "https://www.googleapis.com/drive/v3/files/0Au_j0wmEjW0Y4kUk9PVA?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive.readonly"
     },
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/drives/drive-1?useDomainAdminAccess=true&fields=id",
+     "url": "https://www.googleapis.com/drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA?useDomainAdminAccess=true&fields=id",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive.readonly"
     },
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/files/drive-1/permissions?useDomainAdminAccess=true&supportsAllDrives=true",
+     "url": "https://www.googleapis.com/drive/v3/files/0Au_j0wmEjW0Y4kUk9PVA/permissions?useDomainAdminAccess=true&supportsAllDrives=true",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive.readonly"
     }
@@ -5193,11 +5193,11 @@
    "audit": [
     {
      "action": "google_api.get.requested",
-     "target_id": "drive/v3/files/drive-1/permissions",
-     "target_name": "GET drive/v3/files/drive-1/permissions",
+     "target_id": "drive/v3/files/0Au_j0wmEjW0Y4kUk9PVA/permissions",
+     "target_name": "GET drive/v3/files/0Au_j0wmEjW0Y4kUk9PVA/permissions",
      "outcome": "success",
      "body": {},
-     "path": "drive/v3/files/drive-1/permissions",
+     "path": "drive/v3/files/0Au_j0wmEjW0Y4kUk9PVA/permissions",
      "query": {
       "supportsAllDrives": "true",
       "useDomainAdminAccess": "true"
@@ -5206,16 +5206,16 @@
     },
     {
      "action": "google_api.get",
-     "target_id": "drive/v3/files/drive-1/permissions",
-     "target_name": "GET drive/v3/files/drive-1/permissions",
+     "target_id": "drive/v3/files/0Au_j0wmEjW0Y4kUk9PVA/permissions",
+     "target_name": "GET drive/v3/files/0Au_j0wmEjW0Y4kUk9PVA/permissions",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 68
+     "response_bytes": 82
     }
    ]
   },
   {
-   "call": "google GET drive/v3/files?corpora=drive&driveId=drive-1&includeItemsFromAllDrives=true&supportsAllDrives=true",
+   "call": "google GET drive/v3/files?corpora=drive&driveId=projects-drive&includeItemsFromAllDrives=true&supportsAllDrives=true",
    "status": 200,
    "body": {
     "kind": "stand-in",
@@ -5224,13 +5224,13 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/drives/drive-1?useDomainAdminAccess=true&fields=id",
+     "url": "https://www.googleapis.com/drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA?useDomainAdminAccess=true&fields=id",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive.readonly"
     },
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/files?corpora=drive&driveId=drive-1&includeItemsFromAllDrives=true&supportsAllDrives=true",
+     "url": "https://www.googleapis.com/drive/v3/files?corpora=drive&driveId=0Au_j0wmEjW0Y4kUk9PVA&includeItemsFromAllDrives=true&supportsAllDrives=true",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive.readonly"
     }
@@ -5245,7 +5245,7 @@
      "path": "drive/v3/files",
      "query": {
       "corpora": "drive",
-      "driveId": "drive-1",
+      "driveId": "0Au_j0wmEjW0Y4kUk9PVA",
       "supportsAllDrives": "true",
       "includeItemsFromAllDrives": "true"
      },
@@ -5262,7 +5262,7 @@
    ]
   },
   {
-   "call": "google GET drive/v3/changes/startPageToken?driveId=drive-1&supportsAllDrives=true",
+   "call": "google GET drive/v3/changes/startPageToken?driveId=projects-drive&supportsAllDrives=true",
    "status": 200,
    "body": {
     "kind": "stand-in",
@@ -5271,13 +5271,13 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/drives/drive-1?useDomainAdminAccess=true&fields=id",
+     "url": "https://www.googleapis.com/drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA?useDomainAdminAccess=true&fields=id",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive.readonly"
     },
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/changes/startPageToken?driveId=drive-1&supportsAllDrives=true",
+     "url": "https://www.googleapis.com/drive/v3/changes/startPageToken?driveId=0Au_j0wmEjW0Y4kUk9PVA&supportsAllDrives=true",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive.readonly"
     }
@@ -5291,7 +5291,7 @@
      "body": {},
      "path": "drive/v3/changes/startPageToken",
      "query": {
-      "driveId": "drive-1",
+      "driveId": "0Au_j0wmEjW0Y4kUk9PVA",
       "supportsAllDrives": "true"
      },
      "method": "GET"
@@ -5346,15 +5346,15 @@
    ]
   },
   {
-   "call": "google GET drive/v3/drives/drive-1?useDomainAdminAccess=true",
+   "call": "google GET drive/v3/drives/projects-drive?useDomainAdminAccess=true",
    "status": 200,
    "body": {
-    "id": "drive-1"
+    "id": "0Au_j0wmEjW0Y4kUk9PVA"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://www.googleapis.com/drive/v3/drives/drive-1?useDomainAdminAccess=true",
+     "url": "https://www.googleapis.com/drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA?useDomainAdminAccess=true",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive.readonly"
     }
@@ -5362,11 +5362,11 @@
    "audit": [
     {
      "action": "google_api.get.requested",
-     "target_id": "drive/v3/drives/drive-1",
-     "target_name": "GET drive/v3/drives/drive-1",
+     "target_id": "drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA",
+     "target_name": "GET drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA",
      "outcome": "success",
      "body": {},
-     "path": "drive/v3/drives/drive-1",
+     "path": "drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA",
      "query": {
       "useDomainAdminAccess": "true"
      },
@@ -5374,23 +5374,29 @@
     },
     {
      "action": "google_api.get",
-     "target_id": "drive/v3/drives/drive-1",
-     "target_name": "GET drive/v3/drives/drive-1",
+     "target_id": "drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA",
+     "target_name": "GET drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 16
+     "response_bytes": 30
     }
    ]
   },
   {
-   "call": "google POST drive/v3/files/file-1/permissions?transferOwnership=true",
+   "call": "google POST drive/v3/files/member-file/permissions?transferOwnership=true",
    "as": "{member}",
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "POST drive/v3/files/file-1/permissions"
+    "asked": "POST drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions"
    },
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "subject": "member@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
     {
      "method": "GET",
      "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
@@ -5399,7 +5405,7 @@
     },
     {
      "method": "POST",
-     "url": "https://www.googleapis.com/drive/v3/files/file-1/permissions?transferOwnership=true",
+     "url": "https://www.googleapis.com/drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions?transferOwnership=true",
      "subject": "member@relay-TAG.example",
      "scopes": "drive",
      "body": {
@@ -5412,15 +5418,15 @@
    "audit": [
     {
      "action": "google_api.post.requested",
-     "target_id": "drive/v3/files/file-1/permissions",
-     "target_name": "POST drive/v3/files/file-1/permissions as member@relay-TAG.example",
+     "target_id": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions",
+     "target_name": "POST drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions as member@relay-TAG.example",
      "outcome": "success",
      "body": {
       "role": "owner",
       "type": "user",
       "emailAddress": "unsynced@relay-TAG.example"
      },
-     "path": "drive/v3/files/file-1/permissions",
+     "path": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions",
      "query": {
       "transferOwnership": "true"
      },
@@ -5429,26 +5435,32 @@
     },
     {
      "action": "google_api.post",
-     "target_id": "drive/v3/files/file-1/permissions",
-     "target_name": "POST drive/v3/files/file-1/permissions as member@relay-TAG.example",
+     "target_id": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions",
+     "target_name": "POST drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4/permissions as member@relay-TAG.example",
      "outcome": "success",
      "account_ids": [
       "100000000000000000003"
      ],
      "status_code": 200,
-     "response_bytes": 68,
+     "response_bytes": 106,
      "impersonated_subject": "member@relay-TAG.example"
     }
    ]
   },
   {
-   "call": "google POST drive/v3/files/file-2/permissions?supportsAllDrives=true",
+   "call": "google POST drive/v3/files/connected-file/permissions?supportsAllDrives=true",
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "POST drive/v3/files/file-2/permissions"
+    "asked": "POST drive/v3/files/1AnICXwcKzalg5l0h6FnJgygFwjZxMQArnsHSd8FR0Ss/permissions"
    },
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/1AnICXwcKzalg5l0h6FnJgygFwjZxMQArnsHSd8FR0Ss?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
     {
      "method": "GET",
      "url": "https://admin.googleapis.com/admin/directory/v1/users/workspace-admin%40relay-TAG.example?projection=basic",
@@ -5457,7 +5469,7 @@
     },
     {
      "method": "POST",
-     "url": "https://www.googleapis.com/drive/v3/files/file-2/permissions?supportsAllDrives=true",
+     "url": "https://www.googleapis.com/drive/v3/files/1AnICXwcKzalg5l0h6FnJgygFwjZxMQArnsHSd8FR0Ss/permissions?supportsAllDrives=true",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive",
      "body": {
@@ -5470,15 +5482,15 @@
    "audit": [
     {
      "action": "google_api.post.requested",
-     "target_id": "drive/v3/files/file-2/permissions",
-     "target_name": "POST drive/v3/files/file-2/permissions",
+     "target_id": "drive/v3/files/1AnICXwcKzalg5l0h6FnJgygFwjZxMQArnsHSd8FR0Ss/permissions",
+     "target_name": "POST drive/v3/files/1AnICXwcKzalg5l0h6FnJgygFwjZxMQArnsHSd8FR0Ss/permissions",
      "outcome": "success",
      "body": {
       "role": "reader",
       "type": "user",
       "emailAddress": "member@relay-TAG.example"
      },
-     "path": "drive/v3/files/file-2/permissions",
+     "path": "drive/v3/files/1AnICXwcKzalg5l0h6FnJgygFwjZxMQArnsHSd8FR0Ss/permissions",
      "query": {
       "supportsAllDrives": "true"
      },
@@ -5486,14 +5498,223 @@
     },
     {
      "action": "google_api.post",
-     "target_id": "drive/v3/files/file-2/permissions",
-     "target_name": "POST drive/v3/files/file-2/permissions",
+     "target_id": "drive/v3/files/1AnICXwcKzalg5l0h6FnJgygFwjZxMQArnsHSd8FR0Ss/permissions",
+     "target_name": "POST drive/v3/files/1AnICXwcKzalg5l0h6FnJgygFwjZxMQArnsHSd8FR0Ss/permissions",
      "outcome": "success",
      "account_ids": [
       "100000000000000000004"
      ],
      "status_code": 200,
-     "response_bytes": 68
+     "response_bytes": 106
+    }
+   ]
+  },
+  {
+   "call": "google GET drive/v3/files/generateIds?count=2",
+   "status": 404,
+   "body": {
+    "error": {
+     "code": 404,
+     "message": "File not found"
+    }
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/generateIds?count=2",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "drive/v3/files/generateIds",
+     "target_name": "GET drive/v3/files/generateIds",
+     "outcome": "success",
+     "body": {},
+     "path": "drive/v3/files/generateIds",
+     "query": {
+      "count": "2"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "drive/v3/files/generateIds",
+     "target_name": "GET drive/v3/files/generateIds",
+     "outcome": "failure",
+     "status_code": 404,
+     "response_bytes": 49,
+     "error": "Request failed with status code 404"
+    }
+   ]
+  },
+  {
+   "call": "google PATCH drive/v3/files/member-file",
+   "as": "{member}",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "PATCH drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "subject": "member@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "PATCH",
+     "url": "https://www.googleapis.com/drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
+     "subject": "member@relay-TAG.example",
+     "scopes": "drive",
+     "body": {
+      "name": "Plan"
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.patch.requested",
+     "target_id": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
+     "target_name": "PATCH drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4 as member@relay-TAG.example",
+     "outcome": "success",
+     "body": {
+      "name": "Plan"
+     },
+     "path": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
+     "query": {},
+     "method": "PATCH",
+     "impersonated_subject": "member@relay-TAG.example"
+    },
+    {
+     "action": "google_api.patch",
+     "target_id": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
+     "target_name": "PATCH drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4 as member@relay-TAG.example",
+     "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
+     "status_code": 200,
+     "response_bytes": 95,
+     "impersonated_subject": "member@relay-TAG.example"
+    }
+   ]
+  },
+  {
+   "call": "google POST drive/v3/files/projects-file/copy?supportsAllDrives=true",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "POST drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/copy"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/workspace-admin%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "POST",
+     "url": "https://www.googleapis.com/drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/copy?supportsAllDrives=true",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive",
+     "body": {
+      "name": "Plan (copy)"
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.post.requested",
+     "target_id": "drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/copy",
+     "target_name": "POST drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/copy",
+     "outcome": "success",
+     "body": {
+      "name": "Plan (copy)"
+     },
+     "path": "drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/copy",
+     "query": {
+      "supportsAllDrives": "true"
+     },
+     "method": "POST"
+    },
+    {
+     "action": "google_api.post",
+     "target_id": "drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/copy",
+     "target_name": "POST drive/v3/files/1XBmbmuBWQAnn8wh88lm2COqnG9uz2ywkpCmG-1r5XOl/copy",
+     "outcome": "success",
+     "account_ids": [
+      "100000000000000000004"
+     ],
+     "status_code": 200,
+     "response_bytes": 99
+    }
+   ]
+  },
+  {
+   "call": "google DELETE drive/v3/files/member-file",
+   "as": "{member}",
+   "status": 204,
+   "body": {},
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "subject": "member@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "DELETE",
+     "url": "https://www.googleapis.com/drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
+     "subject": "member@relay-TAG.example",
+     "scopes": "drive"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.delete.requested",
+     "target_id": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
+     "target_name": "DELETE drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4 as member@relay-TAG.example",
+     "outcome": "success",
+     "body": {},
+     "path": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
+     "query": {},
+     "method": "DELETE",
+     "impersonated_subject": "member@relay-TAG.example"
+    },
+    {
+     "action": "google_api.delete",
+     "target_id": "drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4",
+     "target_name": "DELETE drive/v3/files/1Hv_6Qet7dm6MJg4LmZ9fISDSfFmnaWWKlm056nzOwr4 as member@relay-TAG.example",
+     "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
+     "status_code": 204,
+     "response_bytes": 0,
+     "impersonated_subject": "member@relay-TAG.example"
     }
    ]
   },
@@ -5588,7 +5809,7 @@
    ]
   },
   {
-   "call": "google DELETE drive/v3/drives/drive-1",
+   "call": "google DELETE drive/v3/drives/projects-drive",
    "status": 204,
    "body": {},
    "sent": [
@@ -5600,7 +5821,7 @@
     },
     {
      "method": "DELETE",
-     "url": "https://www.googleapis.com/drive/v3/drives/drive-1",
+     "url": "https://www.googleapis.com/drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "drive"
     }
@@ -5608,18 +5829,18 @@
    "audit": [
     {
      "action": "google_api.delete.requested",
-     "target_id": "drive/v3/drives/drive-1",
-     "target_name": "DELETE drive/v3/drives/drive-1",
+     "target_id": "drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA",
+     "target_name": "DELETE drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA",
      "outcome": "success",
      "body": {},
-     "path": "drive/v3/drives/drive-1",
+     "path": "drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA",
      "query": {},
      "method": "DELETE"
     },
     {
      "action": "google_api.delete",
-     "target_id": "drive/v3/drives/drive-1",
-     "target_name": "DELETE drive/v3/drives/drive-1",
+     "target_id": "drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA",
+     "target_name": "DELETE drive/v3/drives/0Au_j0wmEjW0Y4kUk9PVA",
      "outcome": "success",
      "account_ids": [
       "100000000000000000004"
@@ -7671,14 +7892,14 @@
    ]
   },
   {
-   "call": "microsoft/graph GET v1.0/drives/library",
+   "call": "microsoft/graph GET v1.0/drives/sales-library",
    "status": 200,
    "body": {
-    "id": "library",
+    "id": "b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb",
     "driveType": "documentLibrary",
     "owner": {
      "group": {
-      "id": "g1",
+      "id": "11111111-0000-4000-8000-000000000001",
       "displayName": "Sales"
      }
     }
@@ -7686,83 +7907,83 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/library"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb"
     },
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/library"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb"
     }
    ],
    "audit": [
     {
      "action": "microsoft_graph.get.requested",
-     "target_id": "v1.0/drives/library",
-     "target_name": "GET v1.0/drives/library",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb",
+     "target_name": "GET v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb",
      "outcome": "success",
      "body": {},
-     "path": "v1.0/drives/library",
+     "path": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb",
      "query": {},
      "method": "GET"
     },
     {
      "action": "microsoft_graph.get",
-     "target_id": "v1.0/drives/library",
-     "target_name": "GET v1.0/drives/library",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb",
+     "target_name": "GET v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 98
+     "response_bytes": 191
     }
    ]
   },
   {
-   "call": "microsoft/graph GET v1.0/drives/library/root/children",
+   "call": "microsoft/graph GET v1.0/drives/sales-library/root/children",
    "status": 200,
    "body": {
-    "asked": "GET drives/library/root/children"
+    "asked": "GET drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root/children"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/library"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb"
     },
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/library/root/children"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root/children"
     }
    ],
    "audit": [
     {
      "action": "microsoft_graph.get.requested",
-     "target_id": "v1.0/drives/library/root/children",
-     "target_name": "GET v1.0/drives/library/root/children",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root/children",
+     "target_name": "GET v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root/children",
      "outcome": "success",
      "body": {},
-     "path": "v1.0/drives/library/root/children",
+     "path": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root/children",
      "query": {},
      "method": "GET"
     },
     {
      "action": "microsoft_graph.get",
-     "target_id": "v1.0/drives/library/root/children",
-     "target_name": "GET v1.0/drives/library/root/children",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root/children",
+     "target_name": "GET v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root/children",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 44
+     "response_bytes": 103
     }
    ]
   },
   {
-   "call": "microsoft/graph PUT v1.0/drives/library/root:/Members/list.json:/content",
+   "call": "microsoft/graph PUT v1.0/drives/sales-library/root:/Members/list.json:/content",
    "status": 204,
    "body": {},
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/library"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb"
     },
     {
      "method": "PUT",
-     "url": "https://graph.microsoft.com/v1.0/drives/library/root:/Members/list.json:/content",
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root:/Members/list.json:/content",
      "body": {
       "rows": 1
      }
@@ -7771,20 +7992,20 @@
    "audit": [
     {
      "action": "microsoft_graph.put.requested",
-     "target_id": "v1.0/drives/library/root:/Members/list.json:/content",
-     "target_name": "PUT v1.0/drives/library/root:/Members/list.json:/content",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root:/Members/list.json:/content",
+     "target_name": "PUT v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root:/Members/list.json:/content",
      "outcome": "success",
      "body": {
       "rows": 1
      },
-     "path": "v1.0/drives/library/root:/Members/list.json:/content",
+     "path": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root:/Members/list.json:/content",
      "query": {},
      "method": "PUT"
     },
     {
      "action": "microsoft_graph.put",
-     "target_id": "v1.0/drives/library/root:/Members/list.json:/content",
-     "target_name": "PUT v1.0/drives/library/root:/Members/list.json:/content",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root:/Members/list.json:/content",
+     "target_name": "PUT v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/root:/Members/list.json:/content",
      "outcome": "success",
      "status_code": 204,
      "response_bytes": 0
@@ -7792,17 +8013,17 @@
    ]
   },
   {
-   "call": "microsoft/graph PATCH v1.0/drives/library/items/item-1",
+   "call": "microsoft/graph PATCH v1.0/drives/sales-library/items/plan-item",
    "status": 204,
    "body": {},
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/library"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb"
     },
     {
      "method": "PATCH",
-     "url": "https://graph.microsoft.com/v1.0/drives/library/items/item-1",
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
      "body": {
       "name": "Plan.docx"
      }
@@ -7811,20 +8032,20 @@
    "audit": [
     {
      "action": "microsoft_graph.patch.requested",
-     "target_id": "v1.0/drives/library/items/item-1",
-     "target_name": "PATCH v1.0/drives/library/items/item-1",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
+     "target_name": "PATCH v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
      "outcome": "success",
      "body": {
       "name": "Plan.docx"
      },
-     "path": "v1.0/drives/library/items/item-1",
+     "path": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
      "query": {},
      "method": "PATCH"
     },
     {
      "action": "microsoft_graph.patch",
-     "target_id": "v1.0/drives/library/items/item-1",
-     "target_name": "PATCH v1.0/drives/library/items/item-1",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
+     "target_name": "PATCH v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
      "outcome": "success",
      "status_code": 204,
      "response_bytes": 0
@@ -7832,19 +8053,19 @@
    ]
   },
   {
-   "call": "microsoft/graph POST v1.0/drives/library/items/item-1/invite",
+   "call": "microsoft/graph POST v1.0/drives/sales-library/items/plan-item/invite",
    "status": 200,
    "body": {
-    "asked": "POST drives/library/items/item-1/invite"
+    "asked": "POST drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/invite"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/library"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb"
     },
     {
      "method": "POST",
-     "url": "https://graph.microsoft.com/v1.0/drives/library/items/item-1/invite",
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/invite",
      "body": {
       "requireSignIn": true,
       "roles": [
@@ -7861,8 +8082,8 @@
    "audit": [
     {
      "action": "microsoft_graph.post.requested",
-     "target_id": "v1.0/drives/library/items/item-1/invite",
-     "target_name": "POST v1.0/drives/library/items/item-1/invite",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/invite",
+     "target_name": "POST v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/invite",
      "outcome": "success",
      "body": {
       "roles": [
@@ -7875,32 +8096,32 @@
       ],
       "requireSignIn": true
      },
-     "path": "v1.0/drives/library/items/item-1/invite",
+     "path": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/invite",
      "query": {},
      "method": "POST"
     },
     {
      "action": "microsoft_graph.post",
-     "target_id": "v1.0/drives/library/items/item-1/invite",
-     "target_name": "POST v1.0/drives/library/items/item-1/invite",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/invite",
+     "target_name": "POST v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/invite",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 51
+     "response_bytes": 138
     }
    ]
   },
   {
-   "call": "microsoft/graph PATCH v1.0/drives/member-onedrive/items/item-2",
+   "call": "microsoft/graph PATCH v1.0/drives/member-onedrive/items/notes-item",
    "status": 204,
    "body": {},
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/member-onedrive"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo"
     },
     {
      "method": "PATCH",
-     "url": "https://graph.microsoft.com/v1.0/drives/member-onedrive/items/item-2",
+     "url": "https://graph.microsoft.com/v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/items/014D926733CDDA01BD193950537E664B40",
      "body": {
       "name": "Notes.docx"
      }
@@ -7909,20 +8130,20 @@
    "audit": [
     {
      "action": "microsoft_graph.patch.requested",
-     "target_id": "v1.0/drives/member-onedrive/items/item-2",
-     "target_name": "PATCH v1.0/drives/member-onedrive/items/item-2",
+     "target_id": "v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/items/014D926733CDDA01BD193950537E664B40",
+     "target_name": "PATCH v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/items/014D926733CDDA01BD193950537E664B40",
      "outcome": "success",
      "body": {
       "name": "Notes.docx"
      },
-     "path": "v1.0/drives/member-onedrive/items/item-2",
+     "path": "v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/items/014D926733CDDA01BD193950537E664B40",
      "query": {},
      "method": "PATCH"
     },
     {
      "action": "microsoft_graph.patch",
-     "target_id": "v1.0/drives/member-onedrive/items/item-2",
-     "target_name": "PATCH v1.0/drives/member-onedrive/items/item-2",
+     "target_id": "v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/items/014D926733CDDA01BD193950537E664B40",
+     "target_name": "PATCH v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/items/014D926733CDDA01BD193950537E664B40",
      "outcome": "success",
      "status_code": 204,
      "response_bytes": 0
@@ -8060,7 +8281,7 @@
    "call": "microsoft/graph GET v1.0/sites/corp.example:/sites/sales",
    "status": 200,
    "body": {
-    "id": "team-site",
+    "id": "corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4",
     "webUrl": "https://corp.example/sites/sales"
    },
    "sent": [
@@ -8090,7 +8311,7 @@
      "target_name": "GET v1.0/sites/corp.example:/sites/sales",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 62
+     "response_bytes": 150
     }
    ]
   },
@@ -8098,16 +8319,16 @@
    "call": "microsoft/graph POST v1.0/sites/team-site/lists/list-1/items",
    "status": 200,
    "body": {
-    "asked": "POST sites/team-site/lists/list-1/items"
+    "asked": "POST sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/sites/team-site"
+     "url": "https://graph.microsoft.com/v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4"
     },
     {
      "method": "POST",
-     "url": "https://graph.microsoft.com/v1.0/sites/team-site/lists/list-1/items",
+     "url": "https://graph.microsoft.com/v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items",
      "body": {
       "fields": {
        "Title": "One"
@@ -8118,25 +8339,25 @@
    "audit": [
     {
      "action": "microsoft_graph.post.requested",
-     "target_id": "v1.0/sites/team-site/lists/list-1/items",
-     "target_name": "POST v1.0/sites/team-site/lists/list-1/items",
+     "target_id": "v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items",
+     "target_name": "POST v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items",
      "outcome": "success",
      "body": {
       "fields": {
        "Title": "One"
       }
      },
-     "path": "v1.0/sites/team-site/lists/list-1/items",
+     "path": "v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items",
      "query": {},
      "method": "POST"
     },
     {
      "action": "microsoft_graph.post",
-     "target_id": "v1.0/sites/team-site/lists/list-1/items",
-     "target_name": "POST v1.0/sites/team-site/lists/list-1/items",
+     "target_id": "v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items",
+     "target_name": "POST v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 51
+     "response_bytes": 139
     }
    ]
   },
@@ -8147,11 +8368,11 @@
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/sites/team-site"
+     "url": "https://graph.microsoft.com/v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4"
     },
     {
      "method": "PATCH",
-     "url": "https://graph.microsoft.com/v1.0/sites/team-site/lists/list-1/items/1/fields",
+     "url": "https://graph.microsoft.com/v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items/1/fields",
      "body": {
       "Title": "Two"
      }
@@ -8160,20 +8381,20 @@
    "audit": [
     {
      "action": "microsoft_graph.patch.requested",
-     "target_id": "v1.0/sites/team-site/lists/list-1/items/1/fields",
-     "target_name": "PATCH v1.0/sites/team-site/lists/list-1/items/1/fields",
+     "target_id": "v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items/1/fields",
+     "target_name": "PATCH v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items/1/fields",
      "outcome": "success",
      "body": {
       "Title": "Two"
      },
-     "path": "v1.0/sites/team-site/lists/list-1/items/1/fields",
+     "path": "v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items/1/fields",
      "query": {},
      "method": "PATCH"
     },
     {
      "action": "microsoft_graph.patch",
-     "target_id": "v1.0/sites/team-site/lists/list-1/items/1/fields",
-     "target_name": "PATCH v1.0/sites/team-site/lists/list-1/items/1/fields",
+     "target_id": "v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items/1/fields",
+     "target_name": "PATCH v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items/1/fields",
      "outcome": "success",
      "status_code": 204,
      "response_bytes": 0
@@ -8221,27 +8442,27 @@
    ]
   },
   {
-   "call": "microsoft/graph POST v1.0/drives/library/items/item-1/copy",
+   "call": "microsoft/graph POST v1.0/drives/sales-library/items/plan-item/copy",
    "status": 200,
    "body": {
-    "asked": "POST drives/library/items/item-1/copy"
+    "asked": "POST drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/copy"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/library"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb"
     },
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/member-onedrive"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo"
     },
     {
      "method": "POST",
-     "url": "https://graph.microsoft.com/v1.0/drives/library/items/item-1/copy",
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/copy",
      "body": {
       "parentReference": {
-       "driveId": "member-onedrive",
-       "id": "folder-1"
+       "driveId": "b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo",
+       "id": "01261F62B4B146577F550FE13294D8D03F"
       },
       "name": "Plan (copy).docx"
      }
@@ -8250,45 +8471,45 @@
    "audit": [
     {
      "action": "microsoft_graph.post.requested",
-     "target_id": "v1.0/drives/library/items/item-1/copy",
-     "target_name": "POST v1.0/drives/library/items/item-1/copy",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/copy",
+     "target_name": "POST v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/copy",
      "outcome": "success",
      "body": {
       "name": "Plan (copy).docx",
       "parentReference": {
-       "id": "folder-1",
-       "driveId": "member-onedrive"
+       "id": "01261F62B4B146577F550FE13294D8D03F",
+       "driveId": "b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo"
       }
      },
-     "path": "v1.0/drives/library/items/item-1/copy",
+     "path": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/copy",
      "query": {},
      "method": "POST"
     },
     {
      "action": "microsoft_graph.post",
-     "target_id": "v1.0/drives/library/items/item-1/copy",
-     "target_name": "POST v1.0/drives/library/items/item-1/copy",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/copy",
+     "target_name": "POST v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB/copy",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 49
+     "response_bytes": 136
     }
    ]
   },
   {
-   "call": "microsoft/graph PATCH v1.0/drives/library/items/item-1",
+   "call": "microsoft/graph PATCH v1.0/drives/sales-library/items/plan-item",
    "status": 204,
    "body": {},
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/library"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb"
     },
     {
      "method": "PATCH",
-     "url": "https://graph.microsoft.com/v1.0/drives/library/items/item-1",
+     "url": "https://graph.microsoft.com/v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
      "body": {
       "parentReference": {
-       "id": "folder-1"
+       "id": "01261F62B4B146577F550FE13294D8D03F"
       }
      }
     }
@@ -8296,22 +8517,22 @@
    "audit": [
     {
      "action": "microsoft_graph.patch.requested",
-     "target_id": "v1.0/drives/library/items/item-1",
-     "target_name": "PATCH v1.0/drives/library/items/item-1",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
+     "target_name": "PATCH v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
      "outcome": "success",
      "body": {
       "parentReference": {
-       "id": "folder-1"
+       "id": "01261F62B4B146577F550FE13294D8D03F"
       }
      },
-     "path": "v1.0/drives/library/items/item-1",
+     "path": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
      "query": {},
      "method": "PATCH"
     },
     {
      "action": "microsoft_graph.patch",
-     "target_id": "v1.0/drives/library/items/item-1",
-     "target_name": "PATCH v1.0/drives/library/items/item-1",
+     "target_id": "v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
+     "target_name": "PATCH v1.0/drives/b!u2kLwGBgGxZ6rBGto8WyWx4E6ByO2Z6hQR2ERxOW-Ky7aQvAYGAbFnqsEa2jxbJb/items/010EFE573D0C92A86AA9A7877E415CF5EB",
      "outcome": "success",
      "status_code": 204,
      "response_bytes": 0
@@ -8322,36 +8543,36 @@
    "call": "microsoft/graph GET v1.0/drives/member-onedrive/root/children",
    "status": 200,
    "body": {
-    "asked": "GET drives/member-onedrive/root/children"
+    "asked": "GET drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/root/children"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/member-onedrive"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo"
     },
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/drives/member-onedrive/root/children"
+     "url": "https://graph.microsoft.com/v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/root/children"
     }
    ],
    "audit": [
     {
      "action": "microsoft_graph.get.requested",
-     "target_id": "v1.0/drives/member-onedrive/root/children",
-     "target_name": "GET v1.0/drives/member-onedrive/root/children",
+     "target_id": "v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/root/children",
+     "target_name": "GET v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/root/children",
      "outcome": "success",
      "body": {},
-     "path": "v1.0/drives/member-onedrive/root/children",
+     "path": "v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/root/children",
      "query": {},
      "method": "GET"
     },
     {
      "action": "microsoft_graph.get",
-     "target_id": "v1.0/drives/member-onedrive/root/children",
-     "target_name": "GET v1.0/drives/member-onedrive/root/children",
+     "target_id": "v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/root/children",
+     "target_name": "GET v1.0/drives/b!AH0A76lCb_FzS0GMTLHFKFlMT5MZVOXTaPGUnmn4x5UAfQDvqUJv8XNLQYxMscUo/root/children",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 52
+     "response_bytes": 103
     }
    ]
   },
@@ -8425,36 +8646,36 @@
    "call": "microsoft/graph GET v1.0/sites/team-site/lists/list-1/items",
    "status": 200,
    "body": {
-    "asked": "GET sites/team-site/lists/list-1/items"
+    "asked": "GET sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/sites/team-site"
+     "url": "https://graph.microsoft.com/v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4"
     },
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/sites/team-site/lists/list-1/items"
+     "url": "https://graph.microsoft.com/v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items"
     }
    ],
    "audit": [
     {
      "action": "microsoft_graph.get.requested",
-     "target_id": "v1.0/sites/team-site/lists/list-1/items",
-     "target_name": "GET v1.0/sites/team-site/lists/list-1/items",
+     "target_id": "v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items",
+     "target_name": "GET v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items",
      "outcome": "success",
      "body": {},
-     "path": "v1.0/sites/team-site/lists/list-1/items",
+     "path": "v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items",
      "query": {},
      "method": "GET"
     },
     {
      "action": "microsoft_graph.get",
-     "target_id": "v1.0/sites/team-site/lists/list-1/items",
-     "target_name": "GET v1.0/sites/team-site/lists/list-1/items",
+     "target_id": "v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items",
+     "target_name": "GET v1.0/sites/corp.sharepoint.example,55aeff4d-a9a1-47f2-88db-b05efcaa1b51,c4b55080-543b-4c8d-8dd0-0b3d9e077dc4/lists/list-1/items",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 50
+     "response_bytes": 138
     }
    ]
   },
@@ -8660,56 +8881,56 @@
    ]
   },
   {
-   "call": "microsoft/graph GET v1.0/chats/chat-1/messages",
+   "call": "microsoft/graph GET v1.0/chats/sales-chat/messages",
    "status": 200,
    "body": {
-    "asked": "GET chats/chat-1/messages"
+    "asked": "GET chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/chats/chat-1/members"
+     "url": "https://graph.microsoft.com/v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/members"
     },
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/chats/chat-1/messages"
+     "url": "https://graph.microsoft.com/v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages"
     }
    ],
    "audit": [
     {
      "action": "microsoft_graph.get.requested",
-     "target_id": "v1.0/chats/chat-1/messages",
-     "target_name": "GET v1.0/chats/chat-1/messages",
+     "target_id": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
+     "target_name": "GET v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
      "outcome": "success",
      "body": {},
-     "path": "v1.0/chats/chat-1/messages",
+     "path": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
      "query": {},
      "method": "GET"
     },
     {
      "action": "microsoft_graph.get",
-     "target_id": "v1.0/chats/chat-1/messages",
-     "target_name": "GET v1.0/chats/chat-1/messages",
+     "target_id": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
+     "target_name": "GET v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 37
+     "response_bytes": 76
     }
    ]
   },
   {
-   "call": "microsoft/graph POST v1.0/chats/chat-1/messages",
+   "call": "microsoft/graph POST v1.0/chats/sales-chat/messages",
    "status": 200,
    "body": {
-    "asked": "POST chats/chat-1/messages"
+    "asked": "POST chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/chats/chat-1/members"
+     "url": "https://graph.microsoft.com/v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/members"
     },
     {
      "method": "POST",
-     "url": "https://graph.microsoft.com/v1.0/chats/chat-1/messages",
+     "url": "https://graph.microsoft.com/v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
      "body": {
       "body": {
        "content": "Hello"
@@ -8720,91 +8941,377 @@
    "audit": [
     {
      "action": "microsoft_graph.post.requested",
-     "target_id": "v1.0/chats/chat-1/messages",
-     "target_name": "POST v1.0/chats/chat-1/messages",
+     "target_id": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
+     "target_name": "POST v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
      "outcome": "success",
      "body": {
       "body": {
        "content": "Hello"
       }
      },
-     "path": "v1.0/chats/chat-1/messages",
+     "path": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
      "query": {},
      "method": "POST"
     },
     {
      "action": "microsoft_graph.post",
-     "target_id": "v1.0/chats/chat-1/messages",
-     "target_name": "POST v1.0/chats/chat-1/messages",
+     "target_id": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
+     "target_name": "POST v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 38
+     "response_bytes": 77
     }
    ]
   },
   {
-   "call": "microsoft/graph GET v1.0/teams/team-1/primaryChannel/messages",
+   "call": "microsoft/graph GET v1.0/chats/{chat%}/messages?$top=5",
    "status": 200,
    "body": {
-    "asked": "GET teams/team-1/primaryChannel/messages"
+    "asked": "GET chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/teams/team-1/primaryChannel/messages"
+     "url": "https://graph.microsoft.com/v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/members"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages?$top=5"
     }
    ],
    "audit": [
     {
      "action": "microsoft_graph.get.requested",
-     "target_id": "v1.0/teams/team-1/primaryChannel/messages",
-     "target_name": "GET v1.0/teams/team-1/primaryChannel/messages",
+     "target_id": "v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "target_name": "GET v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
      "outcome": "success",
      "body": {},
-     "path": "v1.0/teams/team-1/primaryChannel/messages",
-     "query": {},
+     "path": "v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "query": {
+      "$top": "5"
+     },
      "method": "GET"
     },
     {
      "action": "microsoft_graph.get",
-     "target_id": "v1.0/teams/team-1/primaryChannel/messages",
-     "target_name": "GET v1.0/teams/team-1/primaryChannel/messages",
+     "target_id": "v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "target_name": "GET v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 52
+     "response_bytes": 80
     }
    ]
   },
   {
-   "call": "microsoft/graph GET v1.0/teams/team-1/channels/channel-1/messages",
+   "call": "microsoft/graph POST v1.0/chats/{chat%}/messages",
    "status": 200,
    "body": {
-    "asked": "GET teams/team-1/channels/channel-1/messages"
+    "asked": "POST chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/teams/team-1/channels/channel-1/messages"
+     "url": "https://graph.microsoft.com/v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/members"
+    },
+    {
+     "method": "POST",
+     "url": "https://graph.microsoft.com/v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "body": {
+      "body": {
+       "content": "Hello"
+      }
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.post.requested",
+     "target_id": "v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "target_name": "POST v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "outcome": "success",
+     "body": {
+      "body": {
+       "content": "Hello"
+      }
+     },
+     "path": "v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "microsoft_graph.post",
+     "target_id": "v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "target_name": "POST v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 81
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/users/{ms.member.id}/chats/sales-chat/messages",
+   "status": 200,
+   "body": {
+    "asked": "GET users/00000000-0000-4000-8000-000000000003/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/members"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages"
     }
    ],
    "audit": [
     {
      "action": "microsoft_graph.get.requested",
-     "target_id": "v1.0/teams/team-1/channels/channel-1/messages",
-     "target_name": "GET v1.0/teams/team-1/channels/channel-1/messages",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
+     "target_name": "GET v1.0/users/00000000-0000-4000-8000-000000000003/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
      "outcome": "success",
      "body": {},
-     "path": "v1.0/teams/team-1/channels/channel-1/messages",
+     "path": "v1.0/users/00000000-0000-4000-8000-000000000003/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
      "query": {},
      "method": "GET"
     },
     {
      "action": "microsoft_graph.get",
-     "target_id": "v1.0/teams/team-1/channels/channel-1/messages",
-     "target_name": "GET v1.0/teams/team-1/channels/channel-1/messages",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
+     "target_name": "GET v1.0/users/00000000-0000-4000-8000-000000000003/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/messages",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 56
+     "response_bytes": 119
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph POST v1.0/users/{ms.member.id}/chats/{chat%}/messages",
+   "status": 200,
+   "body": {
+    "asked": "POST users/00000000-0000-4000-8000-000000000003/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/members"
+    },
+    {
+     "method": "POST",
+     "url": "https://graph.microsoft.com/v1.0/users/00000000-0000-4000-8000-000000000003/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "body": {
+      "body": {
+       "content": "Hello"
+      }
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.post.requested",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "target_name": "POST v1.0/users/00000000-0000-4000-8000-000000000003/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "outcome": "success",
+     "body": {
+      "body": {
+       "content": "Hello"
+      }
+     },
+     "path": "v1.0/users/00000000-0000-4000-8000-000000000003/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "microsoft_graph.post",
+     "target_id": "v1.0/users/00000000-0000-4000-8000-000000000003/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "target_name": "POST v1.0/users/00000000-0000-4000-8000-000000000003/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/messages",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 124
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/chats/sales-chat",
+   "status": 200,
+   "body": {
+    "asked": "GET chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/members"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2",
+     "target_name": "GET v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2",
+     "target_name": "GET v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 67
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/chats/sales-chat/members",
+   "status": 200,
+   "body": {
+    "value": [
+     {
+      "userId": "00000000-0000-4000-8000-000000000003"
+     }
+    ]
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/members"
+    },
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/members"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/members",
+     "target_name": "GET v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/members",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/members",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/members",
+     "target_name": "GET v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2/members",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 61
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph PATCH v1.0/chats/sales-chat",
+   "status": 204,
+   "body": {},
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/chats/19%3Ad96743ba0ba1730ced8461315092bd08%40thread.v2/members"
+    },
+    {
+     "method": "PATCH",
+     "url": "https://graph.microsoft.com/v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2",
+     "body": {
+      "topic": "Sales"
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.patch.requested",
+     "target_id": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2",
+     "target_name": "PATCH v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2",
+     "outcome": "success",
+     "body": {
+      "topic": "Sales"
+     },
+     "path": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2",
+     "query": {},
+     "method": "PATCH"
+    },
+    {
+     "action": "microsoft_graph.patch",
+     "target_id": "v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2",
+     "target_name": "PATCH v1.0/chats/19:d96743ba0ba1730ced8461315092bd08@thread.v2",
+     "outcome": "success",
+     "status_code": 204,
+     "response_bytes": 0
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/teams/sales-team/primaryChannel/messages",
+   "status": 200,
+   "body": {
+    "asked": "GET teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/primaryChannel/messages"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/primaryChannel/messages"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/primaryChannel/messages",
+     "target_name": "GET v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/primaryChannel/messages",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/primaryChannel/messages",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/primaryChannel/messages",
+     "target_name": "GET v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/primaryChannel/messages",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 82
+    }
+   ]
+  },
+  {
+   "call": "microsoft/graph GET v1.0/teams/sales-team/channels/general-channel/messages",
+   "status": 200,
+   "body": {
+    "asked": "GET teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/channels/19:08ba58237fee4759cf64cb73f36e244a@thread.tacv2/messages"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://graph.microsoft.com/v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/channels/19:08ba58237fee4759cf64cb73f36e244a@thread.tacv2/messages"
+    }
+   ],
+   "audit": [
+    {
+     "action": "microsoft_graph.get.requested",
+     "target_id": "v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/channels/19:08ba58237fee4759cf64cb73f36e244a@thread.tacv2/messages",
+     "target_name": "GET v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/channels/19:08ba58237fee4759cf64cb73f36e244a@thread.tacv2/messages",
+     "outcome": "success",
+     "body": {},
+     "path": "v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/channels/19:08ba58237fee4759cf64cb73f36e244a@thread.tacv2/messages",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "microsoft_graph.get",
+     "target_id": "v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/channels/19:08ba58237fee4759cf64cb73f36e244a@thread.tacv2/messages",
+     "target_name": "GET v1.0/teams/d71d8fff-d9cd-4651-828f-14f3f3e8b8f5/channels/19:08ba58237fee4759cf64cb73f36e244a@thread.tacv2/messages",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 125
     }
    ]
   },
@@ -8848,16 +9355,16 @@
    ]
   },
   {
-   "call": "microsoft/graph GET v1.0/informationProtection/bitlocker/recoveryKeys/key-1?$select=key",
+   "call": "microsoft/graph GET v1.0/informationProtection/bitlocker/recoveryKeys/desk-key?$select=key",
    "status": 200,
    "body": {
-    "id": "key-1",
+    "id": "fd501e4e-4eab-43b6-8f31-3e4d323048df",
     "deviceId": "DEVICE"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/informationProtection/bitlocker/recoveryKeys/key-1"
+     "url": "https://graph.microsoft.com/v1.0/informationProtection/bitlocker/recoveryKeys/fd501e4e-4eab-43b6-8f31-3e4d323048df"
     },
     {
      "method": "GET",
@@ -8865,17 +9372,17 @@
     },
     {
      "method": "GET",
-     "url": "https://graph.microsoft.com/v1.0/informationProtection/bitlocker/recoveryKeys/key-1?$select=key"
+     "url": "https://graph.microsoft.com/v1.0/informationProtection/bitlocker/recoveryKeys/fd501e4e-4eab-43b6-8f31-3e4d323048df?$select=key"
     }
    ],
    "audit": [
     {
      "action": "microsoft_graph.get.requested",
-     "target_id": "v1.0/informationProtection/bitlocker/recoveryKeys/key-1",
-     "target_name": "GET v1.0/informationProtection/bitlocker/recoveryKeys/key-1",
+     "target_id": "v1.0/informationProtection/bitlocker/recoveryKeys/fd501e4e-4eab-43b6-8f31-3e4d323048df",
+     "target_name": "GET v1.0/informationProtection/bitlocker/recoveryKeys/fd501e4e-4eab-43b6-8f31-3e4d323048df",
      "outcome": "success",
      "body": {},
-     "path": "v1.0/informationProtection/bitlocker/recoveryKeys/key-1",
+     "path": "v1.0/informationProtection/bitlocker/recoveryKeys/fd501e4e-4eab-43b6-8f31-3e4d323048df",
      "query": {
       "$select": "key"
      },
@@ -8883,25 +9390,25 @@
     },
     {
      "action": "microsoft_graph.get",
-     "target_id": "v1.0/informationProtection/bitlocker/recoveryKeys/key-1",
-     "target_name": "GET v1.0/informationProtection/bitlocker/recoveryKeys/key-1",
+     "target_id": "v1.0/informationProtection/bitlocker/recoveryKeys/fd501e4e-4eab-43b6-8f31-3e4d323048df",
+     "target_name": "GET v1.0/informationProtection/bitlocker/recoveryKeys/fd501e4e-4eab-43b6-8f31-3e4d323048df",
      "outcome": "success",
      "status_code": 200,
-     "response_bytes": 64
+     "response_bytes": 95
     }
    ]
   },
   {
-   "call": "google POST admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+   "call": "google POST admin/directory/v1/customer/my_customer/devices/chromeos/desk-book/action",
    "status": 200,
    "body": {
     "kind": "stand-in",
-    "asked": "POST admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action"
+    "asked": "POST admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f/action"
    },
    "sent": [
     {
      "method": "GET",
-     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/device-1?projection=FULL",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f?projection=FULL",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user admin.directory.group admin.directory.group.member admin.directory.orgunit admin.directory.domain"
     },
@@ -8913,7 +9420,7 @@
     },
     {
      "method": "POST",
-     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+     "url": "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f/action",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user admin.directory.group admin.directory.group.member admin.directory.orgunit admin.directory.domain",
      "body": {
@@ -8924,26 +9431,26 @@
    "audit": [
     {
      "action": "google_api.post.requested",
-     "target_id": "admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
-     "target_name": "POST admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f/action",
+     "target_name": "POST admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f/action",
      "outcome": "success",
      "body": {
       "action": "disable"
      },
-     "path": "admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+     "path": "admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f/action",
      "query": {},
      "method": "POST"
     },
     {
      "action": "google_api.post",
-     "target_id": "admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
-     "target_name": "POST admin/directory/v1/customer/my_customer/devices/chromeos/device-1/action",
+     "target_id": "admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f/action",
+     "target_name": "POST admin/directory/v1/customer/my_customer/devices/chromeos/f2ccbe58-56df-4121-8e53-53b3df07292f/action",
      "outcome": "success",
      "account_ids": [
       "100000000000000000003"
      ],
      "status_code": 200,
-     "response_bytes": 107
+     "response_bytes": 135
     }
    ]
   },
