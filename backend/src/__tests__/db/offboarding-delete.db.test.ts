@@ -512,9 +512,14 @@ run('An offboarding that deletes the account (real database)', () => {
 
     it('deleted with another step failed: not tried again; restored since, a further try stops', async () => {
       const leaver = await only();
-      const id = await schedule(leaver, DELETE_NOW);
+      const { userOffboardingService } = await import('../../services/user-offboarding.service.js');
+      const suspend = jest.spyOn(userOffboardingService as any, 'suspendHeliosAccount').mockRejectedValueOnce(new Error('stand-in'));
+      const id = await schedule(leaver, { ...DELETE_NOW, account_action: 'suspend_immediately' });
       await processDue();
-      expect([(await action(id)).retry_count, await isDeletedInHelios(leaver)]).toEqual([0, true]);
+      expect(suspend).toHaveBeenCalledTimes(1);
+      suspend.mockRestore();
+      expect(await action(id)).toMatchObject({ status: 'failed', retry_count: 0 });
+      expect(await isDeletedInHelios(leaver)).toBe(true);
       await db.query('SELECT helios_restore_person($1, NULL)', [leaver.id]);
       await db.query(`UPDATE scheduled_user_actions SET status = 'pending', retry_count = 1 WHERE id = $1`, [id]);
       calls = [];
@@ -1017,12 +1022,17 @@ run('An offboarding that deletes the account (real database)', () => {
       expect(body.error.message).toMatch(/The offboarding planned or under way for this person was cancelled\.$/);
     });
 
-    it('suspended by one provider and refused by the other: their sessions end', async () => {
+    it('suspended by one provider and refused by the other: their sessions and open sockets end', async () => {
       const p = await person('leaver', { microsoft: true });
       await db.query(`INSERT INTO auth_sessions (id, account_id, token, expires_at, product, client_kind, sign_in_method)
         VALUES ($1, $2, $1, now() + interval '1 hour', 'helios', 'web', 'credential')`, [randomUUID(), p.id]);
       fails('microsoft.disableUser');
+      const { accessEvents } = await import('../../lib/session-gate.js');
+      const told: string[] = [];
+      accessEvents.on('ended', (id: string) => { told.push(id); });
       expect((await patch(p, 'suspended')).status).toBe(502);
+      // The open sockets are told, and the database has none left.
+      expect(told).toContain(p.id);
       expect((await db.query('SELECT 1 FROM auth_sessions WHERE account_id = $1 AND ended_at IS NULL', [p.id])).rows).toEqual([]);
     });
 
