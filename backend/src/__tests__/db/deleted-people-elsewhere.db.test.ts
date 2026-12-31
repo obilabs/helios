@@ -105,6 +105,13 @@ run('deleted people elsewhere (real database)', () => {
   });
   afterAll(async () => { await db.close?.(); });
 
+  /** Deleted, whichever test comes first. */
+  async function leave(): Promise<void> {
+    await db.query(`SELECT helios_delete_person(id, $2, 'left') FROM people WHERE id = $1 AND deleted_at IS NULL`, [ids.gone, ids.owner]);
+    const { cacheService } = await import('../../services/cache.service.js');
+    await cacheService.invalidateDirectory(org);
+  }
+
   /** The addresses whose answer names the person. */
   async function naming(): Promise<string[]> {
     const paths = [...new Set(routesOf((app as any)._router.stack))].filter((p) => p.startsWith('/api/') && !THEIR_PLACE.test(p) && !/\*|docs|events|stream/.test(p));
@@ -125,14 +132,13 @@ run('deleted people elsewhere (real database)', () => {
   it('someone who is there is named in many answers; once deleted, in none', async () => {
     const before = await naming();
     expect(before.length).toBeGreaterThan(15);
-    await db.query('SELECT helios_delete_person($1, $2, $3)', [ids.gone, ids.owner, 'left']);
-    const { cacheService } = await import('../../services/cache.service.js');
-    await cacheService.invalidateDirectory(org);
+    await leave();
     expect(await naming()).toEqual([]);
   });
 
   it('a group counts its members without them; what they still have is not removed, and the answer says why', async () => {
-    const group = await get(`/api/v1/organization/access-groups/${ids.group}`);
+    await leave();
+    const group = await get(`/api/v1/organization/groups/${ids.group}`);
     expect([group.status, group.body.data.member_count]).toEqual([200, 1]);
     const res = await request(app).delete(`/api/v1/organization/locations/${ids.location}`).set({ Cookie: `session=${ids.owner}` });
     expect([res.status, res.body.error.message]).toEqual([expect.any(Number), expect.stringMatching(/deleted people still have it/)]);
@@ -140,6 +146,7 @@ run('deleted people elsewhere (real database)', () => {
   });
 
   it('their own address answers owners and administrators only', async () => {
+    await leave();
     for (const path of [`/api/v1/organization/users/${ids.gone}`, `/api/v1/organization/users/${ids.gone}/details`]) {
       expect([path, (await get(path)).status, (await get(path, ids.reader)).status]).toEqual([path, 200, 404]);
     }
