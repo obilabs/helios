@@ -82,6 +82,11 @@ export function noticesFor(organizationId: string, personId: string, now: number
   return [...byAction.values()].sort((a, b) => a.at - b.at).flatMap((e) => e.notices);
 }
 
+/** Drop every note kept for a person who was erased. */
+export function forgetNotices(organizationId: string, personId: string): void {
+  kept.delete(key(organizationId, personId));
+}
+
 /** For tests. */
 export function resetNotices(): void {
   kept.clear();
