@@ -202,6 +202,8 @@ describe('Org Chart Routes', () => {
   });
 
   describe('PUT /api/users/:person_id/manager', () => {
+    const USER = randomUUID();
+
     beforeEach(() => {
       mockUpdatePerson.mockReset();
     });
@@ -209,22 +211,22 @@ describe('Org Chart Routes', () => {
     it('should update manager relationship through the person store', async () => {
       // Mock validation query
       mockQuery.mockResolvedValueOnce({
-        rows: [{ id: 'user-1' }, { id: 'manager-1' }],
+        rows: [{ id: USER }, { id: 'manager-1' }],
       });
       mockUpdatePerson.mockResolvedValueOnce(true);
       // Mock re-read from person_directory
       mockQuery.mockResolvedValueOnce({
-        rows: [{ id: 'user-1', email: 'user@obilabs.dev', first_name: 'Test', last_name: 'User', reports_to_id: 'manager-1' }],
+        rows: [{ id: USER, email: 'user@obilabs.dev', first_name: 'Test', last_name: 'User', reports_to_id: 'manager-1' }],
       });
 
       const response = await request(app)
-        .put('/api/users/user-1/manager')
+        .put(`/api/users/${USER}/manager`)
         .send({ reports_to_id: 'manager-1' })
         .expect(200);
 
       expect(response.body.data).toBeDefined();
       expect(response.body.data.reports_to_id).toBe('manager-1');
-      expect(mockUpdatePerson).toHaveBeenCalledWith('user-1', { reports_to_id: 'manager-1' });
+      expect(mockUpdatePerson).toHaveBeenCalledWith(USER, { reports_to_id: 'manager-1' });
       const sql = mockQuery.mock.calls.map((c) => String(c[0])).join('\n');
       expect(sql).not.toContain('organization_users'); // vocabulary-allow: the retired table name, asserted absent
       expect(sql).toMatch(/SELECT id, email, first_name, last_name, reports_to_id\s/);
@@ -232,14 +234,14 @@ describe('Org Chart Routes', () => {
 
     it('should reject circular manager references', async () => {
       mockQuery.mockResolvedValueOnce({
-        rows: [{ id: 'user-1' }, { id: 'manager-1' }],
+        rows: [{ id: USER }, { id: 'manager-1' }],
       });
       mockUpdatePerson.mockRejectedValueOnce(
         new MockPersonWriteError('reports_to_loop', 'That manager reports to this person: the reporting line would loop')
       );
 
       const response = await request(app)
-        .put('/api/users/user-1/manager')
+        .put(`/api/users/${USER}/manager`)
         .send({ reports_to_id: 'manager-1' })
         .expect(400);
 
@@ -250,15 +252,15 @@ describe('Org Chart Routes', () => {
     it('should reject if user tries to be their own manager', async () => {
       // Both IDs (user-1 for user and user-1 for manager) resolve to same user
       mockQuery.mockResolvedValueOnce({
-        rows: [{ id: 'user-1' }, { id: 'user-1' }],
+        rows: [{ id: USER }, { id: USER }],
       });
       mockUpdatePerson.mockRejectedValueOnce(
         new MockPersonWriteError('reports_to_loop', 'A person cannot be their own manager')
       );
 
       const response = await request(app)
-        .put('/api/users/user-1/manager')
-        .send({ reports_to_id: 'user-1' })
+        .put(`/api/users/${USER}/manager`)
+        .send({ reports_to_id: USER })
         .expect(400);
 
       expect(response.body.error.code).toEqual(expect.any(String));
@@ -267,20 +269,20 @@ describe('Org Chart Routes', () => {
 
     it('should allow removing manager (setting to null)', async () => {
       mockQuery.mockResolvedValueOnce({
-        rows: [{ id: 'user-1' }],
+        rows: [{ id: USER }],
       });
       mockUpdatePerson.mockResolvedValueOnce(true);
       mockQuery.mockResolvedValueOnce({
-        rows: [{ id: 'user-1', email: 'user@obilabs.dev', first_name: 'Test', last_name: 'User', reports_to_id: null }],
+        rows: [{ id: USER, email: 'user@obilabs.dev', first_name: 'Test', last_name: 'User', reports_to_id: null }],
       });
 
       const response = await request(app)
-        .put('/api/users/user-1/manager')
+        .put(`/api/users/${USER}/manager`)
         .send({ reports_to_id: null })
         .expect(200);
 
       expect(response.body.data).toBeDefined();
-      expect(mockUpdatePerson).toHaveBeenCalledWith('user-1', { reports_to_id: null });
+      expect(mockUpdatePerson).toHaveBeenCalledWith(USER, { reports_to_id: null });
     });
   });
 

@@ -5,6 +5,7 @@ import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { updatePerson, PersonWriteError } from '../lib/person-store.js';
+import { heliosIdOnly } from '../lib/person-id-param.js';
 import { badRequest, fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { retiredReportsToName, retiredReportsToMessage } from '../lib/reports-to.js';
 
@@ -395,7 +396,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
  *       200:
  *         description: "Manager updated: `{ data: { id, email, first_name, last_name, reports_to_id } }`"
  *       400:
- *         description: "Unknown or inactive person (`invalid_person`), a loop (`reports_to_loop`), the person as their own manager (`own_manager`), a retired field name (`invalid_request`), or no organization (`no_organization`)"
+ *         description: "The person in the path is not named by their Helios id (`invalid_id`), unknown or inactive person (`invalid_person`), a loop (`reports_to_loop`), the person as their own manager (`own_manager`), a retired field name (`invalid_request`), or no organization (`no_organization`)"
  *       404:
  *         description: User not found (`not_found`)
  *       401:
@@ -407,7 +408,7 @@ function reportsToIsSelf(req: Request): boolean {
   return Boolean(req.body?.reports_to_id) && req.body.reports_to_id === req.params.person_id;
 }
 
-router.put('/users/:person_id/manager', requirePermission('people:write'), guardTarget('person_id'), async (req: Request, res: Response) => {
+router.put('/users/:person_id/manager', requirePermission('people:write'), guardTarget('person_id'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
     // An absent reports_to_id removes the manager, so the retired name is

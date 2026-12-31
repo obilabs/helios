@@ -341,6 +341,15 @@ run('The account an offboarding acts on (real database)', () => {
       const refused = await offboard(admin, { person_id: second.id, template_id: templateId, config_overrides: { ...given, delegate_email: unlinked.email } });
       expect(refused.body.data.steps_failed).toEqual(['setup_mailbox_delegation']);
       expect(delegates()).toEqual([]);
+
+      // Suspended at Google: the reply and the log name the delegate, with the reason.
+      const [third, away] = [await person('leaver'), await person('away')];
+      Object.assign(directory.get(away.googleId)!, { suspended: true });
+      const suspended = await offboard(admin, { person_id: third.id, template_id: templateId, config_overrides: { ...given, delegate_email: away.email } });
+      const why = `${away.email} was not given access: The delegate's Google Workspace account is suspended`;
+      expect([suspended.body.data.steps_failed, suspended.body.data.errors, delegates()]).toEqual([['setup_mailbox_delegation'], [expect.stringContaining(why)], []]);
+      const log = await db.query(`SELECT error_message FROM user_lifecycle_logs WHERE user_id = $1 AND action_step = 'setup_mailbox_delegation'`, [third.id]);
+      expect(log.rows).toEqual([{ error_message: expect.stringContaining(why) }]);
     });
 
     it.each(['an alias', 'the Google id', 'capitals'])('a raw config naming the person by %s acts on their account', async (how) => {

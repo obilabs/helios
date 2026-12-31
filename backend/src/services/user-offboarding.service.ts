@@ -896,8 +896,9 @@ class UserOffboardingService {
       } else if (delegateWanted) {
         stepOrder++;
         const delegateStart = Date.now();
+        let delegateEmail: string | null = null;
         try {
-          const delegateEmail = await this.resolveDelegateTarget(config);
+          delegateEmail = await this.resolveDelegateTarget(config);
           if (!delegateEmail) {
             throw new Error('No delegate address available (delegate, forward, manager, or forward user email missing)');
           }
@@ -922,12 +923,13 @@ class UserOffboardingService {
           );
           result.stepsCompleted.push('setup_mailbox_delegation');
         } catch (error: any) {
-          result.errors.push(`Failed to delegate mailbox: ${error.message}`);
+          const why = delegateEmail ? `${delegateEmail} was not given access: ${error.message}` : error.message;
+          result.errors.push(`Failed to delegate mailbox: ${why}`);
           await lifecycleLogService.logFailure(
             organizationId,
             'offboard',
             'setup_mailbox_delegation',
-            error,
+            why,
             { ...logOptions, stepOrder, durationMs: Date.now() - delegateStart }
           );
           result.stepsFailed.push('setup_mailbox_delegation');

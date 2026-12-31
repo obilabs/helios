@@ -69,6 +69,29 @@ describe('Email Delegations', () => {
     expect(await screen.findByText('1 mailbox with delegates, of 4 checked')).toBeInTheDocument();
   });
 
+  it.each(['add', 'remove'])('what was done is no longer said once the next change starts (%s)', async (next) => {
+    fakeApi({ [`GET ${PATH}`]: ok(LIST), [`POST ${PATH}`]: ok({ mailbox: 'ann@example.com', delegate_email: 'bo@example.com' }), [`DELETE ${PATH}`]: ok({}) });
+    const { user } = renderPage(<Delegations />, { permissions: ['admin:full'] });
+    await screen.findByText('todd@example.com');
+    await fill(user, 'ann@example.com', 'bo@example.com');
+    await screen.findByText(/^bo@example\.com was added/);
+
+    // The next change has begun and is not answered yet.
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((done) => { answer = done; });
+    const send = globalThis.fetch;
+    vi.stubGlobal('fetch', async (...request: Parameters<typeof fetch>) => { await held; return send(...request); });
+    if (next === 'add') await fill(user, 'ann@example.com', 'bo@example.com');
+    else {
+      await user.click(screen.getAllByTitle('Remove delegate')[0]);
+      const buttons = await screen.findAllByRole('button', { name: /^Remove/ });
+      await user.click(buttons[buttons.length - 1]);
+    }
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    answer();
+    expect((await screen.findByRole('status')).textContent).toMatch(next === 'add' ? /bo@example\.com was added/ : /dee@example\.com was removed/);
+  });
+
   it('a change made while the list is being read: it is read once more', async () => {
     let reads = 0;
     let answer: () => void = () => undefined;
