@@ -8,8 +8,8 @@
  * `GET /organization/users/:id/details` as `notices`, which the screens read
  * right after the write.
  *
- * Each write replaces the notes of its own kind (create, delete, restore, link), so
- * a screen shows only what the latest write of that kind said. Notes are kept
+ * Each write replaces the notes of its own kind (create, delete, restore, link,
+ * status), so a screen shows only what the latest write of that kind said. Notes are kept
  * in memory for a day: like the Google set-up window (lib/google-setup.ts),
  * they are a courtesy to the admin who just acted, not a record. The audit log
  * is the record. A restart forgets them.
@@ -18,7 +18,7 @@
  * password is only ever named ("can be revealed once"), never included.
  */
 
-export type NoticeAction = 'create' | 'delete' | 'restore' | 'link';
+export type NoticeAction = 'create' | 'delete' | 'restore' | 'link' | 'status';
 
 export type PersonNoticeCode =
   | 'initial_password_available'
@@ -28,6 +28,8 @@ export type PersonNoticeCode =
   | 'restored_relinked'
   | 'recreated_from_snapshot'
   | 'offboarding_cancelled'
+  | 'offboarding_planned'
+  | 'offboarding_deletion_sent'
   | 'microsoft_not_restored'
   | 'still_suspended';
 

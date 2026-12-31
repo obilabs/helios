@@ -52,7 +52,7 @@ const PROFILE = {
 beforeEach(() => {
   jest.clearAllMocks();
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.startsWith('INSERT INTO user_google_snapshots')) {
+    if (text.includes('INSERT INTO user_google_snapshots')) {
       return { rows: [{ id: 'snap-1', snapshot: JSON.parse(String((mockQuery.mock.calls.at(-1) as any)[1][5])) }] };
     }
     return { rows: [] };
@@ -77,7 +77,7 @@ describe('capture', () => {
     gws.getEmailSettings.mockRejectedValue(new Error('gmail 403'));
     const r = await userSnapshotService.capture(ORG, { userId: 'u-1', googleWorkspaceId: '1001', primaryEmail: 'user1@example.com', reason: 'offboard', takenBy: 'admin-1' });
     expect(r.success).toBe(true);
-    const insert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('INSERT INTO user_google_snapshots'))!;
+    const insert = mockQuery.mock.calls.find((c) => String(c[0]).includes('INSERT INTO user_google_snapshots'))!;
     const params = insert[1] as any[];
     expect(params.slice(0, 5)).toEqual([ORG, 'u-1', '1001', 'user1@example.com', 'offboard']);
     const body = JSON.parse(params[5]);
@@ -94,7 +94,7 @@ describe('capture', () => {
     const all = Array.from({ length: 250 }, (_, i) => ({ id: `g${i}`, email: `g${i}@example.com`, name: `G${i}` }));
     gws.getUserGroups.mockResolvedValue({ success: true, data: all });
     await userSnapshotService.capture(ORG, { googleWorkspaceId: '1001', primaryEmail: 'user1@example.com', reason: 'offboard' });
-    const insert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('INSERT INTO user_google_snapshots'))!;
+    const insert = mockQuery.mock.calls.find((c) => String(c[0]).includes('INSERT INTO user_google_snapshots'))!;
     const body = JSON.parse((insert[1] as any[])[5]);
     expect(body.groups).toHaveLength(250);
     expect(body.partial).toEqual([]);
@@ -103,7 +103,7 @@ describe('capture', () => {
   it('a group list that could not be read marks groups partial', async () => {
     gws.getUserGroups.mockResolvedValue({ success: false, error: 'Backend Error' });
     await userSnapshotService.capture(ORG, { googleWorkspaceId: '1001', primaryEmail: 'user1@example.com', reason: 'offboard' });
-    const insert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('INSERT INTO user_google_snapshots'))!;
+    const insert = mockQuery.mock.calls.find((c) => String(c[0]).includes('INSERT INTO user_google_snapshots'))!;
     const body = JSON.parse((insert[1] as any[])[5]);
     expect(body.groups).toEqual([]);
     expect(body.partial).toContain('groups');
@@ -113,7 +113,7 @@ describe('capture', () => {
     const take = async () => {
       mockQuery.mockClear();
       const r = await userSnapshotService.capture(ORG, { googleWorkspaceId: '1001', primaryEmail: 'user1@example.com', reason: 'offboard' });
-      const insert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('INSERT INTO user_google_snapshots'))!;
+      const insert = mockQuery.mock.calls.find((c) => String(c[0]).includes('INSERT INTO user_google_snapshots'))!;
       const body = JSON.parse((insert[1] as any[])[5]);
       return [r.licensesUnread, body.partial, body.licenses.length];
     };

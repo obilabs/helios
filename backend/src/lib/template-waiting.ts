@@ -17,7 +17,12 @@ export class TemplateInUseError extends Error {
   constructor(readonly waiting: WaitingForTemplate[]) {
     const named = waiting.slice(0, 5).map((w) => (w.kind === 'request' ? `the request for ${w.name}` : `the scheduled offboarding of ${w.name}`));
     if (waiting.length > named.length) named.push(`${waiting.length - named.length} more`);
-    super(`This template was not deleted, because something still needs it: ${named.join(', ')}. Cancel that first, or let it finish.`);
+    const kinds = new Set(waiting.map((w) => w.kind));
+    const what = [
+      ...(kinds.has('scheduled_offboarding') ? ['cancel the offboarding under Scheduled Actions'] : []),
+      ...(kinds.has('request') ? ['decide on the request under Requests'] : []),
+    ].join(' and ').replace(/^./, (c) => c.toUpperCase());
+    super(`This template was not deleted, because something still needs it: ${named.join(', ')}. ${what}, or let it finish.`);
   }
 }
 

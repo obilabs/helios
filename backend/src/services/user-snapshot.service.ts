@@ -134,13 +134,23 @@ export class UserSnapshotService {
 
     const body: UserSnapshotBody = { profile, groups, licenses, mail, signature, partial };
     // The snapshots of an account are read in the order of `taken_at`: a new one
-    // is after those before it, also when the clock was put back in between.
+    // is after those before it, also when the clock was put back in between. One
+    // dated more than a day ahead was taken by a clock that was wrong: it gets a
+    // time just before the new one, so that it does not pull this one along.
     const r = await db.query(
-      `INSERT INTO user_google_snapshots
+      `WITH known AS (
+         SELECT id, taken_at, taken_at > now() + interval '1 day' AS wrong FROM user_google_snapshots
+          WHERE organization_id = $1 AND (user_id = $2 OR google_workspace_id = $3::varchar OR primary_email = $4::varchar)
+       ), next AS (
+         SELECT GREATEST(now(), max(taken_at) FILTER (WHERE NOT wrong) + interval '1 millisecond') AS at, count(*) FILTER (WHERE wrong) AS wrongs FROM known
+       ), redated AS (
+         UPDATE user_google_snapshots s SET taken_at = next.at + w.n * interval '1 millisecond'
+           FROM next, (SELECT id, row_number() OVER (ORDER BY taken_at) - 1 AS n FROM known WHERE wrong) w
+          WHERE s.id = w.id
+       )
+       INSERT INTO user_google_snapshots
          (organization_id, user_id, google_workspace_id, primary_email, reason, snapshot, taken_by, taken_at)
-       VALUES ($1, $2, $3::varchar, $4::varchar, $5, $6::jsonb, $7, GREATEST(now(),
-         (SELECT max(taken_at) + interval '1 millisecond' FROM user_google_snapshots
-           WHERE organization_id = $1 AND (user_id = $2 OR google_workspace_id = $3::varchar OR primary_email = $4::varchar))))
+       SELECT $1, $2, $3::varchar, $4::varchar, $5, $6::jsonb, $7, next.at + next.wrongs * interval '1 millisecond' FROM next
        RETURNING *`,
       [organizationId, input.userId || null, input.googleWorkspaceId, email, input.reason, JSON.stringify(body), input.takenBy || null],
     );

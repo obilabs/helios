@@ -1201,7 +1201,8 @@ router.post('/scheduled-actions/:id/reject', requirePermission('admin:full'), as
  *     summary: Cancel scheduled action
  *     description: >-
  *       Cancels an onboarding or offboarding that is still waiting to run, so it is not carried
- *       out. It stays listed as cancelled.
+ *       out. An offboarding that is in progress can be cancelled too: it stops before its next
+ *       suspension or deletion, and what it did stays. It stays listed as cancelled.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []

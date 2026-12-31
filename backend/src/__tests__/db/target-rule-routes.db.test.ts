@@ -110,6 +110,18 @@ run('The target rule through the routes (real database)', () => {
     expect(await statusOf(ids.member)).toBe('active');
   });
 
+  it('PUT /users/{person_id}/manager takes a Helios id: an address, or no id, is refused as such, after the permission and the target rule', async () => {
+    const send = async (as_: string, name: string) => {
+      const res = await request(await app('org-chart.routes.js')).put(`/r/users/${encodeURIComponent(name)}/manager`).set(as(as_)).send({ reports_to_id: null });
+      return `${res.status} ${res.body.error?.code}`;
+    };
+    expect(await send(ids.owner, email('member'))).toBe('400 invalid_id');
+    expect(['400 invalid_id', '404 not_found']).toContain(await send(ids.owner, 'not-an-id'));
+    expect(await send(ids.admin, email('owner'))).toBe('403 owner_only');
+    expect(await send(ids.member, email('admin'))).toMatch(/^403 /);
+    expect(await send(ids.owner, ids.member)).toBe('200 undefined');
+  });
+
   describe('offboarding names the person it acts on', () => {
     it('an admin naming a member as person_id and the owner in config.person_email is refused; the owner stays active', async () => {
       const res = await request(await app('lifecycle.routes.js')).post('/r/offboard').set(as(ids.admin))

@@ -31,7 +31,7 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
   let world: Awaited<ReturnType<typeof linkedPeople>>;
   let app: Express;
   /** A pairing key by who made it: the owner, an admin, or nobody. */
-  const keys = {} as Record<'owner' | 'admin' | 'nobody', string>;
+  const keys: Record<string, string> = {};
   let receiver: TestPerson;
 
   /** Files the account in the synced copy, as MTP lists it. */
@@ -42,10 +42,10 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
     await synced(p.googleId, p.email);
     return p;
   }
-  const offboard = (body: object, by: keyof typeof keys = 'owner') => request(app)
+  const offboard = (body: object, by: string = 'owner') => request(app)
     .post('/mtp/actions/offboard-user')
     .set({ Authorization: `Bearer ${keys[by]}`, 'X-Actor-Email': 'tech@msp.example', 'X-Actor-Name': 'Tech' }).send(body);
-  const remove = (p: { email: string }, more: object = {}, by: keyof typeof keys = 'owner') =>
+  const remove = (p: { email: string }, more: object = {}, by: string = 'owner') =>
     offboard({ user_email: p.email, action: 'delete', ...more }, by);
   const toReceiver = () => ({ transfer_drive_to: receiver.email });
   /** What was changed at Google: the method, and the account. */
@@ -59,11 +59,11 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
     world = await linkedPeople(org, domain, vendors);
     const { mtpPairingService } = await import('../../services/mtp-pairing.service.js');
     const { hashApiKey } = await import('../../utils/apiKey.js');
-    const makers: Record<string, TestPerson | null> = { owner: world.owner, admin: world.admin, nobody: null };
+    const makers: Record<string, TestPerson | null> = { owner: world.owner, admin: world.admin, nobody: null, revoked: world.admin };
     for (const [by, maker] of Object.entries(makers)) {
       const { key } = await mtpPairingService.issuePairing(org, { name: by, scopes: ['mtp:read', 'people:offboard'], createdBy: maker?.id });
       await mtpPairingService.completeHandshake(hashApiKey(key), { ip: null, userAgent: null });
-      keys[by as keyof typeof keys] = key;
+      keys[by as string] = key;
     }
     await synced(world.owner.googleId, world.owner.email);
     receiver = await person('receiver');
@@ -100,7 +100,7 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       const res = await remove(leaver, toReceiver());
       expect([res.status, Object.keys(res.body).sort()]).toEqual([502, ['error', 'kind', 'message', 'success']]);
       expect(res.body).toMatchObject({ success: false, kind: 'drive_transfer_failed', error: 'Account suspended, not deleted' });
-      expect(res.body.message).toMatch(/^The account was suspended and not deleted: Google .*\. When the transfer is complete in the Google Admin console, delete the account\.$/);
+      expect(res.body.message).toMatch(/^The account was suspended and not deleted: Google .*\. Follow it in the Developer Console in Helios with "gw transfer (status transfer-1|list)"\. When it is complete, ask for the deletion again without a transfer, or delete the person in Helios with "Delete in Google"\.$/);
       expect(changes()).toEqual([['transfers.insert', leaver.googleId], ['users.update', leaver.googleId]]);
       expect(vendors.calls.at(-1)!.args.requestBody).toEqual({ suspended: true });
       expect(await cached(leaver)).toBe(true);
@@ -115,22 +115,192 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       vendors.refused.add('users.update');
       const res = await remove(leaver, toReceiver());
       expect([res.status, res.body.error]).toEqual([502, 'Account not deleted']);
-      expect(res.body.message).toMatch(/^The account was not deleted, and it could not be suspended either \(/);
+      expect(res.body.message).toMatch(/^The account was not changed, and it could not be suspended either \(/);
       expect([await cached(leaver), changes().some(([m]) => m === 'users.delete')]).toEqual([false, false]);
     });
 
     it.each<[string, () => void]>([
       ['is refused', () => { vendors.refused.add('transfers.insert'); }],
       ['fails', () => { vendors.state.transferStatus = () => vendors.transferThrough('failed'); }],
-    ])('%s: the account stays as it is, for both actions', async (_what, arrange) => {
-      for (const action of ['delete', 'suspend']) {
+    ])('%s: the account is suspended, for both actions, and the reply says what is true', async (_what, arrange) => {
+      for (const [action, title] of [['delete', 'Account suspended, not deleted'], ['suspend', 'Drive transfer failed']]) {
         const leaver = await person('leaver');
         arrange();
         const res = await remove(leaver, { ...toReceiver(), action });
-        expect([res.status, res.body.kind]).toEqual([502, 'drive_transfer_failed']);
-        expect(res.body.message).toMatch(/\. The account was not changed\.$/);
-        expect(changes().map(([method]) => method)).toEqual(['transfers.insert']);
+        expect([res.status, res.body.kind, res.body.error]).toEqual([502, 'drive_transfer_failed', title]);
+        expect(res.body.message).toMatch(new RegExp(`^The account was suspended${action === 'delete' ? ' and not deleted' : ''}\\. Its files were not transferred: .*[^.]\\.$`));
+        expect(changes()).toEqual([['transfers.insert', leaver.googleId], ['users.update', leaver.googleId]]);
+        expect(await cached(leaver)).toBe(true);
         vendors.clear();
+        arrange();
+        vendors.refused.add('users.update');
+        const still = await person('leaver');
+        const { body } = await remove(still, { ...toReceiver(), action });
+        expect([body.kind, await cached(still)]).toEqual(['drive_transfer_failed', false]);
+        expect(body.message).toMatch(/^The account was not changed, and it could not be suspended either \(/);
+        vendors.clear();
+      }
+    });
+
+    it.each<[string, () => void, RegExp]>([
+      ['another transfer from the account is unfinished', () => { vendors.state.otherTransfers = [{ id: 'other-1', ...vendors.transferThrough('inProgress') }]; }, /a transfer of files from this account \(other-1\) as finished yet.*gw transfer status other-1/],
+      ['its transfers cannot be listed', () => { vendors.refused.add('transfers.list'); }, /could not ask Google whether files .*Hand over Drive and Calendar/],
+    ])('%s: a deletion suspends, with a receiver or without; so does a repeat', async (_what, arrange, why) => {
+      const leaver = await person('leaver');
+      for (const more of [{}, toReceiver(), {}]) {
+        vendors.clear();
+        arrange();
+        const res = await remove(leaver, more);
+        expect([res.status, res.body.kind, res.body.error]).toEqual([502, 'drive_transfer_failed', 'Account suspended, not deleted']);
+        expect(res.body.message).toMatch(why);
+        expect(changes().at(-1)).toEqual(['users.update', leaver.googleId]);
+        expect(vendors.calls.filter((c) => c.method === 'transfers.list').map((c) => c.args.oldOwnerUserId)).toEqual([leaver.googleId]);
+      }
+      vendors.clear();
+      vendors.state.otherTransfers = [{ id: 'other-1', ...vendors.transferThrough('completed') }, { id: 'other-2', overallTransferStatusCode: 'failed' }];
+      expect((await remove(leaver)).status).toBe(200);
+    });
+
+    describe('the permission for transfers is not granted', () => {
+      const refusal = 'unauthorized_client: Client is unauthorized to retrieve access tokens using this method, or client not authorized for any of the scopes requested.';
+      const without = (...methods: string[]) => { vendors.state.onCall = async (method: string) => {
+        if (methods.includes(method)) throw Object.assign(new Error(refusal), { response: { status: 401, data: { error: 'unauthorized_client' } } });
+      }; };
+
+      it('no transfer asked for: deleted, the reply as always, and the audit says what was not looked at', async () => {
+        const leaver = await person('leaver');
+        without('transfers.list');
+        const res = await remove(leaver);
+        expect([res.status, res.body]).toEqual([200, { success: true, action: 'delete', user_email: leaver.email, outcome: 'deleted' }]);
+        expect(changes()).toEqual([['users.delete', leaver.googleId]]);
+        expect(await audited(leaver.email)).toMatchObject({ outcome: 'success', changes_after: { transfers_checked: false, note: expect.stringMatching(/started outside Helios: .*is not granted\.$/) } });
+      });
+
+      it.each([['refused', ['transfers.insert', 'transfers.list']], ['confirmed, and the list refused', ['transfers.list']]])('a transfer asked for, and %s: suspended', async (_what, methods) => {
+        const leaver = await person('leaver');
+        without(...methods);
+        const res = await remove(leaver, toReceiver());
+        expect([res.status, res.body.kind]).toEqual([502, 'drive_transfer_failed']);
+        expect(changes().at(-1)).toEqual(['users.update', leaver.googleId]);
+      });
+
+      it.each([['is still running', 'inProgress', 502], ['is complete', 'completed', 200]])('no transfer asked for, and an earlier one from this account %s: %s, %i', async (_what, status, expected) => {
+        const leaver = await person('leaver');
+        vendors.state.transferStatus = () => vendors.transferThrough(status);
+        await remove(leaver, { ...toReceiver(), action: 'suspend' });
+        vendors.clear();
+        without('transfers.list');
+        const res = await remove(leaver);
+        expect([res.status, changes()]).toEqual([expected, [[expected === 200 ? 'users.delete' : 'users.update', leaver.googleId]]]);
+        if (expected === 200) return;
+        expect([res.body.kind, res.body.error]).toEqual(['drive_transfer_failed', 'Account suspended, not deleted']);
+        expect(res.body.message).toMatch(/^The account was suspended and not deleted: Helios started a transfer of files from this account \(transfer-1, asked for on .*\) and has no record that it has finished\. .*is not granted\. Grant that permission in Google and try again, or delete the person in Helios with "Delete in Google"\./);
+      });
+    });
+
+    it('a suspension does not ask for the list', async () => {
+      const leaver = await person('leaver');
+      vendors.refused.add('transfers.list');
+      expect((await remove(leaver, { action: 'suspend' })).status).toBe(200);
+      expect(vendors.calls.some((c) => c.method === 'transfers.list')).toBe(false);
+    });
+
+    describe('what changed while the files moved', () => {
+      /** Offboards, and does `change` when Google is asked how the transfer goes. */
+      async function meanwhile(change: (p: TestPerson) => Promise<unknown>, by: string = 'owner', action = 'delete') {
+        vendors.clear();
+        const leaver = await person('leaver');
+        let done = false;
+        vendors.state.onCall = async (method: string) => { if (method === 'transfers.get' && !done) { done = true; await change(leaver); } };
+        const res = await remove(leaver, { ...toReceiver(), action }, by);
+        expect(done).toBe(true);
+        expect(changes()).toEqual([['transfers.insert', leaver.googleId]]);
+        expect(await cached(leaver)).toBe(false);
+        expect(res.body.message).toMatch(/The account was not changed; the transfer of its files goes on\.$/);
+        expect(await audited(leaver.email)).toMatchObject({ outcome: expect.stringMatching(/blocked|failure/), changes_after: { transfer: { transfer_id: 'transfer-1' } } });
+        return res;
+      }
+      const sql = (text: string) => (p: TestPerson) => world.db.query(text, [p.id]);
+
+      it.each(['delete', 'suspend'])('the person was made active, or removed: %s changes nothing', async (action) => {
+        const { stopOffboardings, MADE_ACTIVE } = await import('../../lib/unfinished-offboardings.js');
+        const back = await meanwhile((p) => stopOffboardings(p.id, { reason: MADE_ACTIVE }), 'owner', action);
+        expect([back.status, back.body.kind]).toEqual([403, 'target_refused']);
+        expect(back.body.message).toMatch(/^The person was made active again\./);
+        const gone = await meanwhile(sql('UPDATE people SET deleted_at = now() WHERE id = $1'), 'owner', action);
+        expect([gone.status, gone.body.kind]).toEqual([403, 'target_refused']);
+      });
+
+      it('the account was unlinked, or the person is an owner now', async () => {
+        const unlinked = await meanwhile(sql(`DELETE FROM platform_accounts WHERE person_id = $1`));
+        expect([unlinked.status, unlinked.body.kind]).toEqual([502, 'workspace_error']);
+        const { grantRole } = await import('../../lib/accounts.js');
+        const owner = await meanwhile((p) => grantRole(p.id, 'owner', world.owner.id), 'admin');
+        expect([owner.status, owner.body.kind]).toEqual([403, 'target_refused']);
+      });
+
+      it.each([['delete', 'deleted', 'users.delete'], ['suspend', 'suspended', 'users.update']])('only the address: %s goes on, by the account id', async (action, outcome, call) => {
+        vendors.clear();
+        const leaver = await person('leaver');
+        const address = `new-${leaver.email}`;
+        let done = false;
+        vendors.state.onCall = async (method: string) => {
+          if (method !== 'transfers.get' || done) return;
+          done = true;
+          vendors.renameGoogle(vendors.google.get(leaver.googleId)!, address);
+          await world.db.query('UPDATE people SET email = $2 WHERE id = $1', [leaver.id, address]);
+          await world.db.query('UPDATE gw_synced_users SET email = $2 WHERE google_id = $1', [leaver.googleId, address]);
+        };
+        const res = await remove(leaver, { ...toReceiver(), action });
+        expect([done, res.status, res.body.outcome]).toEqual([true, 200, outcome]);
+        expect(changes()).toEqual([['transfers.insert', leaver.googleId], [call, leaver.googleId]]);
+      });
+
+      it('the pairing was revoked', async () => {
+        const id = (await world.db.query(`SELECT id FROM api_keys WHERE organization_id = $1 AND name = 'revoked'`, [org])).rows[0].id;
+        const res = await meanwhile(() => world.db.query('UPDATE api_keys SET revoked_at = now() WHERE id = $1', [id]), 'revoked');
+        expect([res.status, res.body.kind, res.body.revoked]).toEqual([403, 'revoked', true]);
+      });
+    });
+
+    it('what changed while the account was read once more right before its deletion: not deleted', async () => {
+      const { stopOffboardings, MADE_ACTIVE } = await import('../../lib/unfinished-offboardings.js');
+      const cases: [(p: TestPerson) => Promise<unknown>, string][] = [
+        [(p) => stopOffboardings(p.id, { reason: MADE_ACTIVE }), 'target_refused'],
+        [(p) => world.db.query('DELETE FROM platform_accounts WHERE person_id = $1', [p.id]), 'workspace_error'],
+      ];
+      for (const [change, kind] of cases) {
+        vendors.clear();
+        const leaver = await person('leaver');
+        let [listed, done] = [false, false];
+        vendors.state.onCall = async (method: string) => {
+          if (method === 'transfers.list') listed = true;
+          else if (method === 'users.get' && listed && !done) { done = true; await change(leaver); }
+        };
+        const res = await remove(leaver);
+        expect([done, res.body.kind, changes()]).toEqual([true, kind, []]);
+        expect(res.body.message).toMatch(/The account was not changed\.$/);
+        expect(await cached(leaver)).toBe(false);
+      }
+    });
+
+    it('Google never answers for the list: suspended within the time a request waits, however much of it is used', async () => {
+      for (const used of [0, 17_500]) {
+        vendors.clear();
+        const leaver = await person('leaver');
+        const now = Date.now;
+        let ahead = 0;
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + ahead);
+        vendors.state.onCall = async (method: string) => {
+          if (method === 'users.get') ahead = used;
+          if (method === 'transfers.list') await new Promise(() => undefined);
+        };
+        const began = now();
+        try {
+          const res = await remove(leaver);
+          expect([res.status, res.body.error]).toEqual([502, 'Account suspended, not deleted']);
+        } finally { clock.mockRestore(); }
+        expect(now() - began).toBeLessThan(used ? 4_500 : 12_000);
       }
     });
 
@@ -145,12 +315,15 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
     });
 
     /** The clock moves by `step` ms each time Google is asked how the transfer goes. */
-    async function asked(step: number, complete: number) {
+    async function asked(step: number, complete: number, before = 0) {
       const leaver = await person('leaver');
       const now = Date.now;
       let [ahead, looks] = [0, 0];
       const clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + ahead);
       process.env['HELIOS_TRANSFER_POLL_WINDOW_MS'] = '120000';
+      // The first read and the request for the transfer take `before` ms each.
+      const slow = new Set(['users.get', 'transfers.insert']);
+      vendors.state.onCall = async (method: string) => { if (slow.delete(method)) ahead += before; };
       vendors.state.transferStatus = () => { ahead += step; return vendors.transferThrough(++looks < complete ? 'inProgress' : 'completed'); };
       try {
         const res = await remove(leaver, toReceiver());
@@ -166,6 +339,8 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       expect(never.status).toBe(502);
       expect(never.waited).toBeGreaterThan(10_000);
       expect(never.waited).toBeLessThanOrEqual(20_000);
+      // Counted from the request, not from the transfer.
+      expect((await asked(5000, Infinity, 9000)).waited).toBeLessThanOrEqual(24_000);
     });
   });
 
@@ -195,6 +370,21 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
       await world.db.query(`DELETE FROM account_roles ar USING roles r WHERE ar.role_id = r.id AND r.organization_id = $1
         AND core_account_holds_owner(ar.account_id) AND ar.account_id <> $2`, [org, world.owner.id]);
       await refused(await remove(world.owner, {}, 'owner'), world.owner.email);
+    });
+
+    it('a pairing whose maker is suspended or removed: refused for a person in Helios, and the reply says what to do', async () => {
+      const { suspendAccount } = await import('../../lib/accounts.js');
+      const id = world.admin.id;
+      const leaver = await person('leaver');
+      for (const [off, on] of [[() => suspendAccount(id, null, 'stand-in'), 'SELECT helios_reinstate_account($1, false)'],
+        [() => world.db.query(`SELECT helios_delete_person($1, NULL, 'stand-in')`, [id]), 'SELECT helios_restore_person($1, NULL)']] as const) {
+        await off();
+        const res = await remove(leaver, {}, 'admin');
+        await refused(res, leaver.email);
+        expect(res.body.message).toMatch(/who made this pairing is suspended or no longer in Helios.*Make a new pairing in Helios\.$/);
+        await world.db.query(on, [id]);
+      }
+      expect((await remove(leaver, { action: 'suspend' }, 'admin')).status).toBe(200);
     });
 
     it('a pairing nobody made: refused for a person in Helios, allowed for an account that is nobody\'s here', async () => {
