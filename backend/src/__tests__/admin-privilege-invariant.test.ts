@@ -353,9 +353,9 @@ describe('creation: bulk import (BulkOperationsService.createUser)', () => {
 
 describe('elevation: POST /organization/admins/promote/:userId', () => {
   it('rejects a non-admin caller (403) and never touches the role column', async () => {
-    primeDb({ targetUser: { id: 'user-2', email: 'user-2@corp.test', role: 'user' } });
+    primeDb({ targetUser: { id: '10000000-0000-4000-8000-000000000002', email: '10000000-0000-4000-8000-000000000002@corp.test', role: 'user' } });
     const res = await request(buildApp())
-      .post('/organization/admins/promote/user-2')
+      .post('/organization/admins/promote/10000000-0000-4000-8000-000000000002')
       .set('Cookie', USER_TOKEN)
       .send({});
 
@@ -365,17 +365,17 @@ describe('elevation: POST /organization/admins/promote/:userId', () => {
 
   it('rejects an unauthenticated caller (401)', async () => {
     primeDb({});
-    const res = await request(buildApp()).post('/organization/admins/promote/user-2').send({});
+    const res = await request(buildApp()).post('/organization/admins/promote/10000000-0000-4000-8000-000000000002').send({});
     expect(res.status).toBe(401);
     expect(queriesMatching('INSERT INTO account_roles')).toHaveLength(0);
   });
 
   it('allows an admin caller and writes an audit record', async () => {
     primeDb({
-      targetUser: { id: 'user-2', email: 'user-2@corp.test', first_name: 'U', last_name: 'Two', role: 'admin' },
+      targetUser: { id: '10000000-0000-4000-8000-000000000002', email: '10000000-0000-4000-8000-000000000002@corp.test', first_name: 'U', last_name: 'Two', role: 'admin' },
     });
     const res = await request(buildApp())
-      .post('/organization/admins/promote/user-2')
+      .post('/organization/admins/promote/10000000-0000-4000-8000-000000000002')
       .set('Cookie', ADMIN_TOKEN)
       .send({});
 
@@ -383,24 +383,24 @@ describe('elevation: POST /organization/admins/promote/:userId', () => {
     // granted (core account_roles), by the admin who asked
     expect(committedMatching('INSERT INTO account_roles')).toHaveLength(1);
     const grant = mockQuery.mock.calls.find((c) => c[0].includes('INSERT INTO account_roles'));
-    expect(grant?.[1]).toEqual(['user-2', 'admin', 'admin-1']);
+    expect(grant?.[1]).toEqual(['10000000-0000-4000-8000-000000000002', 'admin', 'admin-1']);
     // AUDITED elevation: one required row in the audit log, nothing in the old table
-    expect(roleChanges('user-2')).toHaveLength(1);
+    expect(roleChanges('10000000-0000-4000-8000-000000000002')).toHaveLength(1);
     expect(queriesMatching('INSERT INTO audit_logs')).toHaveLength(0);
   });
 
   it('fails, and leaves the role unchanged, when the audit row cannot be written', async () => {
     primeDb({
-      targetUser: { id: 'user-2', email: 'user-2@corp.test', first_name: 'U', last_name: 'Two', role: 'admin' },
+      targetUser: { id: '10000000-0000-4000-8000-000000000002', email: '10000000-0000-4000-8000-000000000002@corp.test', first_name: 'U', last_name: 'Two', role: 'admin' },
     });
     auditLogRequired.mockRejectedValue(new Error('audit insert failed'));
     const res = await request(buildApp())
-      .post('/organization/admins/promote/user-2')
+      .post('/organization/admins/promote/10000000-0000-4000-8000-000000000002')
       .set('Cookie', ADMIN_TOKEN)
       .send({});
 
     expect(res.status).toBe(500);
-    expect(roleChanges('user-2')).toHaveLength(1);
+    expect(roleChanges('10000000-0000-4000-8000-000000000002')).toHaveLength(1);
     expect(queriesMatching('INSERT INTO account_roles')).toHaveLength(1);
     expect(committedMatching('INSERT INTO account_roles')).toHaveLength(0);
   });
@@ -408,9 +408,9 @@ describe('elevation: POST /organization/admins/promote/:userId', () => {
 
 describe('elevation cannot happen through the generic update route', () => {
   it('PUT /organization/users/:id rejects role=admin for a non-admin target (400)', async () => {
-    primeDb({ targetUser: { id: 'user-2', role: 'user' } });
+    primeDb({ targetUser: { id: '10000000-0000-4000-8000-000000000002', role: 'user' } });
     const res = await request(buildApp())
-      .put('/organization/users/user-2')
+      .put('/organization/users/10000000-0000-4000-8000-000000000002')
       .set('Cookie', ADMIN_TOKEN)
       .send({ role: 'admin' });
 
@@ -421,9 +421,9 @@ describe('elevation cannot happen through the generic update route', () => {
   });
 
   it('PUT /organization/users/:id is admin-gated (403 for non-admin)', async () => {
-    primeDb({ targetUser: { id: 'user-2', role: 'user' } });
+    primeDb({ targetUser: { id: '10000000-0000-4000-8000-000000000002', role: 'user' } });
     const res = await request(buildApp())
-      .put('/organization/users/user-2')
+      .put('/organization/users/10000000-0000-4000-8000-000000000002')
       .set('Cookie', USER_TOKEN)
       .send({ role: 'admin' });
 
@@ -440,11 +440,11 @@ describe('elevation cannot happen through the generic update route', () => {
 describe('last-admin guard', () => {
   it('DELETE /organization/users/:id refuses to delete the last admin', async () => {
     primeDb({
-      targetUser: { id: 'admin-2', email: 'admin-2@corp.test', role: 'admin', status: 'active' },
+      targetUser: { id: 'a0000000-0000-4000-8000-000000000002', email: 'a0000000-0000-4000-8000-000000000002@corp.test', role: 'admin', status: 'active' },
       otherActiveAdmins: 0,
     });
     const res = await request(buildApp())
-      .delete('/organization/users/admin-2')
+      .delete('/organization/users/a0000000-0000-4000-8000-000000000002')
       .set('Cookie', ADMIN_TOKEN);
 
     expect(res.status).toBe(409);
@@ -454,11 +454,11 @@ describe('last-admin guard', () => {
 
   it('DELETE succeeds when another active admin remains', async () => {
     primeDb({
-      targetUser: { id: 'admin-2', email: 'admin-2@corp.test', role: 'admin', status: 'active' },
+      targetUser: { id: 'a0000000-0000-4000-8000-000000000002', email: 'a0000000-0000-4000-8000-000000000002@corp.test', role: 'admin', status: 'active' },
       otherActiveAdmins: 1,
     });
     const res = await request(buildApp())
-      .delete('/organization/users/admin-2')
+      .delete('/organization/users/a0000000-0000-4000-8000-000000000002')
       .set('Cookie', ADMIN_TOKEN);
 
     expect(res.status).toBe(200);
@@ -467,11 +467,11 @@ describe('last-admin guard', () => {
 
   it('POST /organization/admins/demote/:id refuses to demote the last admin', async () => {
     primeDb({
-      targetUser: { id: 'admin-2', email: 'admin-2@corp.test', role: 'admin' },
+      targetUser: { id: 'a0000000-0000-4000-8000-000000000002', email: 'a0000000-0000-4000-8000-000000000002@corp.test', role: 'admin' },
       otherActiveAdmins: 0,
     });
     const res = await request(buildApp())
-      .post('/organization/admins/demote/admin-2')
+      .post('/organization/admins/demote/a0000000-0000-4000-8000-000000000002')
       .set('Cookie', ADMIN_TOKEN)
       .send({});
 
@@ -482,44 +482,44 @@ describe('last-admin guard', () => {
 
   it('demote succeeds (and is audited) when another active admin remains', async () => {
     primeDb({
-      targetUser: { id: 'admin-2', email: 'admin-2@corp.test', first_name: 'A', last_name: 'Two', role: 'user' },
+      targetUser: { id: 'a0000000-0000-4000-8000-000000000002', email: 'a0000000-0000-4000-8000-000000000002@corp.test', first_name: 'A', last_name: 'Two', role: 'user' },
       otherActiveAdmins: 1,
     });
     const res = await request(buildApp())
-      .post('/organization/admins/demote/admin-2')
+      .post('/organization/admins/demote/a0000000-0000-4000-8000-000000000002')
       .set('Cookie', ADMIN_TOKEN)
       .send({});
 
     expect(res.status).toBe(200);
     expect(committedMatching('DELETE FROM account_roles')).toHaveLength(1);
-    expect(roleChanges('admin-2')).toHaveLength(1);
+    expect(roleChanges('a0000000-0000-4000-8000-000000000002')).toHaveLength(1);
     expect(queriesMatching('INSERT INTO audit_logs')).toHaveLength(0);
   });
 
   it('demote fails, and leaves the role unchanged, when the audit row cannot be written', async () => {
     primeDb({
-      targetUser: { id: 'admin-2', email: 'admin-2@corp.test', first_name: 'A', last_name: 'Two', role: 'user' },
+      targetUser: { id: 'a0000000-0000-4000-8000-000000000002', email: 'a0000000-0000-4000-8000-000000000002@corp.test', first_name: 'A', last_name: 'Two', role: 'user' },
       otherActiveAdmins: 1,
     });
     auditLogRequired.mockRejectedValue(new Error('audit insert failed'));
     const res = await request(buildApp())
-      .post('/organization/admins/demote/admin-2')
+      .post('/organization/admins/demote/a0000000-0000-4000-8000-000000000002')
       .set('Cookie', ADMIN_TOKEN)
       .send({});
 
     expect(res.status).toBe(500);
-    expect(roleChanges('admin-2')).toHaveLength(1);
+    expect(roleChanges('a0000000-0000-4000-8000-000000000002')).toHaveLength(1);
     expect(queriesMatching('DELETE FROM account_roles')).toHaveLength(1);
     expect(committedMatching('DELETE FROM account_roles')).toHaveLength(0);
   });
 
   it('PATCH /organization/users/:id/status refuses to suspend the last admin', async () => {
     primeDb({
-      targetUser: { id: 'admin-2', email: 'admin-2@corp.test', status: 'active', role: 'admin' },
+      targetUser: { id: 'a0000000-0000-4000-8000-000000000002', email: 'a0000000-0000-4000-8000-000000000002@corp.test', status: 'active', role: 'admin' },
       otherActiveAdmins: 0,
     });
     const res = await request(buildApp())
-      .patch('/organization/users/admin-2/status')
+      .patch('/organization/users/a0000000-0000-4000-8000-000000000002/status')
       .set('Cookie', ADMIN_TOKEN)
       .send({ status: 'suspended' });
 
@@ -530,11 +530,11 @@ describe('last-admin guard', () => {
 
   it('PUT /organization/users/:id refuses to demote the last admin via role change', async () => {
     primeDb({
-      targetUser: { id: 'admin-2', role: 'admin' },
+      targetUser: { id: 'a0000000-0000-4000-8000-000000000002', role: 'admin' },
       otherActiveAdmins: 0,
     });
     const res = await request(buildApp())
-      .put('/organization/users/admin-2')
+      .put('/organization/users/a0000000-0000-4000-8000-000000000002')
       .set('Cookie', ADMIN_TOKEN)
       .send({ role: 'user' });
 
@@ -544,11 +544,11 @@ describe('last-admin guard', () => {
 
   it('PUT /organization/users/:id refuses to deactivate the last admin', async () => {
     primeDb({
-      targetUser: { id: 'admin-2', role: 'admin' },
+      targetUser: { id: 'a0000000-0000-4000-8000-000000000002', role: 'admin' },
       otherActiveAdmins: 0,
     });
     const res = await request(buildApp())
-      .put('/organization/users/admin-2')
+      .put('/organization/users/a0000000-0000-4000-8000-000000000002')
       .set('Cookie', ADMIN_TOKEN)
       .send({ is_active: false });
 
@@ -559,8 +559,8 @@ describe('last-admin guard', () => {
   it('POST /organization/users/:id/block refuses to block the last admin', async () => {
     primeDb({
       targetUser: {
-        id: 'admin-2',
-        email: 'admin-2@corp.test',
+        id: 'a0000000-0000-4000-8000-000000000002',
+        email: 'a0000000-0000-4000-8000-000000000002@corp.test',
         first_name: 'A',
         last_name: 'Two',
         role: 'admin',
@@ -569,7 +569,7 @@ describe('last-admin guard', () => {
       otherActiveAdmins: 0,
     });
     const res = await request(buildApp())
-      .post('/organization/users/admin-2/block')
+      .post('/organization/users/a0000000-0000-4000-8000-000000000002/block')
       .set('Cookie', ADMIN_TOKEN)
       .send({ reason: 'test' });
 
@@ -580,12 +580,12 @@ describe('last-admin guard', () => {
 
   it('bulk suspend refuses to suspend the last admin', async () => {
     primeDb({
-      targetUser: { id: 'admin-2', role: 'admin' },
+      targetUser: { id: 'a0000000-0000-4000-8000-000000000002', role: 'admin' },
       otherActiveAdmins: 0,
     });
     const service = new BulkOperationsService() as any;
     await expect(
-      service.suspendUser({ email: 'admin-2@corp.test' }, ORG_ID, 'admin-1')
+      service.suspendUser({ email: 'a0000000-0000-4000-8000-000000000002@corp.test' }, ORG_ID, 'admin-1')
     ).rejects.toThrow(/last administrator/i);
     expect(queriesMatching("status = 'suspended'")).toHaveLength(0);
   });

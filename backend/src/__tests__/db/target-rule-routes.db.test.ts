@@ -95,11 +95,11 @@ run('The target rule through the routes (real database)', () => {
     await db.close();
   });
 
-  it.each([
+  it.each<['get' | 'put' | 'patch' | 'delete' | 'post', string]>([
     ['get', ''], ['get', '/details'], ['get', '/snapshots'], ['get', '/activity'], ['get', '/groups'], ['get', '/google-license'], ['get', '/email-settings'],
     ['put', ''], ['put', '/role'], ['put', '/google-license'], ['patch', '/status'], ['patch', '/restore'], ['delete', ''], ['delete', '/google-license'],
     ['post', '/reset-password'], ['post', '/block'], ['post', '/transfer'], ['post', '/reassign-reports'], ['post', '/email-settings'],
-  ] as const)('%s /users/{person_id}%s takes a Helios id: an address, or no id, is refused as such', async (verb, rest) => {
+  ])('%s /users/{person_id}%s takes a Helios id: an address, or no id, is refused as such', async (verb, rest) => {
     const send = async (name: string) => {
       const res = await request(await app('organization.routes.js'))[verb](`/r/users/${encodeURIComponent(name)}${rest}`).set(as(ids.owner)).send({});
       return `${res.status} ${res.body.error?.code}`;
