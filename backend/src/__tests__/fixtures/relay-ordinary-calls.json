@@ -3623,6 +3623,12 @@
    "sent": [
     {
      "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
      "url": "https://gmail.googleapis.com/gmail/v1/users/member%40relay-TAG.example/settings/delegates",
      "subject": "member@relay-TAG.example",
      "scopes": "gmail.settings.basic gmail.settings.sharing"
@@ -3645,6 +3651,9 @@
      "target_id": "gmail/v1/users/member%40relay-TAG.example/settings/delegates",
      "target_name": "GET gmail/v1/users/member%40relay-TAG.example/settings/delegates as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 99,
      "impersonated_subject": "member@relay-TAG.example"
@@ -3759,6 +3768,12 @@
    "sent": [
     {
      "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
      "url": "https://gmail.googleapis.com/gmail/v1/users/member@relay-TAG.example/settings/delegates",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "gmail.settings.basic gmail.settings.sharing"
@@ -3780,6 +3795,9 @@
      "target_id": "gmail/v1/users/member@relay-TAG.example/settings/delegates",
      "target_name": "GET gmail/v1/users/member@relay-TAG.example/settings/delegates",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 97
     }
@@ -3957,6 +3975,12 @@
    "sent": [
     {
      "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
      "url": "https://gmail.googleapis.com/gmail/v1/users/member@relay-TAG.example/labels",
      "subject": "member@relay-TAG.example",
      "scopes": "admin.directory.user admin.directory.group admin.directory.group.member admin.directory.orgunit admin.directory.domain"
@@ -3979,6 +4003,9 @@
      "target_id": "gmail/v1/users/member@relay-TAG.example/labels",
      "target_name": "GET gmail/v1/users/member@relay-TAG.example/labels as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 85,
      "impersonated_subject": "member@relay-TAG.example"
@@ -3994,6 +4021,12 @@
     "asked": "GET gmail/v1/users/member@relay-TAG.example/settings/filters"
    },
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
     {
      "method": "GET",
      "url": "https://gmail.googleapis.com/gmail/v1/users/member@relay-TAG.example/settings/filters",
@@ -4018,6 +4051,9 @@
      "target_id": "gmail/v1/users/member@relay-TAG.example/settings/filters",
      "target_name": "GET gmail/v1/users/member@relay-TAG.example/settings/filters as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 95,
      "impersonated_subject": "member@relay-TAG.example"
@@ -4090,6 +4126,12 @@
    "sent": [
     {
      "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/workspace-admin%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
      "url": "https://gmail.googleapis.com/gmail/v1/users/me/profile",
      "subject": "workspace-admin@relay-TAG.example",
      "scopes": "admin.directory.user admin.directory.group admin.directory.group.member admin.directory.orgunit admin.directory.domain"
@@ -4111,6 +4153,9 @@
      "target_id": "gmail/v1/users/me/profile",
      "target_name": "GET gmail/v1/users/me/profile",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000004"
+     ],
      "status_code": 200,
      "response_bytes": 59
     }
@@ -4125,6 +4170,12 @@
     "asked": "GET calendar/v3/users/me/calendarList"
    },
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
     {
      "method": "GET",
      "url": "https://www.googleapis.com/calendar/v3/users/me/calendarList",
@@ -4149,6 +4200,9 @@
      "target_id": "calendar/v3/users/me/calendarList",
      "target_name": "GET calendar/v3/users/me/calendarList as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 67,
      "impersonated_subject": "member@relay-TAG.example"
@@ -4163,6 +4217,12 @@
     "asked": "GET calendar/v3/users/me/calendarList"
    },
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/workspace-admin%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
     {
      "method": "GET",
      "url": "https://www.googleapis.com/calendar/v3/users/me/calendarList",
@@ -4186,6 +4246,9 @@
      "target_id": "calendar/v3/users/me/calendarList",
      "target_name": "GET calendar/v3/users/me/calendarList",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000004"
+     ],
      "status_code": 200,
      "response_bytes": 67
     }
@@ -4200,6 +4263,12 @@
     "asked": "GET calendar/v3/calendars/member%40relay-TAG.example/acl"
    },
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
     {
      "method": "GET",
      "url": "https://www.googleapis.com/calendar/v3/calendars/member%40relay-TAG.example/acl",
@@ -4224,6 +4293,9 @@
      "target_id": "calendar/v3/calendars/member%40relay-TAG.example/acl",
      "target_name": "GET calendar/v3/calendars/member%40relay-TAG.example/acl as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 91,
      "impersonated_subject": "member@relay-TAG.example"
@@ -4347,6 +4419,12 @@
    "sent": [
     {
      "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
      "url": "https://www.googleapis.com/calendar/v3/calendars/member%40relay-TAG.example/events?timeMin=2026-12-30T00:00:00Z&singleEvents=true",
      "subject": "member@relay-TAG.example",
      "scopes": "calendar"
@@ -4372,6 +4450,9 @@
      "target_id": "calendar/v3/calendars/member%40relay-TAG.example/events",
      "target_name": "GET calendar/v3/calendars/member%40relay-TAG.example/events as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 94,
      "impersonated_subject": "member@relay-TAG.example"
@@ -4486,6 +4567,12 @@
    "sent": [
     {
      "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
      "url": "https://www.googleapis.com/drive/v3/files?q=%27member%40relay-TAG.example%27+in+owners&pageSize=100",
      "subject": "member@relay-TAG.example",
      "scopes": "drive.readonly"
@@ -4511,6 +4598,9 @@
      "target_id": "drive/v3/files",
      "target_name": "GET drive/v3/files as member@relay-TAG.example",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
      "status_code": 200,
      "response_bytes": 48,
      "impersonated_subject": "member@relay-TAG.example"
@@ -4525,6 +4615,12 @@
     "asked": "GET drive/v3/files"
    },
    "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/workspace-admin%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
     {
      "method": "GET",
      "url": "https://www.googleapis.com/drive/v3/files?pageSize=10",
@@ -4550,8 +4646,739 @@
      "target_id": "drive/v3/files",
      "target_name": "GET drive/v3/files",
      "outcome": "success",
+     "account_ids": [
+      "100000000000000000004"
+     ],
      "status_code": 200,
      "response_bytes": 48
+    }
+   ]
+  },
+  {
+   "call": "google GET calendar/v3/calendars/{member%}/events?maxResults=50",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET calendar/v3/calendars/member%40relay-TAG.example/events"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/calendar/v3/calendars/member%40relay-TAG.example/events?maxResults=50",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "calendar"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "calendar/v3/calendars/member%40relay-TAG.example/events",
+     "target_name": "GET calendar/v3/calendars/member%40relay-TAG.example/events",
+     "outcome": "success",
+     "body": {},
+     "path": "calendar/v3/calendars/member%40relay-TAG.example/events",
+     "query": {
+      "maxResults": "50"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "calendar/v3/calendars/member%40relay-TAG.example/events",
+     "target_name": "GET calendar/v3/calendars/member%40relay-TAG.example/events",
+     "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
+     "status_code": 200,
+     "response_bytes": 94
+    }
+   ]
+  },
+  {
+   "call": "google GET calendar/v3/calendars/{unsynced%}/events",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET calendar/v3/calendars/unsynced%40relay-TAG.example/events"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/unsynced%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/calendar/v3/calendars/unsynced%40relay-TAG.example/events",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "calendar"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "calendar/v3/calendars/unsynced%40relay-TAG.example/events",
+     "target_name": "GET calendar/v3/calendars/unsynced%40relay-TAG.example/events",
+     "outcome": "success",
+     "body": {},
+     "path": "calendar/v3/calendars/unsynced%40relay-TAG.example/events",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "calendar/v3/calendars/unsynced%40relay-TAG.example/events",
+     "target_name": "GET calendar/v3/calendars/unsynced%40relay-TAG.example/events",
+     "outcome": "success",
+     "account_ids": [
+      "100000000000000000006"
+     ],
+     "status_code": 200,
+     "response_bytes": 96
+    }
+   ]
+  },
+  {
+   "call": "google GET calendar/v3/calendars/primary/events",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET calendar/v3/calendars/primary/events"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/workspace-admin%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "calendar"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "calendar/v3/calendars/primary/events",
+     "target_name": "GET calendar/v3/calendars/primary/events",
+     "outcome": "success",
+     "body": {},
+     "path": "calendar/v3/calendars/primary/events",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "calendar/v3/calendars/primary/events",
+     "target_name": "GET calendar/v3/calendars/primary/events",
+     "outcome": "success",
+     "account_ids": [
+      "100000000000000000004"
+     ],
+     "status_code": 200,
+     "response_bytes": 70
+    }
+   ]
+  },
+  {
+   "call": "google GET calendar/v3/calendars/c_team%40group.calendar.google.com/events",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET calendar/v3/calendars/c_team%40group.calendar.google.com/events"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/calendar/v3/calendars/c_team%40group.calendar.google.com/events",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "calendar"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "calendar/v3/calendars/c_team%40group.calendar.google.com/events",
+     "target_name": "GET calendar/v3/calendars/c_team%40group.calendar.google.com/events",
+     "outcome": "success",
+     "body": {},
+     "path": "calendar/v3/calendars/c_team%40group.calendar.google.com/events",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "calendar/v3/calendars/c_team%40group.calendar.google.com/events",
+     "target_name": "GET calendar/v3/calendars/c_team%40group.calendar.google.com/events",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 97
+    }
+   ]
+  },
+  {
+   "call": "google GET calendar/v3/calendars/c_room%40resource.calendar.google.com/acl",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET calendar/v3/calendars/c_room%40resource.calendar.google.com/acl"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/calendar/v3/calendars/c_room%40resource.calendar.google.com/acl",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "calendar"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "calendar/v3/calendars/c_room%40resource.calendar.google.com/acl",
+     "target_name": "GET calendar/v3/calendars/c_room%40resource.calendar.google.com/acl",
+     "outcome": "success",
+     "body": {},
+     "path": "calendar/v3/calendars/c_room%40resource.calendar.google.com/acl",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "calendar/v3/calendars/c_room%40resource.calendar.google.com/acl",
+     "target_name": "GET calendar/v3/calendars/c_room%40resource.calendar.google.com/acl",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 97
+    }
+   ]
+  },
+  {
+   "call": "google GET calendar/v3/calendars/en.canadian%23holiday%40group.v.calendar.google.com/events",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET calendar/v3/calendars/en.canadian%23holiday%40group.v.calendar.google.com/events"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/calendar/v3/calendars/en.canadian%23holiday%40group.v.calendar.google.com/events",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "calendar"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "calendar/v3/calendars/en.canadian%23holiday%40group.v.calendar.google.com/events",
+     "target_name": "GET calendar/v3/calendars/en.canadian%23holiday%40group.v.calendar.google.com/events",
+     "outcome": "success",
+     "body": {},
+     "path": "calendar/v3/calendars/en.canadian%23holiday%40group.v.calendar.google.com/events",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "calendar/v3/calendars/en.canadian%23holiday%40group.v.calendar.google.com/events",
+     "target_name": "GET calendar/v3/calendars/en.canadian%23holiday%40group.v.calendar.google.com/events",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 114
+    }
+   ]
+  },
+  {
+   "call": "google GET calendar/v3/colors",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET calendar/v3/colors"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/calendar/v3/colors",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "calendar"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "calendar/v3/colors",
+     "target_name": "GET calendar/v3/colors",
+     "outcome": "success",
+     "body": {},
+     "path": "calendar/v3/colors",
+     "query": {},
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "calendar/v3/colors",
+     "target_name": "GET calendar/v3/colors",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 52
+    }
+   ]
+  },
+  {
+   "call": "google POST calendar/v3/freeBusy",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "POST calendar/v3/freeBusy"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "POST",
+     "url": "https://www.googleapis.com/calendar/v3/freeBusy",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "calendar",
+     "body": {
+      "timeMin": "2026-12-30T00:00:00Z",
+      "timeMax": "2026-12-31T00:00:00Z",
+      "items": [
+       {
+        "id": "member@relay-TAG.example"
+       },
+       {
+        "id": "c_room@resource.calendar.google.com"
+       }
+      ]
+     }
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.post.requested",
+     "target_id": "calendar/v3/freeBusy",
+     "target_name": "POST calendar/v3/freeBusy",
+     "outcome": "success",
+     "body": {
+      "items": [
+       {
+        "id": "member@relay-TAG.example"
+       },
+       {
+        "id": "c_room@resource.calendar.google.com"
+       }
+      ],
+      "timeMax": "2026-12-31T00:00:00Z",
+      "timeMin": "2026-12-30T00:00:00Z"
+     },
+     "path": "calendar/v3/freeBusy",
+     "query": {},
+     "method": "POST"
+    },
+    {
+     "action": "google_api.post",
+     "target_id": "calendar/v3/freeBusy",
+     "target_name": "POST calendar/v3/freeBusy",
+     "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
+     "status_code": 200,
+     "response_bytes": 55
+    }
+   ]
+  },
+  {
+   "call": "google GET drive/v3/files/file-1?fields=id,name,owners",
+   "as": "{member}",
+   "status": 200,
+   "body": {
+    "id": "file-1",
+    "owners": [
+     {
+      "emailAddress": "member@relay-TAG.example"
+     }
+    ]
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/file-1?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "subject": "member@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/file-1?fields=id,name,owners",
+     "subject": "member@relay-TAG.example",
+     "scopes": "drive.readonly"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "drive/v3/files/file-1",
+     "target_name": "GET drive/v3/files/file-1 as member@relay-TAG.example",
+     "outcome": "success",
+     "body": {},
+     "path": "drive/v3/files/file-1",
+     "query": {
+      "fields": "id,name,owners"
+     },
+     "method": "GET",
+     "impersonated_subject": "member@relay-TAG.example"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "drive/v3/files/file-1",
+     "target_name": "GET drive/v3/files/file-1 as member@relay-TAG.example",
+     "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
+     "status_code": 200,
+     "response_bytes": 75,
+     "impersonated_subject": "member@relay-TAG.example"
+    }
+   ]
+  },
+  {
+   "call": "google GET drive/v3/files/file-1/permissions?fields=*",
+   "as": "{member}",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET drive/v3/files/file-1/permissions"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/file-1?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "subject": "member@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
+    {
+     "method": "GET",
+     "url": "https://admin.googleapis.com/admin/directory/v1/users/member%40relay-TAG.example?projection=basic",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "admin.directory.user"
+    },
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/file-1/permissions?fields=*",
+     "subject": "member@relay-TAG.example",
+     "scopes": "drive.readonly"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "drive/v3/files/file-1/permissions",
+     "target_name": "GET drive/v3/files/file-1/permissions as member@relay-TAG.example",
+     "outcome": "success",
+     "body": {},
+     "path": "drive/v3/files/file-1/permissions",
+     "query": {
+      "fields": "*"
+     },
+     "method": "GET",
+     "impersonated_subject": "member@relay-TAG.example"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "drive/v3/files/file-1/permissions",
+     "target_name": "GET drive/v3/files/file-1/permissions as member@relay-TAG.example",
+     "outcome": "success",
+     "account_ids": [
+      "100000000000000000003"
+     ],
+     "status_code": 200,
+     "response_bytes": 67,
+     "impersonated_subject": "member@relay-TAG.example"
+    }
+   ]
+  },
+  {
+   "call": "google GET drive/v3/files/file-3/permissions?supportsAllDrives=true",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET drive/v3/files/file-3/permissions"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/file-3?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/file-3/permissions?supportsAllDrives=true",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "drive/v3/files/file-3/permissions",
+     "target_name": "GET drive/v3/files/file-3/permissions",
+     "outcome": "success",
+     "body": {},
+     "path": "drive/v3/files/file-3/permissions",
+     "query": {
+      "supportsAllDrives": "true"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "drive/v3/files/file-3/permissions",
+     "target_name": "GET drive/v3/files/file-3/permissions",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 67
+    }
+   ]
+  },
+  {
+   "call": "google GET drive/v3/files/drive-1/permissions?useDomainAdminAccess=true&supportsAllDrives=true",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET drive/v3/files/drive-1/permissions"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/drive-1?supportsAllDrives=true&fields=id,driveId,owners(emailAddress)",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/drives/drive-1?useDomainAdminAccess=true&fields=id",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files/drive-1/permissions?useDomainAdminAccess=true&supportsAllDrives=true",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "drive/v3/files/drive-1/permissions",
+     "target_name": "GET drive/v3/files/drive-1/permissions",
+     "outcome": "success",
+     "body": {},
+     "path": "drive/v3/files/drive-1/permissions",
+     "query": {
+      "supportsAllDrives": "true",
+      "useDomainAdminAccess": "true"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "drive/v3/files/drive-1/permissions",
+     "target_name": "GET drive/v3/files/drive-1/permissions",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 68
+    }
+   ]
+  },
+  {
+   "call": "google GET drive/v3/files?corpora=drive&driveId=drive-1&includeItemsFromAllDrives=true&supportsAllDrives=true",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET drive/v3/files"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/drives/drive-1?useDomainAdminAccess=true&fields=id",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/files?corpora=drive&driveId=drive-1&includeItemsFromAllDrives=true&supportsAllDrives=true",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "drive/v3/files",
+     "target_name": "GET drive/v3/files",
+     "outcome": "success",
+     "body": {},
+     "path": "drive/v3/files",
+     "query": {
+      "corpora": "drive",
+      "driveId": "drive-1",
+      "supportsAllDrives": "true",
+      "includeItemsFromAllDrives": "true"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "drive/v3/files",
+     "target_name": "GET drive/v3/files",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 48
+    }
+   ]
+  },
+  {
+   "call": "google GET drive/v3/changes/startPageToken?driveId=drive-1&supportsAllDrives=true",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET drive/v3/changes/startPageToken"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/drives/drive-1?useDomainAdminAccess=true&fields=id",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    },
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/changes/startPageToken?driveId=drive-1&supportsAllDrives=true",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "drive/v3/changes/startPageToken",
+     "target_name": "GET drive/v3/changes/startPageToken",
+     "outcome": "success",
+     "body": {},
+     "path": "drive/v3/changes/startPageToken",
+     "query": {
+      "driveId": "drive-1",
+      "supportsAllDrives": "true"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "drive/v3/changes/startPageToken",
+     "target_name": "GET drive/v3/changes/startPageToken",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 65
+    }
+   ]
+  },
+  {
+   "call": "google GET drive/v3/drives?useDomainAdminAccess=true&pageSize=100",
+   "status": 200,
+   "body": {
+    "kind": "stand-in",
+    "asked": "GET drive/v3/drives"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/drives?useDomainAdminAccess=true&pageSize=100",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "drive/v3/drives",
+     "target_name": "GET drive/v3/drives",
+     "outcome": "success",
+     "body": {},
+     "path": "drive/v3/drives",
+     "query": {
+      "pageSize": "100",
+      "useDomainAdminAccess": "true"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "drive/v3/drives",
+     "target_name": "GET drive/v3/drives",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 49
+    }
+   ]
+  },
+  {
+   "call": "google GET drive/v3/drives/drive-1?useDomainAdminAccess=true",
+   "status": 200,
+   "body": {
+    "id": "drive-1"
+   },
+   "sent": [
+    {
+     "method": "GET",
+     "url": "https://www.googleapis.com/drive/v3/drives/drive-1?useDomainAdminAccess=true",
+     "subject": "workspace-admin@relay-TAG.example",
+     "scopes": "drive.readonly"
+    }
+   ],
+   "audit": [
+    {
+     "action": "google_api.get.requested",
+     "target_id": "drive/v3/drives/drive-1",
+     "target_name": "GET drive/v3/drives/drive-1",
+     "outcome": "success",
+     "body": {},
+     "path": "drive/v3/drives/drive-1",
+     "query": {
+      "useDomainAdminAccess": "true"
+     },
+     "method": "GET"
+    },
+    {
+     "action": "google_api.get",
+     "target_id": "drive/v3/drives/drive-1",
+     "target_name": "GET drive/v3/drives/drive-1",
+     "outcome": "success",
+     "status_code": 200,
+     "response_bytes": 16
     }
    ]
   },

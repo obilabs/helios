@@ -169,9 +169,11 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     transfers, licences, group members, roles, devices, Teams members and
     notifications too. It covers reads of backup codes, app passwords,
     connected apps and sign-in methods.
-  - A Gmail call for `me`, and a change in Calendar or Drive, without
-    `X-Impersonate-User` acts as the account Helios connects to Google with.
-    When that account belongs to an owner, only an owner can make it.
+  - A Gmail call for `me`, a Calendar call for `primary` or `users/me`, and a
+    Drive call, without `X-Impersonate-User`, act as the account Helios connects
+    to Google with. When that account belongs to an owner, only an owner can make
+    them. A script of another administrator names the person instead: with
+    `X-Impersonate-User`, or in the path for Gmail and Calendar.
   - Microsoft files and sites: a change in a drive, or a copy or move to one
     (`parentReference`), is read as its owner's when it is someone's OneDrive. Use
     `/sites/{id}` rather than `/sites/{host}:/{path}`, and
@@ -187,10 +189,16 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     run a directory sync, or use the id. Nothing was changed in either case.
   - One call names at most 200 accounts, Microsoft's own limit for adding Teams
     members. Send a longer list in several calls; more answers 400 `refused_shape`.
+  - Google reads of a person's mail, calendar (events, sharing and free/busy
+    times) and files follow the same rule: an owner's are for an owner. A file
+    read by its id is its owner's, whoever it is shared with. Read as before:
+    shared drives and what is in them (for a list, send `corpora=drive` and
+    `driveId`), shared calendars, rooms and holidays, and the directory. A calendar
+    is named by its address or `primary`.
   - Microsoft reads of a person's mail, calendar, contacts, chats, tasks,
-    notebooks and files follow the same rule as Gmail: an owner's are for an
-    owner. A drive, a OneDrive site, a sharing link or a chat is read first to see
-    whose it is. When Microsoft does not say, as in `POST /search/query` over mail
+    notebooks and files follow it too. A drive, a OneDrive site, a
+    sharing link or a chat is read first to see whose it is. When
+    Microsoft does not say, as in `POST /search/query` over mail
     or files, only an owner can make the call. Profiles, groups, licences and
     sign-in activity, group and Teams content, shared mailboxes and SharePoint
     sites are read as before.
@@ -207,6 +215,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - A relayed Microsoft read of a few fields (`$select=id`) no longer empties the
     other fields in Helios's copy, and a list beneath a person (messages, groups)
     is no longer kept as people.
+  - A query or a body with the character U+0000 answers 400 `refused_shape`.
 - **A person's email address changes together with their Google Workspace and
   Microsoft 365 accounts**, in Edit User or with the new
   `PUT /organization/users/{person_id}/email` (`{ email }`). The accounts change
@@ -244,7 +253,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     Microsoft, also when an account is restored under a new name, a guest is
     made a member, or a guest is invited again at another address. The account
     is read first: a call that repeats the address it has at Google or Microsoft
-    goes on, and so does one for an account that is nobody's in Helios.
+    goes on, and so does one for an account that is nobody's in Helios. For the
+    account Helios connects to Google with, that takes an owner.
   - For an hour after an account's change is confirmed, a directory sync that still
     lists its old address keeps the new one. A rename back made in the vendor's own
     console within that hour reaches Helios with the first sync after it.
