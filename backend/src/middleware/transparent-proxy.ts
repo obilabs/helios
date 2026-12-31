@@ -359,7 +359,8 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
       vendor: {
         source: 'google_workspace',
         read: async (path, query) => readFromGoogle(path, query,
-          await tokenFor(googleScopesForPath('GET', path).scopes, googleCreds.admin_email)),
+          // A file is looked up as the account the call is made as: another may not see it.
+          await tokenFor(googleScopesForPath('GET', path).scopes, (path.startsWith('drive/v3/files/') && impersonateSubject) || googleCreds.admin_email)),
         google: {
           adminEmail: googleCreds.admin_email || '',
           actingAs: impersonateSubject,

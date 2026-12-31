@@ -40,6 +40,8 @@ export interface Belongs {
   nobodys?: (read: Read) => boolean | undefined;
   /** Where the answer leads to what says whose it is: that, to be read next. */
   next?: (read: Read) => { path: string; of: Belongs } | undefined;
+  /** Where to look when the vendor does not have it there. */
+  elsewhere?: { path: string; of: Belongs };
   /** Said when it is not known whose it is: then only an owner may. Without it such a thing is nobody's. */
   ownersOnly?: string;
 }
@@ -126,6 +128,16 @@ const OF_A_CHROMEBOOK: Belongs = {
     return /^[^\s@]+@[^\s@]+$/.test(noted) ? [noted] : latest ? [String(latest)] : [];
   },
 };
+/** A shared drive is nobody's own. An administrator of the workspace can look at each of them. */
+export const OF_A_SHARED_DRIVE: Belongs = { query: { useDomainAdminAccess: 'true', fields: 'id' }, nobodys: (drive) => (drive['id'] ? true : undefined) };
+/** A file in Google Drive: in a shared drive, or its owner's. As an administrator, a call can give a shared drive's id for the file's. */
+export const ofAFile = (id: string, asAdministrator: boolean): Belongs => ({
+  at: () => `drive/v3/files/${encodeURIComponent(id)}`,
+  query: { supportsAllDrives: 'true', fields: 'id,driveId,owners(emailAddress)' },
+  nobodys: (file) => !!file['driveId'],
+  holds: ['owners[].emailAddress'],
+  ...(asAdministrator ? { elsewhere: { path: `drive/v3/drives/${encodeURIComponent(id)}`, of: OF_A_SHARED_DRIVE } } : {}),
+});
 const OF_AN_INTUNE_DEVICE: Belongs = { holds: ['userId', 'userPrincipalName'] };
 
 /** Said for a change whose path is not on the list. */
@@ -157,7 +169,7 @@ export const GOOGLE_FAMILIES: RelayFamily[] = [
   { path: `${CUSTOMER}/devices/mobile/{entity}/**`, holds: ['email'] },
   { path: `${CUSTOMER}/roles/**` },
   { path: `${CUSTOMER}/roleassignments`, body: ['assignedTo'], required: true },
-  { path: `${CUSTOMER}/roleassignments/{entity}`, holds: ['assignedTo'] },
+  { path: `${CUSTOMER}/roleassignments/{entity}`, body: ['assignedTo'], holds: ['assignedTo'] },
   { path: 'admin/directory_v1/channels/stop' },
   { path: 'admin/reports_v1/channels/stop' },
   { path: 'admin/reports/v1/activity/users/{any}/applications/{any}/watch' },
@@ -170,9 +182,10 @@ export const GOOGLE_FAMILIES: RelayFamily[] = [
   { path: 'gmail/v1/users/{user}/**', reads: true, asSubject: true },
   { path: 'upload/gmail/v1/users/{user}/messages|drafts/**', asSubject: true },
   { path: 'calendar/v3/calendars', asSubject: true },
-  { path: 'calendar/v3/calendars/{calendar}/**', asSubject: true },
-  { path: 'calendar/v3/users/{user}/**', asSubject: true },
-  { path: 'calendar/v3/freeBusy' }, // a read, though it is a POST
+  { path: 'calendar/v3/calendars/{calendar}/**', reads: true, asSubject: true },
+  { path: 'calendar/v3/users/{user}/**', reads: true, asSubject: true },
+  { path: 'calendar/v3/colors' },
+  { path: 'calendar/v3/freeBusy', body: ['items[].id'] }, // a read, though it is a POST
   { path: 'calendar/v3/channels/stop', asSubject: true },
   { path: 'drive/v2|v3/**', asSubject: true },
   // Group settings, in both spellings the relay has been called with
@@ -259,7 +272,7 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'directoryRoles/{any}/members/{member}/$ref' },
   { path: 'directoryRoles/{any}/scopedMembers', body: ['roleMemberInfo.id'], required: true },
   { path: 'roleManagement/directory/roleAssignments|roleAssignmentScheduleRequests|roleEligibilityScheduleRequests', body: ['principalId'], required: true },
-  { path: 'roleManagement/directory/roleAssignments/{entity}', holds: ['principalId'] },
+  { path: 'roleManagement/directory/roleAssignments/{entity}', body: ['principalId'], holds: ['principalId'] },
   { path: 'roleManagement/directory/roleDefinitions/**' },
   { path: 'roleManagement/**', refused: IN_ENTRA },
   { path: 'scopedRoleMemberships/{entity}', holds: ['roleMemberInfo.id'] },
@@ -287,7 +300,7 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'devices/{any}/registeredOwners|registeredUsers/{member}/$ref' },
   { path: 'devices/{any}/extensions/**' },
   { path: 'servicePrincipals/{any}/appRoleAssignedTo|appRoleAssignments', body: ['principalId'], required: true },
-  { path: 'servicePrincipals/{any}/appRoleAssignedTo|appRoleAssignments/{entity}', holds: ['principalId'] },
+  { path: 'servicePrincipals/{any}/appRoleAssignedTo|appRoleAssignments/{entity}', body: ['principalId'], holds: ['principalId'] },
   { path: 'applications/{any}/addPassword|removePassword|addKey|removeKey|extensionProperties|federatedIdentityCredentials|logo|restore|setVerifiedPublisher|unsetVerifiedPublisher/**' },
   { path: 'servicePrincipals/{any}/addPassword|removePassword|addKey|removeKey|addTokenSigningCertificate|claimsMappingPolicies|tokenIssuancePolicies|tokenLifetimePolicies|homeRealmDiscoveryPolicies|delegatedPermissionClassifications/**' },
   { path: 'oauth2PermissionGrants', body: ['principalId'] },

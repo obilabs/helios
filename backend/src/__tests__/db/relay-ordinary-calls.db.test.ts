@@ -40,6 +40,9 @@ run('Ordinary calls through the relays (real database)', () => {
       .set(`devices/${device}/registeredOwners`, { value: [{ id: member.microsoft }] })
       .set(`devices(deviceId='${device}')/registeredOwners`, { value: [{ id: member.microsoft }] })
       .set('informationProtection/bitlocker/recoveryKeys/key-1', { id: 'key-1', deviceId: device })
+      .set('drive/v3/files/file-1', { id: 'file-1', owners: [{ emailAddress: member.email }] })
+      .set('drive/v3/files/file-3', { id: 'file-3', driveId: 'drive-1' })
+      .set('drive/v3/drives/drive-1', { id: 'drive-1' })
       .set('chats/chat-1/members', { value: [{ userId: member.microsoft }] })
       .set('sites/corp.example:/sites/sales', { id: 'team-site', webUrl: 'https://corp.example/sites/sales' })
       .set('sites/team-site/lists/list-1', { id: 'list-1' });

@@ -312,6 +312,19 @@ run('Relayed calls and the target rule (real database)', () => {
     });
   });
 
+  it('a role assignment given to someone else is judged as theirs too', async () => {
+    relay.vendors.files.set('roleManagement/directory/roleAssignments/as-2', { principalId: member.microsoft }).set('servicePrincipals/s1/appRoleAssignedTo/as-2', { principalId: member.microsoft })
+      .set(`${DIR}/customer/my_customer/roleassignments/78`, { assignedTo: member.google });
+    for (const call of [
+      (id: 'owner' | 'admin') => graph(admin, 'PATCH v1.0/roleManagement/directory/roleAssignments/as-2', { principalId: relay[id].microsoft }),
+      (id: 'owner' | 'admin') => graph(admin, 'PATCH v1.0/servicePrincipals/s1/appRoleAssignedTo/as-2', { principalId: relay[id].microsoft }),
+      (id: 'owner' | 'admin') => google(admin, `PATCH ${DIR}/customer/my_customer/roleassignments/78`, { assignedTo: relay[id].google }),
+    ]) {
+      expect(answer(await call('owner'))).toEqual([403, 'owner_only']);
+      expect((await call('admin')).status).toBeLessThan(300);
+    }
+  });
+
   describe('a call that names many accounts', () => {
     const many = (n: number, last?: string) => {
       const names = Array.from({ length: n }, (_, i) => relay.atVendors(`many-${n}-${i}`).upn);
@@ -335,6 +348,8 @@ run('Relayed calls and the target rule (real database)', () => {
     it('an owner among them is found; one that cannot be read stops the reading', async () => {
       const r = await add(many(30, msBoss));
       expect([answer(r), changes(r)]).toEqual([[403, 'owner_only'], []]);
+      const known = await add(many(12, owner.upn));
+      expect([answer(known), known.sent]).toEqual([[403, 'owner_only'], []]);
       relay.vendors.instead.push({ when: /^GET /, answer: { status: 500, data: {} } });
       const unread = await add(many(100));
       expect(answer(unread)).toEqual([502, 'lookup_failed']);
@@ -357,12 +372,87 @@ run('Relayed calls and the target rule (real database)', () => {
       expect([answer(r), r.sent]).toEqual([[403, 'owner_only'], []]);
       expect((await google(owner, call, call.startsWith('GET') ? undefined : {})).status).toBeLessThan(300);
     });
-    it('reads of files and calendars, and calls as someone else, go on', async () => {
-      expect((await google(admin, 'GET drive/v3/files')).status).toBe(200);
-      expect((await google(admin, 'GET calendar/v3/calendars/primary/events')).status).toBe(200);
+    it('calls as someone else go on', async () => {
       expect((await google(admin, 'POST drive/v3/files', {}, member.email)).status).toBe(200);
+      expect((await google(admin, 'GET drive/v3/files', undefined, member.email)).status).toBe(200);
       expect((await google(admin, 'POST calendar/v3/freeBusy', { items: [] })).status).toBe(200);
     });
+  });
+
+  describe('Google: a read of someone\'s mail, calendar and files', () => {
+    const file = (address: string) => ({ id: 'x', owners: [{ emailAddress: address }] });
+    beforeAll(() => {
+      relay.vendors.files.set('drive/v3/files/owners', file(boss)).set('drive/v3/files/members', file(colleague)).set('drive/v3/files/shared', { id: 'shared', driveId: 'team' })
+        .set('drive/v3/files/silent', { id: 'silent' }).set('drive/v3/drives/team', { id: 'team' });
+    });
+    const OF_THE_OWNER: Array<[string, () => [call: string, body?: object, as?: string]]> = [
+      ['messages', () => [`GET gmail/v1/users/${boss}/messages`]], ['messages, as them', () => ['GET gmail/v1/users/me/messages', undefined, boss]],
+      ['events', () => [`GET calendar/v3/calendars/${owner.email}/events`]], ['events under a name Helios has not read', () => [`GET calendar/v3/calendars/${encodeURIComponent(boss)}/events`]],
+      ['events by an id', () => [`GET calendar/v3/calendars/${owner.google}/events`]], ['events, as a colleague', () => [`GET calendar/v3/calendars/${boss}/events`, undefined, member.email]],
+      ['who may see a calendar', () => [`GET calendar/v3/calendars/${boss}/acl`]], ['calendar notifications', () => [`POST calendar/v3/calendars/${boss}/events/watch`, {}]],
+      ['when they are busy', () => ['POST calendar/v3/freeBusy', { items: [{ id: colleague }, { id: boss }] }]], ['files, as them', () => ['GET drive/v3/files', undefined, boss]],
+      ['a file', () => ['GET drive/v3/files/owners?alt=media']], ['a file, as a colleague', () => ['GET drive/v2/files/owners/permissions', undefined, member.email]],
+    ];
+    it.each(OF_THE_OWNER)('an owner\'s is for an owner: %s', async (_what, call) => {
+      const r = await google(admin, ...call());
+      expect(answer(r)).toEqual([403, 'owner_only']);
+      expect(last(r)).toMatchObject({ outcome: 'failure', status_code: 403, error: 'target-denied: owner_only' });
+      expect(r.sent.every((s) => s.method === 'GET' && /\/users\/[^/]+\?projection=basic$|\/drive\/v3\/files\/owners\?supportsAllDrives/.test(s.url))).toBe(true);
+      expect((await google(owner, ...call())).status).toBe(200);
+    });
+    const OWN = ['gmail/v1/users/me/messages', 'calendar/v3/calendars/primary/events', 'calendar/v3/users/me/calendarList', 'calendar/v3/users/me/settings', 'drive/v3/files', 'drive/v3/about?fields=user', 'drive/v3/changes?pageToken=1',
+      'drive/v2/files?corpora=user&driveId=team', 'drive/v3/files?driveId=team', 'drive/v3/files?corpora=drive&corpora=user&driveId=team', 'drive/v2/files?corpora=drive&corpus=DEFAULT&driveId=team', 'drive/v3/files/members', 'drive/v9/files'];
+    it.each(OWN)('of the account Helios connects with, when that is an owner\'s: %s', async (path) => {
+      await connectAs(owner.email);
+      const r = await google(admin, `GET ${path}`);
+      expect([answer(r), r.sent.filter((s) => !/supportsAllDrives/.test(s.url))]).toEqual([[403, 'owner_only'], []]);
+      expect(went(await google(owner, `GET ${path}`))).toEqual([`GET ${path.split('?')[0]}`]);
+      await connectAs(relay.connected.email);
+      expect((await google(admin, `GET ${path}`)).status).toBe(200);
+    });
+    it('and "primary" in a list of calendars is that account\'s', async () => {
+      await connectAs(owner.email);
+      expect(answer(await google(admin, 'POST calendar/v3/freeBusy', { items: [{ id: 'primary' }] }))).toEqual([403, 'owner_only']);
+    });
+    it('shared drives, shared calendars and rooms are read as before, whichever account Helios connects with', async () => {
+      await connectAs(owner.email);
+      for (const path of ['drive/v3/drives?useDomainAdminAccess=true', 'drive/v3/drives/team', 'drive/v2/teamdrives', 'calendar/v3/colors', 'calendar/v3/calendars/c_1@group.calendar.google.com/events', 'calendar/v3/calendars/c_1%40resource.calendar.google.com/events',
+        'calendar/v3/calendars/en.canadian%23holiday%40group.v.calendar.google.com/events', `${DIR}/users/${owner.google}`, `${DIR}/users/${boss}/aliases`, `${DIR}/users`]) {
+        expect(went(await google(admin, `GET ${path}`))).toEqual([`GET ${decodeURIComponent(path.split('?')[0]!)}`]);
+      }
+      for (const path of ['drive/v3/files/shared', 'drive/v3/files/shared/permissions?supportsAllDrives=true', 'drive/v3/files/team/permissions?useDomainAdminAccess=true', 'drive/v3/files?corpora=drive&driveId=team', 'drive/v3/changes?driveId=team&pageToken=1']) {
+        const r = await google(admin, `GET ${path}`);
+        expect([r.status, went(r).at(-1), r.sent[0]!.subject]).toEqual([200, `GET ${path.split('?')[0]}`, owner.email]);
+      }
+      expect(answer(await google(admin, 'GET drive/v3/files?corpora=drive&driveId=none'))[0]).toBe(404);
+    });
+    it('a colleague\'s, and what Google does not have, go on to Google', async () => {
+      const mail = await google(admin, `GET gmail/v1/users/${colleague}/messages`);
+      expect(went(mail)).toEqual([`GET ${DIR}/users/${colleague}`, `GET gmail/v1/users/${colleague}/messages`]);
+      expect((await google(admin, `GET calendar/v3/calendars/${colleague}/events`)).status).toBe(200);
+      expect((await google(admin, `GET calendar/v3/calendars/team@${relay.domain}/events`)).status).toBe(200);
+      const read = await google(admin, 'GET drive/v3/files/members', undefined, member.email);
+      expect([read.status, read.sent.filter((s) => s.url.includes('/drive/')).map((s) => s.subject)]).toEqual([200, [member.email, member.email]]);
+      const gone = await google(admin, 'GET drive/v3/files/none/permissions');
+      expect([gone.status, went(gone)]).toEqual([404, ['GET drive/v3/files/none']]);
+    });
+    it('nothing is read when it cannot be told whose it is', async () => {
+      expect(answer(await google(admin, 'GET drive/v3/files/silent'))).toEqual([502, 'lookup_failed']);
+      relay.vendors.instead.push({ when: /^GET .*\/users\/colleague/, answer: { status: 500, data: {} } });
+      const r = await google(admin, `GET calendar/v3/calendars/${colleague}/events`);
+      expect([answer(r), went(r)]).toEqual([[502, 'lookup_failed'], [`GET ${DIR}/users/${colleague}`]]);
+      expect(answer(await google(admin, 'GET calendar/v3/calendars/someone/events'))).toEqual([400, 'refused_shape']);
+    });
+  });
+
+  it('a character the database cannot keep is answered, and the call is on record', async () => {
+    for (const call of [() => google(admin, `GET ${DIR}/users?query=a%00b`), () => google(admin, `GET ${DIR}/users?%00=b`), () => google(admin, `PATCH ${DIR}/users/${member.google}`, { name: { givenName: 'a\0b' } }), () => graph(admin, 'GET v1.0/users?$filter=a%00')]) {
+      const r = await call();
+      expect([answer(r), r.sent]).toEqual([[400, 'refused_shape'], []]);
+      expect(last(r)).toMatchObject({ outcome: 'failure', status_code: 400 });
+    }
+    // The text \\u0000 is not that character.
+    expect((await google(admin, `GET ${DIR}/users?query=%5Cu0000`)).status).toBe(200);
   });
 
   describe('a file that is copied or moved', () => {
@@ -627,6 +717,22 @@ run('Relayed calls and the target rule (real database)', () => {
       expect([m.status, changes(m)]).toEqual([204, [`PATCH v1.0/users/${at.microsoft}`]]);
       const none = await google(admin, `PATCH ${DIR}/users/none@${relay.domain}`, { primaryEmail: fresh() });
       expect([none.status, changes(none)]).toEqual([404, []]);
+    });
+
+    it('the account Helios connects to Google with, when it is nobody\'s in Helios: only an owner', async () => {
+      const at = await other();
+      const alias = fresh();
+      relay.vendors.google.find((u) => u.id === at.google)!.aliases.push(alias);
+      for (const connected of [at.email, alias]) {
+        await connectAs(connected);
+        for (const key of [at.google, at.email]) {
+          const r = await google(admin, `PATCH ${DIR}/users/${key}`, { primaryEmail: fresh() });
+          expect([answer(r), changes(r), last(r).error]).toEqual([[403, 'owner_only'], [], 'target-denied: owner_only']);
+        }
+      }
+      expect((await google(admin, `PATCH ${DIR}/users/${at.google}`, { primaryEmail: at.email, orgUnitPath: '/' })).status).toBe(200);
+      const r = await google(owner, `PATCH ${DIR}/users/${at.google}`, { primaryEmail: fresh() });
+      expect([r.status, changes(r)]).toEqual([200, [`PATCH ${DIR}/users/${at.google}`]]);
     });
 
     it('an account that cannot be read is not given an address; an owner\'s is refused as an owner\'s', async () => {

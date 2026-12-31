@@ -16,8 +16,9 @@
  * says nothing about others, so another spelling is not passed on.
  */
 import { storedId } from '../lib/stored-id.js';
+import { asGoogleAccountId } from '../lib/vendor-account.js';
 import {
-  FAMILIES, LEADS_TO_PEOPLE, NOT_LISTED, OF_A_DRIVE, OF_A_SHARE, OF_A_SITE, PEOPLE_IN_BODY, SEARCHED_BY_ANYONE, THEIR_OWN,
+  FAMILIES, LEADS_TO_PEOPLE, NOT_LISTED, OF_A_DRIVE, OF_A_SHARE, OF_A_SHARED_DRIVE, OF_A_SITE, ofAFile, PEOPLE_IN_BODY, SEARCHED_BY_ANYONE, THEIR_OWN,
   type Belongs, type RelayFamily, type RelayProvider,
 } from './relay-families.js';
 
@@ -53,6 +54,8 @@ export interface RelayReading {
   things: Thing[];
   /** Why only an owner may make this call, whoever it is about, or null. */
   ownersOnly: string | null;
+  /** Google: a read of what the account Google acts as has, unless `things` finds it in a shared drive. */
+  ofSubject: boolean;
   /** The call takes the access of the account in the path away. */
   removesAccess: boolean;
   /** Google: the call takes the administrator role of the account in the path away. */
@@ -213,6 +216,13 @@ function lastPlace(segments: Segment[]): { end: number; of: Belongs } | null {
 const encodesPlainText = (raw: string) => /%(?:3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])/i.test(raw);
 
 /** Whether `text` can be the id or address of an account, read the same way by everyone. */
+/** A calendar's id is an address: someone's own, or the calendar's. */
+const isCalendarKey = (text: string): boolean => /^[^\s@%/\\?]+@[^\s@%/\\?]+$/.test(text) || asGoogleAccountId(text) === text;
+const CALENDAR_ID = 'Name a calendar by its id, which is an address, or as primary.';
+
+const hasNul = (value: unknown): boolean => (typeof value === 'string' ? value.includes('\0')
+  : !!value && typeof value === 'object' && Object.entries(value).some(([name, held]) => name.includes('\0') || hasNul(held)));
+
 function isAccountKey(provider: RelayProvider, text: string): boolean {
   if (!text || text !== text.trim() || /[\s\\/?;:,()<>"]/.test(text) || /%[0-9a-f]{2}/i.test(text)) return false;
   return provider === 'google' || !(text.startsWith('$') || /^microsoft\.graph\./i.test(text));
@@ -379,7 +389,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
   const changes = !READS.has(method);
 
   const reading: RelayReading = {
-    path: call.path, family: found?.family ?? null, changes, acts: changes, accounts: [], things: [], ownersOnly: null,
+    path: call.path, family: found?.family ?? null, changes, acts: changes, accounts: [], things: [], ownersOnly: null, ofSubject: false,
     removesAccess: false, removesAdmin: false, names: [], group: null, about: null, user: null, member: null, refused: null,
   };
   const refuse = (message: string) => { reading.refused ??= message; };
@@ -406,6 +416,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
   if (!sentAsWritten(reading.path)) return { ok: false, message: PLAIN_PATH };
 
   // How the call is made, whatever it is about.
+  if (hasNul(call.query) || hasNul(body)) return { ok: false, message: 'The query and the body cannot contain the character U+0000.' };
   for (const name of Object.keys(call.headers ?? {})) {
     if (/^x-(http-)?method(-override)?$/i.test(name)) refuse('A method given in a header is not passed on. Send the call with that method.');
   }
@@ -419,6 +430,19 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
 
   if (!changes) {
     if (family?.secret) reading.acts = true;
+    if (provider === 'google' && /^(gmail|calendar|drive)$/.test(segments[0]?.text ?? '')) {
+      // Someone's mail, calendars and files. Without a name in the path they are the account's Google acts as.
+      reading.acts = family?.path !== 'calendar/v3/colors';
+      reading.ofSubject = reading.acts && !family?.reads;
+      const [, , kind, id] = family?.path.startsWith('drive/') ? segments.map(({ text }) => text) : [];
+      const only = (name: string) => query.filter(([key]) => key === name).map(([, value]) => value)[0];
+      const drive = only('driveId') ?? only('teamDriveId');
+      if (kind === 'drives' || kind === 'teamdrives') reading.acts = reading.ofSubject = false;
+      else if (kind === 'files' && id) reading.things.push({ path: reading.path, id, of: ofAFile(id, only('useDomainAdminAccess') === 'true') });
+      else if (typeof drive === 'string' && drive && (kind === 'changes' || (kind === 'files' && (only('corpora') === 'drive' || only('corpora') === 'teamDrive') && only('corpus') === undefined))) {
+        reading.things.push({ path: `drive/v3/drives/${encodeURIComponent(drive)}`, id: drive, of: OF_A_SHARED_DRIVE });
+      }
+    }
     if (provider === 'microsoft') {
       const expanded = query.filter(([name]) => /^\$?expand$/i.test(name)).map(([, value]) => JSON.stringify(value)).join();
       const secret = /authentication|oauth2permissiongrants/i;
@@ -507,6 +531,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
       const kind = KIND_OF[name];
       if (!kind) continue;
       const self = provider === 'google' && (/^me$/i.test(text) || (kind === 'calendar' && /^primary$/i.test(text)));
+      if (!self && kind === 'calendar' && !isCalendarKey(text)) { refuse(CALENDAR_ID); continue; }
       if (!self && kind !== 'calendar' && !isAccountKey(provider, text)) { refuse('Name the account by its id or its address.'); continue; }
       reading.accounts.push({ key: self ? null : text, kind, ...(takesId ? { segment: at + (versioned ? 1 : 0) - (otherKey ? 1 : 0) } : {}) });
     }
@@ -528,6 +553,10 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
               const [, kind, id] = /^\/?(drives|sites)\/([^/?]+)/i.exec(value) ?? [];
               if (kind && id) reading.things.push({ path: `v1.0/${kind.toLowerCase()}/${id}`, id, of: /^drives$/i.test(kind) ? OF_A_DRIVE : OF_A_SITE });
               if (/^\/?(chats\b.*messages|communications\/onlineMeetings)/i.test(value)) reading.ownersOnly = NOT_WHOSE;
+            } else if (where === 'items[].id') {
+              if (/^primary$/i.test(value)) named.push({ key: null, kind: 'calendar' });
+              else if (isCalendarKey(value)) named.push({ key: value, kind: 'calendar' });
+              else throw new Refused(CALENDAR_ID);
             } else if (isAccountKey(provider, value)) {
               named.push({ key: plainKey(provider, value), kind });
             } else throw new Refused(`"${field}" must be the id or address of one account.`);

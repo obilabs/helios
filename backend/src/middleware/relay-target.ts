@@ -13,7 +13,7 @@
 import { checkProxyTargets, holdsOwner, linkedAccounts } from '../lib/account-guard.js';
 import { inParallel } from '../lib/in-parallel.js';
 import { asMicrosoftAccountId, readGoogleAccount, readGoogleAccountAt, asGoogleAccountId, readMicrosoftAccount } from '../lib/vendor-account.js';
-import { isAPersons, RELAYED_RENAME, renames, type AccountNames } from './relayed-rename.js';
+import { isAPersons, RELAYED_RENAME, RENAMES_THE_ADMIN, renames, type AccountNames } from './relayed-rename.js';
 import { fromGraphAccountNames, GRAPH_ACCOUNT_NAMES_SELECT } from '../lib/microsoft-graph-user.js';
 import { assertAccountIsNotTheAdmin } from '../services/admin-protection.js';
 import type { PlatformSource } from '../lib/person-store.js';
@@ -104,6 +104,8 @@ export async function decideRelayed(
   const member = reading.about === 'members' || reading.about === 'member' ? reading.accounts.find((a) => a.kind === 'member') : undefined;
   const typed = { ok: true as const, memberKey: member?.key ?? null, path: reading.path, body, userKeys: reading.user === null ? [] : [reading.user], accountIds: [] as string[] };
   if (!reading.acts) return typed;
+  // An owner may read anyone's, so there is nothing to find out.
+  if (!reading.changes && !reading.family?.secret && await holdsOwner(actor)) return typed;
 
   // Things that belong to people: whose they are.
   let ownersOnly = reading.ownersOnly;
@@ -116,6 +118,12 @@ export async function decideRelayed(
     // Its id is enough to find an account by.
     const byId = holders.names.filter((key) => (google ? asGoogleAccountId(key) : asMicrosoftAccountId(key)));
     for (const key of byId.length > 0 ? byId : holders.names) ask({ key, kind: 'member' });
+  }
+  // What is not in a shared drive is the account's Google acts as.
+  if (reading.ofSubject && !google?.actingAs && !(whose.length > 0 && whose.every((holders) => 'names' in holders && holders.names.length === 0))) {
+    const no = await refused([google?.adminEmail ?? ''], false);
+    if (no) return no;
+    ask({ key: null, kind: 'user' });
   }
   if (ownersOnly !== null && !(await holdsOwner(actor))) {
     return { ok: false, status: 403, code: 'owner_only', message: ownersOnly, reason: 'target-denied: owner_only' };
@@ -130,7 +138,7 @@ export async function decideRelayed(
   const isRemoved = (a: Asked) => !!google && (a.removesAccess || (reading.removesAdmin && a.account === reading.accounts[0]));
   const verb = reading.removesAdmin ? 'take the administrator role from' : 'suspend or delete';
   const isRenamed = (a: Asked) => reading.names.length > 0 && a.account === reading.accounts[0];
-  const toRead = asked.filter((a) => (a.account.kind !== 'calendar' || (a.key.includes('@') && !CALENDARS.test(a.key)))
+  const toRead = asked.filter((a) => (a.account.kind !== 'calendar' || !CALENDARS.test(a.key))
     && (isRemoved(a) || isRenamed(a) || !isKnown(a)));
   const connected = toRead.find((a) => isRemoved(a) && a.key.toLowerCase() === google!.adminEmail.toLowerCase());
   if (connected) return theAdmin(connected.key, [connected.key], google!.adminEmail, verb)!;
@@ -175,8 +183,13 @@ export async function decideRelayed(
   for (const { a, read } of found) {
     const no = isRemoved(a) ? theAdmin(read.id, read.addresses, google!.adminEmail, verb) : null;
     if (no) return no;
-    if (isRenamed(a) && renames(reading.names, read.names) && await isAPersons(organizationId, vendor.source, read.id)) {
-      return { ok: false, status: 409, code: 'use_person_email', message: RELAYED_RENAME, reason: 'use-person-email' };
+    if (isRenamed(a) && renames(reading.names, read.names)) {
+      if (await isAPersons(organizationId, vendor.source, read.id)) {
+        return { ok: false, status: 409, code: 'use_person_email', message: RELAYED_RENAME, reason: 'use-person-email' };
+      }
+      if (google && theAdmin(read.id, read.addresses, google.adminEmail, verb) && !(await holdsOwner(actor))) {
+        return { ok: false, status: 403, code: 'owner_only', message: RENAMES_THE_ADMIN, reason: 'target-denied: owner_only' };
+      }
     }
     ids.set(a.account, read.id);
     if (a.account.key !== null && a.account.key === reading.user) {
@@ -199,6 +212,7 @@ async function holdersOf(vendor: RelayVendor, path: string, of: Belongs, ownersO
   let answer: VendorAnswer;
   try { answer = await vendor.read(path, of.query); } catch { return { no: null, why: 'it did not answer' }; }
   if (answer.status === BUSY) return { no: answer, why: '' };
+  if (answer.status === GONE && of.elsewhere) return holdersOf(vendor, of.elsewhere.path, of.elsewhere.of, ownersOnly);
   if (answer.status === GONE && !ownersOnly) return { no: answer, why: '' };
   if (answer.status >= 400) return ownersOnly ? { names: [], unknown: ownersOnly } : { no: null, why: `it answered ${answer.status}` };
   const silent: Holders = { no: null, why: 'the answer does not say' };

@@ -20,6 +20,9 @@ export type AccountNames = Record<NameSet['of'], string[]>;
 export const RELAYED_RENAME = 'This account belongs to a person in Helios. Change their email address on the person instead '
   + '(PUT /organization/users/{person_id}/email): it changes the account and everything that uses the address.';
 
+/** The account Helios connects to Google with, when it is nobody's in Helios. */
+export const RENAMES_THE_ADMIN = 'Helios connects to Google Workspace with this account. Only an owner can change its address.';
+
 const plain = (address: string) => address.trim().toLowerCase();
 
 /** Whether what a call sets is different from what the account has. */

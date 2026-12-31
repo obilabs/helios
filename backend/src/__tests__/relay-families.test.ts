@@ -112,6 +112,10 @@ const GOOGLE: Row[] = [
   ['POST calendar/v3/calendars/primary/clear', ['me']],
   ['POST calendar/v3/users/me/calendarList', ['me'], { id: 'team@corp.test' }],
   ['POST calendar/v3/freeBusy', [], {}],
+  ['POST calendar/v3/freeBusy', ['ana@corp.test', 'me', 'c_1@group.calendar.google.com'], { items: [{ id: 'ana@corp.test' }, { id: 'primary' }, { id: 'c_1@group.calendar.google.com' }] }],
+  ['GET calendar/v3/colors', []],
+  ['GET calendar/v3/calendars/ana@corp.test/events', ['ana@corp.test']],
+  ['GET calendar/v3/users/me/settings', ['me']],
   ['POST calendar/v3/channels/stop', [], {}],
   // files
   ['POST drive/v3/files', [], {}],

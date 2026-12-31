@@ -71,6 +71,7 @@ export function relayVendors() {
     }
     const thing = files.get(decodeURIComponent(path));
     if (thing && method === 'GET') return { status: 200, data: thing };
+    if (method === 'GET' && /^drive\/v3\/(files|drives)\/[^/]+$/.test(path)) return { status: 404, data: { error: { code: 404, message: 'File not found' } } };
     const device = path.match(/^admin\/directory\/v1\/customer\/[^/]+\/devices\/mobile\/([^/]+)$/);
     if (device && method === 'GET') {
       const people = mobile.get(decodeURIComponent(device[1]!));
