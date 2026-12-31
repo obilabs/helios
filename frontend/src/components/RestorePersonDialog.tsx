@@ -51,7 +51,7 @@ export function RestorePersonDialog({ person, hasAccounts, microsoftOnly = false
     }
   };
 
-  const title = notices ? 'Restored' : gone ? 'Google no longer has this account' : microsoftOnly ? 'Restore Microsoft 365 account' : 'Restore user';
+  const title = notices ? (microsoftOnly ? 'Done' : 'Restored') : gone ? 'Google no longer has this account' : microsoftOnly ? 'Restore Microsoft 365 account' : 'Restore user';
   const question = microsoftOnly
     ? `Restore the deleted Microsoft 365 account of ${person.email}? Microsoft keeps a deleted account for 30 days.`
     : hasAccounts
@@ -63,7 +63,7 @@ export function RestorePersonDialog({ person, hasAccounts, microsoftOnly = false
       <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{notices ? `${microsoftOnly ? 'The Microsoft 365 account of ' : ''}${person.email} is restored.` : gone?.message ?? question}</AlertDialogDescription>
+          <AlertDialogDescription>{notices ? `${person.email} ${microsoftOnly ? 'has their Microsoft 365 account' : 'is restored'}.` : gone?.message ?? question}</AlertDialogDescription>
         </AlertDialogHeader>
         {notices && notices.length > 0 && (
           <ul className="grid gap-3 text-sm">
