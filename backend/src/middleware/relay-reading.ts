@@ -437,7 +437,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
       const person = personOf(segments);
       const shown = query.filter(([name]) => /^\$?(expand|select)$/i.test(name)).map(([, value]) => JSON.stringify(value).toLowerCase()).join().split(/[^a-z]+/);
       const theirs = shown.some((name) => THEIR_OWN.has(name));
-      const past = words.findIndex((word, i) => LEADS_TO_PEOPLE.has(word) && words[i - 1] !== 'lists');
+      const past = words.findIndex((word, i) => i >= (person?.rest ?? 1) && (LEADS_TO_PEOPLE.has(word) || /^(users?|principal)$/.test(word)) && words[i - 1] !== 'lists');
       if (person && (THEIR_OWN.has(graphWord(segments[person.rest]?.text ?? '').replace(/\(.*$/, '').toLowerCase()) || (theirs && segments.length === person.rest))) {
         reading.acts = true;
         if (!isAccountKey(provider, person.key)) refuse(BY_ITSELF);

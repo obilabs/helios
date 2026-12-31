@@ -173,7 +173,8 @@ describe('what counts as an action', () => {
     for (const person of ['users/ana@corp.test', "users('ana@corp.test')", "users(userPrincipalName='ana@corp.test')", 'directoryObjects/ana@corp.test/microsoft.graph.user', 'Users/ana@corp.test/microsoft.graph.user', "directoryObjects('ana@corp.test')"]) {
       expect(read(graph('GET', `v1.0/${person}/${theirs}`))).toMatchObject({ acts: true, refused: null, accounts: [{ key: 'ana@corp.test' }] });
     }
-    for (const path of ['users/a1/manager', 'groups/g1/members/a1', 'users/b2/directReports/a1/microsoft.graph.user', 'devices/d1/registeredOwners/a1', 'groups/g1/owners/a1']) {
+    for (const path of ['users/a1/manager', 'groups/g1/members/a1', 'users/b2/directReports/a1/microsoft.graph.user', 'devices/d1/registeredOwners/a1', 'groups/g1/owners/a1',
+      'education/users/a1/user', 'deviceManagement/managedDevices/d1/users/a1', 'roleManagement/directory/roleAssignments/r1/principal/microsoft.graph.user']) {
       expect(read(graph('GET', `beta/${path}/${theirs}`)).refused).toContain('plain path');
     }
   });
