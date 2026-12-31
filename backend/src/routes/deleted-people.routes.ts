@@ -113,8 +113,8 @@ router.get('/', requirePermission('admin:full'), async (req: Request, res: Respo
  *   get:
  *     summary: Get a deleted person
  *     description: >
- *       What Helios holds about them, `notices` of the last change, and what an erase needs (`erase`): the text to
- *       type (`confirm_with`), and `accounts_left`, the linked accounts Helios does not know to be deleted at
+ *       What Helios holds about them, `notices` of the last change, and what an erase needs (`erase`): whether the caller
+ *       may (`allowed`: an owner), the text to type (`confirm_with`), and `accounts_left`, the linked accounts Helios does not know to be deleted at
  *       Google or Microsoft. Needs admin:full.
  *     tags: [Deleted people]
  *     security:
@@ -145,7 +145,7 @@ router.get('/:person_id', requirePermission('admin:full'), heliosIdOnly, async (
     return ok(res, {
       ...person, ...more,
       notices: noticesFor(req.user!.organizationId!, person.id),
-      erase: { confirm_with: confirmWith(person), accounts_left: stillThere(person.linked_accounts) },
+      erase: { allowed: await holdsOwner(req.user?.userId ?? null), confirm_with: confirmWith(person), accounts_left: stillThere(person.linked_accounts) },
     });
   } catch (error) {
     logger.error('Failed to read a deleted person', safeErrorFields(error));
@@ -310,7 +310,7 @@ const REFUSED: Record<string, [string, string]> = {
  *               linked_accounts: { type: string, enum: [leave] }
  *     responses:
  *       200:
- *         description: "`{ data: { id, erased_at, files_left } }`; `files_left` counts recordings storage has not removed yet (tried again every hour)"
+ *         description: "`{ data: { id, erased_at, files_left } }`; `files_left` counts recordings storage has not removed yet (tried again later)"
  *       400:
  *         description: The confirmation does not match
  *       404:

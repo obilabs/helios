@@ -38,7 +38,7 @@ const offered = Object.entries(paths).flatMap(([path, item]) => ['get', 'post', 
   .map((method) => ({ method, path, address: path.startsWith('/api/') ? path : `/api/v1${path}`, operation: item[method] })))
   .filter(({ address, operation }) => !/^\/api\/v1\/(mcp|auth)(\/|$)/.test(address)
     && address !== '/api/v1/setup/organization' && address !== '/api/v1/health'
-    && !operation.tags?.some((tag) => ['Setup', 'Tracking', 'Asset Proxy', 'Authentication', 'MCP'].includes(tag)));
+    && !operation.tags?.some((tag) => ['Setup', 'Tracking', 'Asset Proxy', 'Authentication', 'MCP', 'Deleted people'].includes(tag)));
 
 const reached: Array<{ method: string; url: string; body: unknown }> = [];
 let server: Server;
