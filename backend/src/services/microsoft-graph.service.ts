@@ -20,11 +20,13 @@ import {
   GRAPH_USER_SELECT,
   fromGraphAccountNames,
   fromGraphOrganization,
+  graphAddressFilter,
   toGraphGroupChanges,
   toGraphNewGroup,
   toGraphNewUser,
   toGraphUserChanges,
   type MicrosoftAccountNames,
+  type MicrosoftAddressHolder,
   type GraphGroup,
   type GraphLicense,
   type GraphUser,
@@ -389,6 +391,21 @@ export class MicrosoftGraphService {
       if (error.statusCode === 404) return null;
       throw error;
     }
+  }
+
+  /** Every account and group of the tenant that has this address now, as a sign-in name, its mail or another address. */
+  async addressHolders(address: string): Promise<MicrosoftAddressHolder[]> {
+    if (!this.graphClient) {
+      throw new Error('Microsoft Graph client not initialized');
+    }
+    const holders: MicrosoftAddressHolder[] = [];
+    for (const kind of ['user', 'group'] as const) {
+      const found = await this.graphClient.api(`/${kind}s`).filter(graphAddressFilter(kind, address)).select('id,displayName').get();
+      for (const item of (found?.value ?? []) as Array<{ id: string; displayName?: string | null }>) {
+        holders.push({ kind, id: item.id, display_name: item.displayName ?? null });
+      }
+    }
+    return holders;
   }
 
   /**

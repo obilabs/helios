@@ -36,6 +36,9 @@ export interface GraphUser {
   externalUserState?: string | null;
   /** Every address of the mailbox, each with its kind ("SMTP:", "smtp:", "SIP:"). */
   proxyAddresses?: string[];
+  /** True for an account synchronized from an on-premises Active Directory. */
+  onPremisesSyncEnabled?: boolean | null;
+  onPremisesImmutableId?: string | null;
 }
 
 /** The user fields Helios reads. One list, so the list and single-user reads agree. */
@@ -45,8 +48,11 @@ export const GRAPH_USER_SELECT = [
   'businessPhones,accountEnabled,assignedLicenses,userType,creationType,externalUserState,proxyAddresses', // vocabulary-allow: Microsoft Graph user fields
 ].join(',');
 
-/** The names of one account (what it signs in with and every address it answers to), and whether it may sign in. */
-export const GRAPH_ACCOUNT_NAMES_SELECT = 'id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled'; // vocabulary-allow: Microsoft Graph user fields
+/** The names of one account (what it signs in with and every address it answers to), whether it may sign in, and where it is managed. */
+export const GRAPH_ACCOUNT_NAMES_SELECT = [
+  'id,userPrincipalName,displayName,mail,proxyAddresses,accountEnabled', // vocabulary-allow: Microsoft Graph user fields
+  'userType,creationType,externalUserState,onPremisesSyncEnabled,onPremisesImmutableId', // vocabulary-allow: Microsoft Graph user fields
+].join(',');
 
 export interface MicrosoftAccountNames {
   id: string | undefined;
@@ -55,6 +61,11 @@ export interface MicrosoftAccountNames {
   email: string | undefined;
   proxy_addresses: string[];
   is_account_enabled: boolean | undefined;
+  is_guest_account?: boolean;
+  /** Made in an on-premises Active Directory: Microsoft 365 takes no change to its names. */
+  is_directory_synced?: boolean;
+  /** The account carries the id a federated domain signs it in with. */
+  has_federation_id?: boolean;
 }
 
 /** The proxy addresses of a Graph user without their kind: only the address names someone. */
@@ -71,6 +82,37 @@ export function fromGraphAccountNames(user: Partial<GraphUser>): MicrosoftAccoun
     email: user.mail || undefined,
     proxy_addresses: microsoftProxyAddresses(user),
     is_account_enabled: user.accountEnabled,
+    is_guest_account: isMicrosoftGuest(user),
+    is_directory_synced: user.onPremisesSyncEnabled === true,
+    has_federation_id: !!user.onPremisesImmutableId,
+  };
+}
+
+/** An account or group that has an address. */
+export interface MicrosoftAddressHolder { kind: 'user' | 'group'; id: string; display_name: string | null }
+
+/** The Graph filter for whatever has this address, as its sign-in name (`user`), its mail or one of its other addresses. */
+export function graphAddressFilter(kind: 'user' | 'group', address: string): string {
+  const text = `'${address.replace(/'/g, "''")}'`;
+  return [
+    ...(kind === 'user' ? [`userPrincipalName eq ${text}`] : []), // vocabulary-allow: Microsoft Graph user field
+    `mail eq ${text}`,
+    // The main one is written SMTP:, the others smtp:.
+    ...['SMTP', 'smtp'].map((kindOf) => `proxyAddresses/any(a:a eq '${kindOf}:${text.slice(1)})`),
+  ].join(' or ');
+}
+
+/** The names an account has now, for Helios's copy of it. */
+export interface MicrosoftNamesNow { sign_in_name: string; email: string | null; addresses: string[] }
+
+/** A stored Graph record with the names the account has now. */
+export function withGraphNames(record: Partial<GraphUser> | null | undefined, now: MicrosoftNamesNow): Partial<GraphUser> {
+  const main = now.email ?? now.sign_in_name;
+  return {
+    ...(record ?? {}),
+    userPrincipalName: now.sign_in_name,
+    ...(now.email ? { mail: now.email } : {}),
+    proxyAddresses: [...new Set([main, ...now.addresses])].map((a) => `${a === main ? 'SMTP' : 'smtp'}:${a}`),
   };
 }
 
@@ -141,6 +183,10 @@ export interface MicrosoftUserChanges {
   mobile_phone?: string | null;
   /** ISO country code; Graph needs it before a licence can be assigned. */
   usage_location?: string;
+  /** What the person signs in with. */
+  sign_in_name?: string;
+  /** The account's main mail address. */
+  email?: string;
 }
 
 /** The Graph body for a user change: only the fields that were given (null clears one). */
@@ -153,6 +199,8 @@ export function toGraphUserChanges(changes: MicrosoftUserChanges): Record<string
     officeLocation: changes.office_location,
     mobilePhone: changes.mobile_phone, // vocabulary-allow: Microsoft Graph user field
     usageLocation: changes.usage_location,
+    userPrincipalName: changes.sign_in_name,
+    mail: changes.email,
   };
   return Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined));
 }

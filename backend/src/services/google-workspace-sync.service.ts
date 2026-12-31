@@ -4,6 +4,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { googleLicenseSyncService } from './google-license-sync.service.js';
 import { telemetryService } from './telemetry.service.js';
+import { correctStaleCopies } from '../lib/account-address.js';
 import { forgetRequestAccess } from '../lib/session-gate.js';
 import {
   fromGoogleAccount, fromGoogleGroup, fromGoogleOrgUnit, fromGoogleUser, type GoogleAccount, type GoogleGroup, type GoogleOrgUnit, type GoogleUserLists,
@@ -253,6 +254,9 @@ export class GoogleWorkspaceSyncService {
 
         pageToken = response.data.nextPageToken;
       } while (pageToken);
+
+      // A list that still shows an address Helios changed a short while ago.
+      await correctStaleCopies(organizationId, 'google_workspace');
 
       // Remove users that no longer exist in Google Workspace
       for (const [googleId] of existingUsers) {

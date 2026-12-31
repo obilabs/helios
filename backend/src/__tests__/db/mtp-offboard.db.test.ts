@@ -202,6 +202,23 @@ jest.unstable_mockModule('../../lib/auth.js', () => authModule(org));
         expect([owner.status, owner.body.kind]).toEqual([403, 'target_refused']);
       });
 
+      it.each([['delete', 'deleted', 'users.delete'], ['suspend', 'suspended', 'users.update']])('only the address: %s goes on, by the account id', async (action, outcome, call) => {
+        vendors.clear();
+        const leaver = await person('leaver');
+        const address = `new-${leaver.email}`;
+        let done = false;
+        vendors.state.onCall = async (method: string) => {
+          if (method !== 'transfers.get' || done) return;
+          done = true;
+          vendors.renameGoogle(vendors.google.get(leaver.googleId)!, address);
+          await world.db.query('UPDATE people SET email = $2 WHERE id = $1', [leaver.id, address]);
+          await world.db.query('UPDATE gw_synced_users SET email = $2 WHERE google_id = $1', [leaver.googleId, address]);
+        };
+        const res = await remove(leaver, { ...toReceiver(), action });
+        expect([done, res.status, res.body.outcome]).toEqual([true, 200, outcome]);
+        expect(changes()).toEqual([['transfers.insert', leaver.googleId], [call, leaver.googleId]]);
+      });
+
       it('the pairing was revoked', async () => {
         const id = (await world.db.query(`SELECT id FROM api_keys WHERE organization_id = $1 AND name = 'revoked'`, [org])).rows[0].id;
         const res = await meanwhile(() => world.db.query('UPDATE api_keys SET revoked_at = now() WHERE id = $1', [id]), 'revoked');

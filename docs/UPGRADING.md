@@ -143,6 +143,46 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A person's email address changes together with their Google Workspace and
+  Microsoft 365 accounts**, in Edit User or with the new
+  `PUT /organization/users/{person_id}/email` (`{ email }`). The accounts change
+  first, then Helios.
+  - For a person with a linked account the first call changes nothing and answers
+    409 `account_confirmation_required`, with what happens to each account. Send
+    `details.confirm_email_change` back unchanged as `confirm_email_change`. When
+    an account or address is different by then, the question is asked again. It needs
+    `accounts:write` as well as `people:write`.
+  - The reply has each account's outcome. When one account changed and another did
+    not, the answer is 502 `partially_applied`; when the first account did not
+    change, Helios keeps the old address (409 `vendor_refused`, or 502
+    `outcome_unknown` when it did not confirm the change). Send the same address again to
+    finish: an account that has it already is left alone. The person's details list
+    what is left in `email_change_unfinished` (`source`: `google_workspace`,
+    `microsoft_365`, or `helios` for the address they sign in to Helios with), also
+    when a sync brought the new address first.
+  - Refused, with nothing changed: an address that belongs to anyone else in
+    Helios or to another account, alias or group at Google or Microsoft (409
+    `email_held`); a domain that is not verified there (409 `domain_not_verified`);
+    the Google admin account Helios connects with (409 `protected_admin`); a
+    Microsoft account from an on-premises Active Directory, or a guest, when it is
+    the person's only account (409 `account_not_changeable`). Next to a Google account
+    such a Microsoft account stays as it is, and the reply says so.
+  - The address a person signs in to Helios with changes too, when the caller has
+    `accounts:write`.
+  - `PUT /organization/users/{person_id}` no longer changes `email`: a different
+    address is refused (409 `email_changes_separately`). `PUT /me/profile` refuses
+    `email` (400 `email_not_editable`).
+  - Use this route, not the Google or Microsoft 365 relay, to change a person's
+    address: a relayed rename of a person's account can be answered 409
+    `use_person_email`.
+  - For an hour after an account's change is confirmed, a directory sync that still
+    lists its old address keeps the new one. A rename back made in the vendor's own
+    console within that hour reaches Helios with the first sync after it.
+  - A stored first password, or a connected app without a Google account id, goes
+    with the person to the new address. One that is not known to be theirs is
+    removed, unless someone else has that address now; `removed_entries` in the
+    audit result has the counts.
+  - Audit actions: `person.email.update.requested` and `person.email.update`.
 - **An offboarding asked for by a paired MTP follows the rules of an offboarding
   in Helios.** The shape of requests and replies has not changed.
   - The person, and the person who gets the Drive files, are found by the Google
