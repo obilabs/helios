@@ -315,6 +315,17 @@ describe.each([['google', GOOGLE], ['microsoft', GRAPH]] as const)('%s: whom a d
   });
 });
 
+it('Google: the address the relay rules are asked about is the one the caller wrote, to the letter', () => {
+  const changed = GOOGLE.map(([call, , body]) => [call.split(' ')[1], reading('google', call, body).path]).filter(([wrote, read]) => wrote !== read);
+  expect(changed).toEqual([]);
+  // Another spelling of the first word is on no line, so a change that has it is not passed on.
+  for (const [call] of GOOGLE.filter(([, names]) => names !== 'refused')) {
+    const [method, path] = call.split(' ') as [string, string];
+    const read = readRelayed({ provider: 'google', method, path: path[0]!.toUpperCase() + path.slice(1) });
+    expect([call, read.ok && (method === 'GET' || read.refused === null) && read.family !== null]).toEqual([call, false]);
+  }
+});
+
 describe('microsoft: the other top-level names', () => {
   it.each(Object.entries(GRAPH_TOP_LEVEL))('%s: a change %s', (name, outcome) => {
     const r = reading('microsoft', `POST ${name}/x`, {});

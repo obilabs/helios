@@ -172,6 +172,16 @@ run('Relayed calls and the target rule (real database)', () => {
         expect(last(r)).toMatchObject({ outcome: 'failure', status_code: 502, error: 'target-unread' });
       }
     });
+    it('Microsoft answers with another account than the one asked for, by its name or its id: 502, and nothing is changed', async () => {
+      const other = relay.atVendors(`answered-${Math.random().toString(36).slice(2)}`);
+      const { id, userPrincipalName, mail } = relay.vendors.microsoft.find((u) => u.id === other.microsoft)!;
+      relay.vendors.instead.push({ when: /^GET .*\/users\//, answer: { status: 200, data: { id, userPrincipalName, mail, proxyAddresses: [], accountEnabled: true } } });
+      for (const key of [colleague, '66666666-0000-4000-8000-000000000009']) {
+        const r = await graph(admin, `PATCH v1.0/users/${key}`, { department: 'x' });
+        expect([answer(r), changes(r)]).toEqual([[502, 'lookup_failed'], []]);
+      }
+      expect((await graph(admin, `PATCH v1.0/users/${other.upn}`, { department: 'x' })).status).toBe(204);
+    });
     it('a member of another workspace is added when Google gave this one\'s domains', async () => {
       relay.vendors.instead.push({ when: /^GET .*else\.example/, answer: { status: 403, data: { error: { code: 403 } } } });
       const add = () => google(admin, `POST ${DIR}/groups/team@${relay.domain}/members`, { email: 'guest@else.example' });
