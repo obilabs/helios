@@ -7,10 +7,10 @@ describe('withinTime', () => {
     await expect(withinTime(Promise.reject(new Error('no')), 1000, 'too long')).rejects.toThrow('no');
   });
 
-  it.each([['an answer', () => Promise.resolve(7)], ['a failure', () => Promise.reject(new Error('no'))]])('leaves no timer behind after %s', async (_what, work) => {
+  it.each([['an answer', (): Promise<number> => Promise.resolve(7)], ['a failure', (): Promise<number> => Promise.reject(new Error('no'))]] as const)('leaves no timer behind after %s', async (_what, work) => {
     jest.useFakeTimers();
     try {
-      await withinTime<number>(work(), 1000, 'too long').catch(() => undefined);
+      await withinTime(work(), 1000, 'too long').catch((): void => undefined);
       expect(jest.getTimerCount()).toBe(0);
     } finally {
       jest.useRealTimers();
