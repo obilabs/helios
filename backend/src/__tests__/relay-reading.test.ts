@@ -115,7 +115,7 @@ describe('one account, one way to name it', () => {
     expect(keys(google('POST', 'admin/datatransfer/v1/transfers', { body: { oldOwnerUserId: '101', old_owner_user_id: '102' } }))).toEqual(['101', '102']);
   });
   it('a list of people in a body goes one by one', () => {
-    for (const body of [{ 'members@odata.bind': ['x'] }, { 'Owners@odata.bind': ['x'] }, { 'members@delta': [] }, { members: [] }]) {
+    for (const body of [{ 'members@odata.bind': ['x'] }, { 'Owners@odata.bind': ['x'] }, { 'members@delta': [] }, { members: [] }] as Array<Record<string, unknown[]>>) {
       expect(read(graph('PATCH', 'v1.0/groups/g1', { body })).refused).toContain('is not passed on');
     }
     expect(read(graph('POST', 'v1.0/chats', { body: { members: [{ 'user@odata.bind': `https://graph.microsoft.com/v1.0/users/${GUID}` }], 'members@odata.bind': ['x'] } })).refused).toContain('is not passed on');
