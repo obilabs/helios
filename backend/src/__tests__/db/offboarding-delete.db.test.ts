@@ -620,8 +620,9 @@ run('An offboarding that deletes the account (real database)', () => {
     it('no answer though Microsoft deleted it: looked at again, and done', async () => {
       const leaver = await only();
       answerLost(leaver);
-      const row = await settle(await schedule(leaver, ALONE));
-      expect([row.status, called('microsoft.deleteUser').length, await isDeletedInHelios(leaver)]).toEqual(['completed', 1, true]);
+      const id = await schedule(leaver, ALONE);
+      await processDue();
+      expect([(await action(id)).status, called('microsoft.deleteUser').length, await isDeletedInHelios(leaver)]).toEqual(['completed', 1, true]);
     });
 
     it('no answer, and it cannot be looked at either: not confirmed, and the next try finds it deleted', async () => {
@@ -1660,6 +1661,19 @@ run('An offboarding that deletes the account (real database)', () => {
       }
     });
 
+    it('no answer, and it cannot be looked at either: not confirmed, and a later try finds it back', async () => {
+      const p = await gone({});
+      answersWith('microsoft.restoreDeletedAccount', () => { fails('microsoft.readDeletedAccount', 503); throw new Error('timeout'); });
+      expect((await restore(p)).status).toBe(200);
+      expect((await said(p)).microsoft_365).toEqual(['failed', expect.stringMatching(/^Microsoft 365 did not confirm whether their account was restored\. You can restore it later/)]);
+      expect((await detailsOf(p)).microsoft_365_restorable).toBe(true);
+      instead.clear();
+      microsoft.add(p.microsoftId);
+      deletedAtMicrosoft.delete(p.microsoftId);
+      expect((await restore(p)).status).toBe(200);
+      expect([await microsoftLink(p), (await detailsOf(p)).microsoft_365_restorable]).toEqual(['active', false]);
+    });
+
     it('no answer though Microsoft restored it: looked at again, and restored', async () => {
       const p = await gone(ALONE);
       answersWith('microsoft.restoreDeletedAccount', () => { deletedAtMicrosoft.delete(p.microsoftId); microsoft.add(p.microsoftId); throw new Error('timeout'); });
@@ -1698,6 +1712,11 @@ run('An offboarding that deletes the account (real database)', () => {
         google_workspace: ['not_deleted', expect.stringMatching(/was not deleted, so nothing was changed in Google\.$/)],
         microsoft_365: ['not_deleted', 'Their Microsoft 365 account was not deleted, so nothing was changed there.'],
       }]);
+      // Blocked there all the same: said, without the reason a deleted account has.
+      expect((await request(app).delete(`/o/users/${p.id}`).set(as(owner)).send({ google_action: 'keep' })).status).toBe(200);
+      blockedAtMicrosoft.add(p.microsoftId);
+      expect((await restore(p)).status).toBe(200);
+      expect((await said(p)).microsoft_365![1]).toMatch(/nothing was changed there\. Sign-in to it is blocked in Microsoft 365\. To turn it on, run "helios m365 users enable /);
     });
 
     describe('Google no longer has the account', () => {

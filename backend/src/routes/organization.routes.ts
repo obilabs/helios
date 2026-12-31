@@ -43,7 +43,7 @@ import {
 import {
   PERSON_DETAILS_COLUMNS, googleModuleEnabled, personDetails, unlinkedGoogleAccount, withGoogleCache,
 } from '../lib/person-details.js';
-import { noticesFor, setNotices, type NewNotice, type PersonNoticeCode } from '../lib/person-notices.js';
+import { noticesFor, setNotices, type NewNotice, type PersonNotice, type PersonNoticeCode } from '../lib/person-notices.js';
 
 import { cacheService } from '../services/cache.service.js';
 import { loadSyncSettings, saveSyncSettings, resolveDeletionAction, SyncSettingsError } from '../lib/sync-settings.js';
@@ -1318,7 +1318,7 @@ router.get('/users/:person_id/details', requirePermission('people:read'), helios
     return ok(res, {
       ...details!, alternate_email: row.alternate_email ?? null, notices, email_change_unfinished: unfinished,
       // Their Microsoft 365 account is deleted at Microsoft, or a restore could not see whether it is.
-      microsoft_365_restorable: row.microsoft_deleted === true || notices.some((n) => n.action === 'restore' && n.provider === 'microsoft_365' && n.outcome === 'failed'),
+      microsoft_365_restorable: row.microsoft_deleted === true || microsoftUnsettled(notices),
     });
   } catch (error: any) {
     logger.error('Failed to fetch user details', { error: error.message });
@@ -3155,9 +3155,13 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
 /** Said wherever Helios makes a new Google Workspace account in place of one that is gone. */
 const NEW_NOT_RESTORED = 'It is a new account, not a restore: the mail, files and calendar of the old one do not come back.';
 
-/** What to do about an account that is back and cannot be signed in to. `suspended`: the person is suspended in Helios too. */
-const stillBlocked = (what: string, suspended: boolean, otherwise: string): string =>
-  ` ${what}, as it was when it was deleted: an offboarding does that first. ${suspended ? 'Make the person active to let them sign in again.' : otherwise}`;
+/** Whether a restore left it open how their Microsoft 365 account stands. */
+const microsoftUnsettled = (notices: PersonNotice[]): boolean =>
+  notices.some((n) => n.action === 'restore' && n.provider === 'microsoft_365' && n.outcome === 'failed');
+
+/** What to do about an account that cannot be signed in to. `suspended`: the person is suspended in Helios too. */
+const stillBlocked = (what: string, suspended: boolean, otherwise: string, back = true): string =>
+  ` ${what}${back ? ', as it was when it was deleted: an offboarding does that first' : ''}. ${suspended ? 'Make the person active to let them sign in again.' : otherwise}`;
 
 /** What a restore did at Microsoft, for the admin. */
 function microsoftNotice(result: MicrosoftRestore, suspended: boolean, address: string): NewNotice {
@@ -3166,7 +3170,7 @@ function microsoftNotice(result: MicrosoftRestore, suspended: boolean, address: 
     return { code: 'microsoft_not_restored', provider, outcome: result.outcome, message: result.message };
   }
   const blocked = result.suspended
-    ? stillBlocked('Sign-in to it is blocked in Microsoft 365', suspended, `To turn it on, run "helios m365 users enable ${address}" in the Developer Console.`)
+    ? stillBlocked('Sign-in to it is blocked in Microsoft 365', suspended, `To turn it on, run "helios m365 users enable ${address}" in the Developer Console.`, result.outcome === 'restored')
     : result.suspended === null ? ' Helios could not see yet whether sign-in to it is blocked; the next sync shows it.' : '';
   return result.outcome === 'restored'
     ? { code: 'microsoft_restored', provider, outcome: 'restored', message: `Their Microsoft 365 account was restored, and Microsoft brings its mailbox, licences and groups back with it.${blocked}` }
@@ -3235,11 +3239,12 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
     // whose status was overwritten while deleted_at stayed set must still be
     // restorable.
     if (user.status !== 'deleted' && !user.deleted_at) {
+      const open = microsoft?.platform_state === 'deleted' || microsoftUnsettled(noticesFor(organizationId, userId));
       const back = microsoft && await restoreMicrosoftAccount(organizationId, { id: userId, email: user.email, hasGoogle: !!user.google_workspace_id }, microsoft);
-      if (!back || back.outcome === 'not_deleted') return fail(res, 400, 'not_deleted', 'User is not deleted');
+      if (!back || (back.outcome === 'not_deleted' && !open)) return fail(res, 400, 'not_deleted', 'User is not deleted');
       forgetRequestAccess(userId);
       const notice = microsoftNotice(back, user.status === 'suspended', microsoftAddress);
-      const done = back.outcome === 'restored';
+      const done = !('message' in back);
       await audit.done(done ? 'success' : 'failure', { changesAfter: { microsoft: back }, ...(done ? {} : { errorMessage: notice.message }) });
       setNotices(organizationId, userId, 'restore', [notice]);
       return done ? ok(res, await readPersonItem(userId, organizationId)) : fail(res, 409, 'microsoft_not_restored', notice.message);

@@ -93,7 +93,11 @@ async function ask(organizationId: string, id: MicrosoftAccountId, address: stri
       };
     }
     // Without an answer it may be back all the same.
-    if (isRefusal(status) || (await microsoftStanding(id)).state !== 'present') {
+    const now = isRefusal(status) ? before : await microsoftStanding(id);
+    if (now.state === 'unknown') {
+      return { outcome: 'failed', account: 'unknown', message: `Microsoft 365 did not confirm whether their account was restored. ${AGAIN}` };
+    }
+    if (now.state !== 'present') {
       const [holder] = await microsoftGraphService.addressHolders(address).catch((): Awaited<ReturnType<typeof microsoftGraphService.addressHolders>> => []);
       return holder
         ? {
