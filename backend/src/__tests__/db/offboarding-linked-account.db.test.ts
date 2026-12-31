@@ -555,12 +555,12 @@ run('The account an offboarding acts on (real database)', () => {
         [notDone(NO_LINK, ['remove_from_groups', 'revoke_oauth_tokens', 'sign_out_devices', 'reset_password'])]]);
     });
 
-    it('the only linked account, "delete now": deleted at Microsoft, and the reply says the person is kept in Helios', async () => {
+    it('the only linked account, "delete now": deleted at Microsoft and in Helios', async () => {
       const leaver = await person('leaver', { google: false, microsoft: true });
       const res = await offboard(admin, { config: { person_email: leaver.email, delete_account: true, delete_immediately: true } });
       expect(graphCalls()).toContainEqual(['deleteUser', leaver.microsoftId]);
-      expect([res.status, res.body.data?.succeeded, res.body.data?.errors]).toEqual([207, false, [KEPT]]);
-      expect(await isKept(leaver)).toBe(true);
+      expect([res.status, res.body.data?.succeeded, res.body.data?.errors]).toEqual([200, true, []]);
+      expect(await isKept(leaver)).toBe(false);
     });
 
     it('Helios has no working connection to Microsoft: skipped with the reason, and not a success', async () => {

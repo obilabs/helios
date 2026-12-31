@@ -339,6 +339,7 @@ describe('UserOnboardingService', () => {
 
     describe('deleteTemplate', () => {
       it('should delete a template and return true', async () => {
+        mockQuery.mockResolvedValueOnce({ rows: [] }); // Nothing needs it.
         mockQuery.mockResolvedValueOnce({ rowCount: 1 });
 
         const result = await userOnboardingService.deleteTemplate('template-1');
@@ -351,6 +352,7 @@ describe('UserOnboardingService', () => {
       });
 
       it('should return false if template not found', async () => {
+        mockQuery.mockResolvedValueOnce({ rows: [] }); // Nothing needs it.
         mockQuery.mockResolvedValueOnce({ rowCount: 0 });
 
         const result = await userOnboardingService.deleteTemplate('nonexistent');

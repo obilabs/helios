@@ -27,6 +27,7 @@ import { enrichAuditLog } from '../lib/audit-enrichment.js';
 import { logger } from '../utils/logger.js';
 import { UPDATABLE_REQUEST_FIELDS, unknownRequestFields } from '../lib/lifecycle-request-fields.js';
 import { TemplateTimelineError } from '../lib/template-timeline.js';
+import { TemplateInUseError } from '../lib/template-waiting.js';
 import { ReleaseGroupNameError } from '../lib/released-address-group-name.js';
 import { OffboardingSettingError, settingsProblem } from '../lib/offboarding-not-carried-out.js';
 import { HOLD_OR_DELETE, holdsAndDeletes } from '../lib/offboarding-keeps-data.js';
@@ -370,6 +371,8 @@ router.put('/onboarding-templates/:id', requirePermission('admin:full'), refuseO
  *         description: Template deleted
  *       404:
  *         description: Template not found
+ *       409:
+ *         description: Something still needs the template (`template_in_use`); `details.waiting` names it
  */
 router.delete('/onboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
@@ -377,6 +380,7 @@ router.delete('/onboarding-templates/:id', requirePermission('admin:full'), asyn
     if (!deleted) return notFound(res, 'Template not found.');
     return noContent(res);
   } catch (error: any) {
+    if (error instanceof TemplateInUseError) return fail(res, 409, 'template_in_use', error.message, { waiting: error.waiting });
     logger.error('Error deleting onboarding template', { error: error.message });
     return serverError(res, 'The onboarding template could not be deleted.');
   }
@@ -537,8 +541,8 @@ router.put('/offboarding-templates/:id', requirePermission('admin:full'), refuse
  *     summary: Delete offboarding template
  *     description: >-
  *       Deletes the template permanently. People already offboarded with it are not affected.
- *       A scheduled offboarding that still has to run with it fails, and does nothing more:
- *       cancel it, or schedule it again with another template.
+ *       While a scheduled offboarding or a pending request still needs it, it is not
+ *       deleted (409 `template_in_use`), and the reply names what is waiting.
  *     tags: [Lifecycle]
  *     security:
  *       - SessionCookie: []
@@ -553,6 +557,8 @@ router.put('/offboarding-templates/:id', requirePermission('admin:full'), refuse
  *         description: Template deleted
  *       404:
  *         description: Template not found
+ *       409:
+ *         description: Something still needs the template (`template_in_use`); `details.waiting` names it
  */
 router.delete('/offboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
@@ -560,6 +566,7 @@ router.delete('/offboarding-templates/:id', requirePermission('admin:full'), asy
     if (!deleted) return notFound(res, 'Template not found.');
     return noContent(res);
   } catch (error: any) {
+    if (error instanceof TemplateInUseError) return fail(res, 409, 'template_in_use', error.message, { waiting: error.waiting });
     logger.error('Error deleting offboarding template', { error: error.message });
     return serverError(res, 'The offboarding template could not be deleted.');
   }

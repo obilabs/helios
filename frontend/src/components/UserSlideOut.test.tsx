@@ -185,6 +185,24 @@ describe('deleting a person with a Google account', () => {
   });
 });
 
+describe('making the person active', () => {
+  it.each([
+    [['a1'], 'User status updated successfully. The offboarding that was under way for this person was cancelled.'],
+    [[], 'User status updated successfully'],
+  ])('says when that stopped an offboarding (%j)', async (cancelled_offboardings, said) => {
+    fakeApi({
+      [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: false }),
+      [`PATCH ${ORG}/users/p1/status`]: ok({ person_id: 'p1', status: 'active', is_active: true, reassigned: null, platforms: [], cancelled_offboardings }),
+    });
+    const { user } = renderPage(
+      <UserSlideOut user={{ ...PERSON, isActive: false, status: 'suspended' }} organizationId="org-1" onClose={() => undefined} />, { permissions: ['admin:full'] });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.selectOptions(await screen.findByDisplayValue('Suspended'), 'active');
+    await user.click(await screen.findByRole('button', { name: 'Change Status' }));
+    expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+});
+
 describe('linking an existing Google account', () => {
   const ID = '113344556677889900112';
   const link = (replies: Array<() => { status: number; body?: unknown }>, permissions = ['admin:full'], held?: string, notices: object[] = []) => {

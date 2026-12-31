@@ -8,9 +8,9 @@ import { useToast } from '../contexts/ToastContext';
 import { api, ApiError, authFetch, messageOf } from '../config/api';
 import { GROUPS_LIST_PATH } from '../config/apiPaths';
 import {
-  assignGoogleLicense, changeUserRole, changeUserStatus, loadEmailSettings, loadGoogleLicenses,
+  assignGoogleLicense, cancelledOffboardingsNote, changeUserRole, changeUserStatus, loadEmailSettings, loadGoogleLicenses,
   loadUserActivity, loadUserGroups, removeGoogleLicense as removeUserGoogleLicense, saveEmailSettings, sendPasswordReset,
-  type EmailSettingsChange, type GoogleLicence, type PersonActivity,
+  type EmailSettingsChange, type GoogleLicence, type PersonActivity, type StatusChange,
 } from '../lib/userActions';
 import { deletionDefaultOf, loadSyncSettings } from '../lib/organizationSettings';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -602,17 +602,19 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     setStatusChangeConfirm(null);
 
     try {
+      let change: StatusChange;
       try {
-        await changeUserStatus(user.id, newStatus);
+        change = await changeUserStatus(user.id, newStatus);
       } catch (e: unknown) {
         // A blocked account is made active only by an explicit unblock.
         if (!(e instanceof ApiError && e.code === 'account_blocked')
             || !window.confirm('This account is blocked. Unblock it and make it active?')) {
           throw e;
         }
-        await changeUserStatus(user.id, newStatus, { unblock: true });
+        change = await changeUserStatus(user.id, newStatus, { unblock: true });
       }
-      showSuccess('User status updated successfully');
+      const note = cancelledOffboardingsNote([change]);
+      showSuccess(`User status updated successfully${note ? `. ${note}` : ''}`);
       onUserUpdated?.();
     } catch (error: unknown) {
       showError(messageOf(error, 'Failed to update status'));

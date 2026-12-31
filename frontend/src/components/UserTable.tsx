@@ -49,6 +49,7 @@ import { ConfirmDialog } from './ui/ConfirmDialog';
 import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
 import type { MenuAnchor } from '../lib/menuPlacement';
 import { loadNotices, restorePerson } from '../lib/people';
+import { cancelledOffboardingsNote } from '../lib/userActions';
 import { AnchoredMenu } from './ui/AnchoredMenu';
 import { applyAdvancedFilters, hasAdvancedFilters } from '../lib/userFilters';
 import { canOffboard } from '../lib/rowActions';
@@ -260,7 +261,8 @@ export function UserTable({
   const handleQuickRestore = async (user: User) => {
     setActionMenuOpen(null);
     try {
-      await updateStatusMutation.mutateAsync({ userId: user.id, status: 'active' });
+      const note = cancelledOffboardingsNote([await updateStatusMutation.mutateAsync({ userId: user.id, status: 'active' })]);
+      if (note) showSuccess(`${user.email} is active again. ${note}`);
     } catch (e: any) {
       setQuickRestoreError(e?.message || `Could not restore ${user.email}`);
     }
@@ -324,7 +326,9 @@ export function UserTable({
     if (!bulkConfirmAction) return;
 
     if (bulkConfirmAction === 'activate') {
-      await bulkUpdateMutation.mutateAsync({ userIds: selectedUserIds, status: 'active' });
+      const changes = await bulkUpdateMutation.mutateAsync({ userIds: selectedUserIds, status: 'active' });
+      const note = cancelledOffboardingsNote(changes);
+      if (note) showSuccess(`${changes.length === 1 ? 'The person is' : `${changes.length} people are`} active again. ${note}`);
     } else if (bulkConfirmAction === 'suspend') {
       await bulkUpdateMutation.mutateAsync({ userIds: selectedUserIds, status: 'suspended' });
     } else if (bulkConfirmAction === 'delete') {

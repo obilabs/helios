@@ -50,7 +50,7 @@ const store = {
 jest.unstable_mockModule('../lib/person-store.js', () => ({ ...store, PersonWriteError: class PersonWriteError extends Error {} }));
 jest.unstable_mockModule('../lib/accounts.js', () => ({
   createAccount: jest.fn(async () => PAT), setPassword: jest.fn(), settleNewAccount: jest.fn(async () => ({ signsInWithGoogle: false })),
-  suspendAccount: jest.fn(async () => true), reinstateAccount: jest.fn(async () => true), isBlocked: jest.fn(async () => false),
+  suspendAccount: jest.fn(async () => true), reinstateAccount: jest.fn(async () => ({ active: true, stopped: [] as string[] })), isBlocked: jest.fn(async () => false),
   bootstrapOwner: jest.fn(), grantRole: jest.fn(), revokeRole: jest.fn(async () => 0), pinnedProviderKey: jest.fn(),
 }));
 jest.unstable_mockModule('../lib/session-gate.js', () => ({ endSessions: jest.fn(async () => 0), forgetRequestAccess: jest.fn() }));

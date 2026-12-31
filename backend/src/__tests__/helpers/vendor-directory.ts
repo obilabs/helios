@@ -28,7 +28,7 @@ export interface MicrosoftUser {
 }
 export interface VendorCall { vendor: 'google' | 'proxy' | 'microsoft'; method: string; args: any; subject?: string }
 
-const READS = new Set(['users.get', 'users.list', 'groups.list', 'licenseAssignments.listForProduct', 'domains.list', 'groups.get', 'getUser', 'readAccount', 'addressHolders', 'getVerifiedDomains', 'getUserLicenses', 'tokens.list',
+const READS = new Set(['users.get', 'users.list', 'transfers.get', 'groups.list', 'licenseAssignments.listForProduct', 'domains.list', 'groups.get', 'getUser', 'readAccount', 'addressHolders', 'getVerifiedDomains', 'getUserLicenses', 'tokens.list',
   'users.settings.getAutoForwarding', 'users.settings.getVacation', 'users.settings.delegates.list', 'users.settings.sendAs.list']);
 let made = 0;
 
@@ -56,7 +56,16 @@ export function vendorDirectory() {
     addressChange: {} as Partial<Record<'google' | 'microsoft', { status: number; made?: boolean; message?: string } | 'no_answer' | 'made_no_answer'>>,
     /** The aliases Google gives the next account made through the proxy. */
     createdAliases: [] as string[],
+    /** The id Google gives a data transfer, the applications asked for, and what it says of it (complete, when not set). */
+    transferId: 'transfer-1' as string | null,
+    transferred: [] as string[],
+    transferStatus: null as (() => unknown) | null,
   };
+  /** Google's answer about a transfer of which every part is `status`. */
+  const transferThrough = (status = 'completed') => ({
+    overallTransferStatusCode: status,
+    applicationDataTransfers: state.transferred.map((applicationId) => ({ applicationId, applicationTransferStatus: status })),
+  });
 
   const findGoogle = (key: unknown): GoogleUser | undefined => {
     const k = String(key).toLowerCase();
@@ -129,6 +138,11 @@ export function vendorDirectory() {
       if (!deleted.has(String(userKey))) throw Object.assign(new Error('No deleted user to undelete'), { code: 404 });
       return {};
     },
+    'transfers.insert': ({ requestBody }) => {
+      state.transferred = requestBody.applicationDataTransfers.map((a: any) => a.applicationId);
+      return state.transferId ? { id: state.transferId } : {};
+    },
+    'transfers.get': () => (state.transferStatus ? state.transferStatus() : transferThrough()),
     'groups.list': ({ userKey }) => { if (userKey === undefined) return { groups: [...groupMembers.keys()].map((email) => ({ id: `group-${email}`, email, name: 'A group' })) as unknown[] }; googleUser(userKey); return { groups: [{ id: 'group-1', email: 'team@workspace.example' }] }; },
     'members.list': ({ groupKey }) => ({ members: structuredClone(groupMembers.get(String(groupKey).replace(/^group-/, '')) ?? []) }),
     'licenseAssignments.listForProduct': ({ productId }) => ({
@@ -192,11 +206,12 @@ export function vendorDirectory() {
     [...microsoft.values()].find((u) => [u.id, u.userPrincipalName].some((v) => v.toLowerCase() === String(id).toLowerCase())) ?? null;
 
   return {
-    calls, google, microsoft, unanswered, refused, deleted, delegates, googleGroups, microsoftGroups, groupMembers, state, renameGoogle, renameMicrosoft, addGoogle, addMicrosoft,
+    calls, google, microsoft, unanswered, refused, deleted, delegates, googleGroups, microsoftGroups, groupMembers, state, transferThrough, renameGoogle, renameMicrosoft, addGoogle, addMicrosoft,
     /** The calls that change something at a vendor. */
     changes: () => calls.filter((c) => !READS.has(c.method) && !c.method.startsWith('GET ')),
     clear: () => { calls.length = 0; unanswered.clear(); refused.clear(); state.microsoftConnected = true; state.onCall = null;
-      state.onMicrosoftCall = null; state.addressChange = {}; state.microsoftKeepsOld = true; },
+      state.onMicrosoftCall = null; state.addressChange = {}; state.microsoftKeepsOld = true;
+      state.transferId = 'transfer-1'; state.transferStatus = null; },
     privateKey: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
     modules: {
       googleapis: () => ({ google: new Proxy({}, { get: () => (options: any) => recorder(options?.auth?.subject) }) }),

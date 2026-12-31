@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { deletionDefaultOf, loadSyncSettings } from '../../lib/organizationSettings';
-import { changeUserStatus, loadUserCount } from '../../lib/userActions';
+import { changeUserStatus, loadUserCount, type StatusChange } from '../../lib/userActions';
 import { deletePerson, loadGoogleOnlyAccounts, loadNotices, loadPeople, type PersonView } from '../../lib/people';
 import { peopleTabQuery, type PeopleTab } from '../../lib/peopleTabs';
 
@@ -197,8 +197,8 @@ function fetchUserCount(tab: PeopleTab): Promise<number> {
 }
 
 // Update user status
-async function updateUserStatus(userId: string, status: string): Promise<void> {
-  await changeUserStatus(userId, status);
+async function updateUserStatus(userId: string, status: string): Promise<StatusChange> {
+  return changeUserStatus(userId, status);
 }
 
 // Delete user
@@ -316,9 +316,8 @@ export function useBulkUpdateStatus() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ userIds, status }: { userIds: string[]; status: string }) => {
-      await Promise.all(userIds.map(userId => updateUserStatus(userId, status)));
-    },
+    mutationFn: ({ userIds, status }: { userIds: string[]; status: string }) =>
+      Promise.all(userIds.map(userId => updateUserStatus(userId, status))),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: userKeys.all });
     },
