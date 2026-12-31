@@ -446,13 +446,13 @@ run('Relayed calls and the target rule (real database)', () => {
   });
 
   it('a character the database cannot keep is answered, and the call is on record', async () => {
-    for (const call of [() => google(admin, `GET ${DIR}/users?query=a%00b`), () => google(admin, `GET ${DIR}/users?%00=b`), () => google(admin, `PATCH ${DIR}/users/${member.google}`, { name: { givenName: 'a\0b' } }), () => graph(admin, 'GET v1.0/users?$filter=a%00')]) {
+    for (const call of [() => google(admin, `GET ${DIR}/groups?query=a%00b`), () => google(admin, `GET ${DIR}/groups?%00=b`), () => google(admin, `PATCH ${DIR}/users/${member.google}`, { name: { givenName: 'a\0b' } }), () => graph(admin, 'GET v1.0/users?$filter=a%00')]) {
       const r = await call();
       expect([answer(r), r.sent]).toEqual([[400, 'refused_shape'], []]);
       expect(last(r)).toMatchObject({ outcome: 'failure', status_code: 400 });
     }
     // The text \\u0000 is not that character.
-    expect((await google(admin, `GET ${DIR}/users?query=%5Cu0000`)).status).toBe(200);
+    expect((await google(admin, `GET ${DIR}/groups?query=%5Cu0000`)).status).toBe(200);
   });
 
   describe('a file that is copied or moved', () => {
