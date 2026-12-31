@@ -118,7 +118,7 @@ export async function relayApp() {
     if (call.as) req = req.set('X-Impersonate-User', call.as);
     for (const [name, value] of Object.entries(call.headers ?? {})) req = req.set(name, value);
     const res = await (call.body === undefined ? req : req.send(call.body));
-    return { status: res.status as number, body: res.body, sent: structuredClone(vendors.sent), audit: await newAudit() };
+    return { status: res.status as number, body: res.body, ...(res.headers['retry-after'] ? { retryAfter: res.headers['retry-after'] as string } : {}), sent: structuredClone(vendors.sent), audit: await newAudit() };
   }
 
   const database = db as { query: (sql: string, params?: unknown[]) => Promise<any>; close: () => Promise<void> };

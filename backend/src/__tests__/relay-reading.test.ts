@@ -165,7 +165,67 @@ describe('what counts as an action', () => {
     expect(read(google('GET', `${USER}/ana@corp.test/tokens`)).acts).toBe(true);
     expect(read(graph('GET', 'v1.0/users/ana@corp.test/Authentication/methods')).acts).toBe(true);
     expect(read(graph('GET', 'v1.0/users/ana@corp.test', { query: { $expand: 'authentication' } }))).toMatchObject({ acts: true, accounts: [{ key: 'ana@corp.test' }] });
-    expect(read(graph('GET', 'v1.0/users/ana@corp.test/messages')).acts).toBe(false);
+  });
+  it.each([
+    'messages', 'messages/m1/attachments', 'messages/delta', 'mailFolders', 'mailFolders/inbox/messageRules', 'mailboxSettings', 'events', 'calendars', 'calendarView', 'calendarView/delta',
+    'contacts', 'onlineMeetings', 'chats', 'chats/getAllMessages', 'drive', 'drive/root:/Members/x.txt', 'drives', 'onenote/pages', 'todo/lists', 'insights/used',
+  ])('Microsoft: a read of someone\'s %s, however it is written', (theirs) => {
+    for (const person of ['users/ana@corp.test', "users('ana@corp.test')", "users(userPrincipalName='ana@corp.test')", 'directoryObjects/ana@corp.test/microsoft.graph.user', 'Users/ana@corp.test/microsoft.graph.user', "directoryObjects('ana@corp.test')"]) {
+      expect(read(graph('GET', `v1.0/${person}/${theirs}`))).toMatchObject({ acts: true, refused: null, accounts: [{ key: 'ana@corp.test' }] });
+    }
+    for (const path of ['users/a1/manager', 'groups/g1/members/a1', 'users/b2/directReports/a1/microsoft.graph.user', 'devices/d1/registeredOwners/a1', 'groups/g1/owners/a1']) {
+      expect(read(graph('GET', `beta/${path}/${theirs}`)).refused).toContain('plain path');
+    }
+  });
+  it('Microsoft: and one through $expand or $select, of one person', () => {
+    for (const query of [{ $expand: 'messages' }, { $expand: 'drive($select=id)' }, { expand: 'manager,calendar' }, { $select: 'id,mailboxSettings' }, { $EXPAND: ['photo', 'events'] }]) {
+      expect(read(graph('GET', 'v1.0/users/ana@corp.test', { query }))).toMatchObject({ acts: true, refused: null, accounts: [{ key: 'ana@corp.test' }] });
+      expect(read(graph('GET', 'v1.0/users', { query })).refused).toContain('plain path');
+      expect(read(graph('GET', 'v1.0/groups/g1/members', { query })).refused).toContain('plain path');
+    }
+    expect(read(graph('GET', 'v1.0/users/a1', { query: { $expand: 'manager($expand=drive)' } })).acts).toBe(true);
+    expect(read(graph('GET', 'v1.0/groups/g1', { query: { $expand: 'members($expand=drive)' } })).refused).toContain('plain path');
+  });
+  it('Microsoft: other reads of a person, and those of a group or a team, are not', () => {
+    for (const path of ['users', 'users/delta', 'users/a1', 'users/a1/memberOf', 'users/a1/transitiveMemberOf', 'users/a1/licenseDetails', 'users/a1/manager', 'users/a1/directReports', 'users/a1/photo/$value',
+      'users/a1/ownedDevices', 'users/a1/managedDevices', 'groups/g1/members', 'groups/g1/events', 'groups/g1/calendarView', 'groups/g1/threads', 'groups/g1/drive/root/children', 'groups/g1/drive/root:/Members/Events/x.txt',
+      'teams/t1/channels/c1/messages', 'teams/t1/primaryChannel/messages', 'teams/t1/channels/getAllMessages', 'chats/c1', 'chats/c1/members', 'sites', 'sites/delta', 'sites/getAllSites', 'directoryObjects/a1', 'auditLogs/signIns',
+      'deviceManagement/managedDevices/d1', 'directory/deviceLocalCredentials', 'informationProtection/bitlocker/recoveryKeys']) {
+      expect([path, read(graph('GET', `v1.0/${path}`))]).toEqual([path, expect.objectContaining({ acts: false, refused: null, ownersOnly: null })]);
+    }
+    expect(read(graph('GET', 'v1.0/users/a1', { query: { $select: 'id,displayName,signInActivity', $expand: 'manager($select=id)' } })).acts).toBe(false);
+  });
+  it.each<[string, string]>([
+    ['drives/b!1', 'drives/b!1'], ['drives/b!1/root:/Sites/x/drives/y.txt:/content', 'drives/b!1'], ["drives('b!1')/items/i1", "drives('b!1')"], ['groups/g1/drives/b!1/root/children', 'groups/g1/drives/b!1'],
+    ['sites/h,1,2/lists/l1/items', 'sites/h,1,2'], ['sites/h,1,2/lists/Drives/items', 'sites/h,1,2'], ['sites/h,1,2/drives/b!1/root', 'sites/h,1,2/drives/b!1'], ['sites/h,1,2/sites/h,1,3/lists', 'sites/h,1,2/sites/h,1,3'],
+    ['sites/corp-my.example:/personal/ana:/drive/root', 'sites/corp-my.example:/personal/ana'], ['sites/corp-my.example:/personal/ana', 'sites/corp-my.example:/personal/ana'],
+    ["sites/root/getByPath(path='personal')/drive", "sites/root/getByPath(path='personal')"], ['shares/u!1/driveItem/content', 'shares/u!1'],
+  ])('Microsoft: a read of %s asks whose %s is', (path, thing) => {
+    const r = read(graph('GET', `v1.0/${path}`));
+    expect([r.acts, r.refused, r.things.map((t) => t.path)]).toEqual([true, null, [`v1.0/${thing}`]]);
+  });
+  it('Microsoft: what does not say whose it is, is for an owner', () => {
+    const search = (...entityTypes: unknown[]) => read(graph('POST', 'v1.0/search/query', { body: { requests: [{ entityTypes, query: { queryString: 'x' } }] } })).ownersOnly;
+    for (const kind of ['message', 'event', 'driveItem', 'listItem', 'list', 'drive', 'chatMessage', 'Message']) expect(search(kind)).toContain('only an owner');
+    expect(search('site', 'person')).toBeNull();
+    expect(search('site', 'message')).toContain('only an owner');
+    expect(search()).toContain('only an owner');
+    expect(read(graph('POST', 'beta/Search/Query', { body: {} })).ownersOnly).toContain('only an owner');
+    for (const path of ['chats/getAllMessages', 'communications/onlineMeetings/m1/transcripts', 'admin/exchange/mailboxes/m1/folders']) expect(read(graph('GET', `v1.0/${path}`)).ownersOnly).toContain('only an owner');
+    for (const resource of ['chats/getAllMessages', '/chats/c1/messages', 'communications/onlineMeetings/getAllTranscripts']) expect(read(graph('POST', 'v1.0/subscriptions', { body: { resource } })).ownersOnly).toContain('only an owner');
+    for (const resource of ['communications/presences/a1', 'chats', 'teams/getAllMessages', 'groups']) expect(read(graph('POST', 'v1.0/subscriptions', { body: { resource } })).ownersOnly).toBeNull();
+  });
+  it('Microsoft: the messages of a chat, and the secrets of a device, are read by a plain path', () => {
+    expect(read(graph('GET', 'v1.0/chats/c1/messages'))).toMatchObject({ acts: true, refused: null, things: [{ path: 'v1.0/chats/c1', id: 'c1' }] });
+    expect(read(graph('GET', "v1.0/chats('c1')/messages")).refused).toContain('/chats/{id}/messages');
+    expect(read(graph('GET', 'v1.0/chats', { query: { $expand: 'lastMessagePreview' } })).refused).toContain('/chats/{id}/messages');
+    expect(read(graph('GET', "v1.0/directory/deviceLocalCredentials('d1')")).refused).toContain('/directory/deviceLocalCredentials/{id}');
+    expect(read(graph('GET', "v1.0/informationProtection/bitlocker/recoveryKeys('k1')")).refused).toContain('/recoveryKeys/{id}');
+    expect(read(graph('GET', 'beta/users/a1/managedDevices/d1/getFileVaultKey')).refused).toContain('/getFileVaultKey');
+  });
+  it('Google: taking the administrator role away', () => {
+    const role = (body: unknown) => read(readRelayed({ provider: 'google', method: 'POST', path: `${USER}/ana@corp.test/makeAdmin`, body })).removesAdmin;
+    expect([role({ status: false }), role({}), role(undefined), role({ status: true }), role({ Status: 'true' })]).toEqual([true, true, true, false, false]);
   });
   it.each([
     "users('ana@corp.test')/authentication/methods", 'groups/g1/members/a1/authentication/methods', 'directoryObjects/a1/microsoft.graph.user/authentication',

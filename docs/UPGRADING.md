@@ -172,8 +172,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - A Gmail call for `me`, and a change in Calendar or Drive, without
     `X-Impersonate-User` acts as the account Helios connects to Google with.
     When that account belongs to an owner, only an owner can make it.
-  - Microsoft files and sites: a change in a drive is read as its owner's when it
-    is someone's OneDrive. Use `/users/{id}/drive` for someone's OneDrive site,
+  - Microsoft files and sites: a change in a drive, or a copy or move to one
+    (`parentReference`), is read as its owner's when it is someone's OneDrive. Use
     `/sites/{id}` rather than `/sites/{host}:/{path}`, and
     `/drives/{id}/items/{id}` rather than a sharing link (`/shares`).
     Use `/users/{id}` for someone's mail, not `/admin/exchange/mailboxes`.
@@ -187,8 +187,22 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     run a directory sync, or use the id. Nothing was changed in either case.
   - One call names at most 200 accounts, Microsoft's own limit for adding Teams
     members. Send a longer list in several calls; more answers 400 `refused_shape`.
-  - Suspending, archiving or deleting the account Helios connects to Google with
-    answers 409 `protected_admin`; the last owner or administrator 409
+  - Microsoft reads of a person's mail, calendar, contacts, chats, tasks,
+    notebooks and files follow the same rule as Gmail: an owner's are for an
+    owner. A drive, a OneDrive site, a sharing link or a chat is read first to see
+    whose it is. When Microsoft does not say, as in `POST /search/query` over mail
+    or files, only an owner can make the call. Profiles, groups, licences and
+    sign-in activity, group and Teams content, shared mailboxes and SharePoint
+    sites are read as before.
+  - Devices: a change to a Microsoft Entra, Intune or ChromeOS device is held to
+    the rule as its registered or annotated user's, or the most recent one's. So
+    are reads of local administrator passwords, BitLocker keys and FileVault keys;
+    for a device of nobody, those are for an owner.
+  - When Google or Microsoft asks to wait (429) while Helios reads an account, the
+    answer is that 429 with its `Retry-After`.
+  - Suspending, archiving or deleting the account Helios connects to Google with,
+    or taking its administrator role (`makeAdmin`), answers 409 `protected_admin`;
+    the last owner or administrator 409
     `last_owner` or `last_admin`, as on Helios's own screens.
   - A relayed Microsoft read of a few fields (`$select=id`) no longer empties the
     other fields in Helios's copy, and a list beneath a person (messages, groups)

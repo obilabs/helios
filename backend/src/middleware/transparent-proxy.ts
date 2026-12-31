@@ -38,7 +38,7 @@ import { errorKind } from '../utils/log-safe.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
 import { isDeletedListing } from './proxy-paths.js';
 import { readRelayed, type RelayReading } from './relay-reading.js';
-import { decideRelayed } from './relay-target.js';
+import { decideRelayed, type VendorAnswer } from './relay-target.js';
 import { hasPermission } from '../utils/apiKey.js';
 import { deletePerson, setPlatformState, updatePerson, type PersonFields } from '../lib/person-store.js';
 import { forgetRequestAccess } from '../lib/session-gate.js';
@@ -375,6 +375,7 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
         ...('answer' in decision ? { responseBody: decision.answer } : {}),
         duration: Date.now() - startTime
       });
+      if ('answer' in decision && decision.retryAfter) res.setHeader('Retry-After', decision.retryAfter);
       if ('answer' in decision) return res.status(decision.status).json(decision.answer);
       return fail(res, decision.status, decision.code, decision.message);
     }
@@ -657,13 +658,13 @@ function requestGoogle(proxyRequest: ProxyRequest, accessToken: string): Promise
 }
 
 /** A read Helios makes for itself: any status is an answer, and it throws when there is none. */
-async function readFromGoogle(path: string, query: Record<string, string> | undefined, accessToken: string): Promise<{ status: number; data: unknown }> {
+async function readFromGoogle(path: string, query: Record<string, string> | undefined, accessToken: string): Promise<VendorAnswer> {
   try {
     const { status, data } = await requestGoogle({ method: 'GET', path, query }, accessToken);
     return { status, data };
   } catch (error: any) {
     if (!error?.response) throw error;
-    return { status: error.response.status, data: error.response.data };
+    return { status: error.response.status, data: error.response.data, retryAfter: error.response.headers?.['retry-after'] };
   }
 }
 

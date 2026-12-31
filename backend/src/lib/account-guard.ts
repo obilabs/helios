@@ -514,6 +514,12 @@ export async function linkedAccounts(
   return new Map(r.rows.map((row: { name: string; ids: string[] }) => [row.name, row.ids]));
 }
 
+/** Whether the account that acts is an owner's. False for nobody's (an API key no account made). */
+export async function holdsOwner(actorAccountId: string | null, q: Queryable = db): Promise<boolean> {
+  if (!actorAccountId) return false;
+  return (await q.query('SELECT core_account_holds_owner($1) AS is_owner', [actorAccountId])).rows[0]?.is_owner === true;
+}
+
 /** An account of the organization, to ask on behalf of nobody in particular. */
 async function anyAccount(organizationId: string | undefined, q: Queryable): Promise<string | null> {
   if (!organizationId) return null;

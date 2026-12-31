@@ -14,9 +14,8 @@
  *               member, owner or similar
  *   {deleted}   an account deleted at Microsoft that can still be restored
  *   {calendar}  a calendar; a person's own has their address as its id
- *   {entity}    something that belongs to people: it is read first, and
- *               `holds` names the fields that say whose it is (a dot between
- *               levels)
+ *   {entity}    something that belongs to people: it is read first, to see
+ *               whose it is (Belongs, below)
  *   {group}     a group
  *   {any}       anything else, naming nobody
  *   a|b         one of these words
@@ -24,7 +23,28 @@
  */
 export type RelayProvider = 'google' | 'microsoft';
 
-export interface RelayFamily {
+/** What a vendor answered for something that belongs to people. */
+type Read = Record<string, any>;
+
+/** How to tell whose something is. Helios reads it from the vendor and looks here. */
+export interface Belongs {
+  /** What is read, where that is not the thing itself: made from its address and its id. */
+  at?: (address: string, id: string) => string;
+  query?: Record<string, string>;
+  /** The fields that name accounts (`[]` for a list), or a function when it takes more; `undefined`: the answer does not say. */
+  holds?: string[] | ((read: Read) => string[] | undefined);
+  /**
+   * Where some belong to nobody: whether this one does, from what was read.
+   * `undefined` when that does not say.
+   */
+  nobodys?: (read: Read) => boolean | undefined;
+  /** Where the answer leads to what says whose it is: that, to be read next. */
+  next?: (read: Read) => { path: string; of: Belongs } | undefined;
+  /** Said when it is not known whose it is: then only an owner may. Without it such a thing is nobody's. */
+  ownersOnly?: string;
+}
+
+export interface RelayFamily extends Belongs {
   path: string;
   /**
    * Where the body names an account: field names with a dot between levels and
@@ -44,15 +64,8 @@ export interface RelayFamily {
   asSubject?: true;
   /** The vendor not having the account is expected (it is being restored). */
   mayBeGone?: true;
-  /** For {entity}: its fields that name accounts. */
-  holds?: string[];
-  /**
-   * For {entity}, where some belong to nobody: whether this one does, from what
-   * was read. `undefined` when that does not say.
-   */
-  nobodys?: (read: Record<string, unknown>) => boolean | undefined;
-  /** For {entity}: said for one that is someone's when `holds` cannot say whose. */
-  someones?: string;
+  /** The body field with the ids of the things a call is about, each one an {entity}. */
+  things?: string;
   /**
    * The body fields that set the account's own address, and what each one
    * holds: the address it signs in with, its main address, or a list or an
@@ -65,6 +78,55 @@ export interface RelayFamily {
 
 const DIRECTORY = 'admin/directory/v1';
 const CUSTOMER = `${DIRECTORY}/customer/{any}`;
+
+/**
+ * A OneDrive is its owner's; a document library is a site's. Microsoft says
+ * which in driveType.
+ */
+export const OF_A_DRIVE: Belongs = {
+  holds: ['owner.user.id', 'owner.user.email'],
+  nobodys: (drive) => (typeof drive['driveType'] === 'string' ? drive['driveType'] === 'documentLibrary' : undefined),
+};
+const driveAt = (id: unknown) => (typeof id === 'string' && id ? { path: `v1.0/drives/${encodeURIComponent(id)}`, of: OF_A_DRIVE } : undefined);
+/** The site behind someone's OneDrive is theirs (isPersonalSite; its address is beneath /personal/): its drive says whose. */
+export const OF_A_SITE: Belongs = {
+  nobodys: (site) => {
+    if (site['isPersonalSite'] === true) return false;
+    const at = typeof site['webUrl'] === 'string' && URL.canParse(site['webUrl']) ? new URL(site['webUrl']) : null;
+    return at ? !/^\/personal\//i.test(at.pathname) : undefined;
+  },
+  next: (site) => (typeof site['id'] === 'string' ? { path: `v1.0/sites/${encodeURIComponent(site['id'])}/drive`, of: { holds: OF_A_DRIVE.holds } } : undefined),
+};
+
+/** A sharing link: the file it leads to says which drive it is in. */
+export const OF_A_SHARE: Belongs = {
+  at: (link) => `${link}/driveItem`,
+  next: (item) => driveAt(item['parentReference']?.driveId),
+  ownersOnly: 'This sharing link does not say whose file it is, so only an owner can use it. Use /drives/{id}/items/{id}.',
+};
+/** The people in a chat. */
+const OF_A_CHAT: Belongs = {
+  at: (_chat, id) => `v1.0/chats/${encodeURIComponent(id)}/members`,
+  holds: ['value[].userId'],
+  ownersOnly: 'Microsoft does not say who is in this chat, so only an owner can use it.',
+};
+/** A device in Microsoft Entra: the people it is registered to. */
+const OF_A_DEVICE: Belongs = { at: (device) => `${device}/registeredOwners`, holds: ['value[].id'] };
+const WHOSE_DEVICE = 'Microsoft does not say whose device this is, so only an owner can read this.';
+const ofDevice = (deviceId: unknown) => ({
+  path: `v1.0/devices(deviceId='${encodeURIComponent(String(deviceId ?? '').replace(/'/g, "''"))}')/registeredOwners`, of: { holds: ['value[].id'] },
+});
+/** A Chromebook: the person an administrator noted for it, or the one who used it last. */
+const OF_A_CHROMEBOOK: Belongs = {
+  query: { projection: 'FULL' },
+  holds: (device) => {
+    if (!device['deviceId']) return undefined;
+    const noted = String(device['annotatedUser'] ?? '').trim();
+    const latest = Array.isArray(device['recentUsers']) ? device['recentUsers'].find((user) => user?.email)?.email : undefined;
+    return /^[^\s@]+@[^\s@]+$/.test(noted) ? [noted] : latest ? [String(latest)] : [];
+  },
+};
+const OF_AN_INTUNE_DEVICE: Belongs = { holds: ['userId', 'userPrincipalName'] };
 
 /** Said for a change whose path is not on the list. */
 export const NOT_LISTED = 'The relay does not pass on this change, because it cannot tell whose account it is for. Check the path against the vendor\'s reference.';
@@ -89,8 +151,9 @@ export const GOOGLE_FAMILIES: RelayFamily[] = [
   { path: `${DIRECTORY}/customers/{any}` },
   { path: `${DIRECTORY}/customers/{any}/chrome/**` },
   { path: `${CUSTOMER}/orgunits|schemas|domains|domainaliases|resources|chrome/**` },
-  { path: `${CUSTOMER}/devices/chromeos/**` },
-  { path: `${CUSTOMER}/devices/chromeos:batchChangeStatus` },
+  { path: `${CUSTOMER}/devices/chromeos/moveDevicesToOu`, things: 'deviceIds[]', ...OF_A_CHROMEBOOK },
+  { path: `${CUSTOMER}/devices/chromeos:batchChangeStatus`, things: 'deviceIds[]', ...OF_A_CHROMEBOOK },
+  { path: `${CUSTOMER}/devices/chromeos/{entity}/**`, ...OF_A_CHROMEBOOK },
   { path: `${CUSTOMER}/devices/mobile/{entity}/**`, holds: ['email'] },
   { path: `${CUSTOMER}/roles/**` },
   { path: `${CUSTOMER}/roleassignments`, body: ['assignedTo'], required: true },
@@ -105,6 +168,7 @@ export const GOOGLE_FAMILIES: RelayFamily[] = [
   { path: 'apps/licensing/v1/product/{any}/sku/{any}/user/{user}', body: ['userId'] },
   // Mail, calendars and files
   { path: 'gmail/v1/users/{user}/**', reads: true, asSubject: true },
+  { path: 'upload/gmail/v1/users/{user}/messages|drafts/**', asSubject: true },
   { path: 'calendar/v3/calendars', asSubject: true },
   { path: 'calendar/v3/calendars/{calendar}/**', asSubject: true },
   { path: 'calendar/v3/users/{user}/**', asSubject: true },
@@ -143,26 +207,10 @@ const OF_A_GROUP = [
   'conversations', 'threads', 'calendar', 'calendarView', 'events', 'drive', 'drives', 'sites', 'onenote', 'planner', 'team',
 ].join('|');
 
-/**
- * A OneDrive is its owner's; a document library is a site's. Microsoft says
- * which in driveType.
- */
-const OF_A_DRIVE: Pick<RelayFamily, 'holds' | 'nobodys'> = {
-  holds: ['owner.user.id', 'owner.user.email'],
-  nobodys: (drive) => (typeof drive['driveType'] === 'string' ? drive['driveType'] === 'documentLibrary' : undefined),
-};
-/** The site behind someone's OneDrive is theirs (isPersonalSite; its address is beneath /personal/). */
-const OF_A_SITE: Pick<RelayFamily, 'nobodys' | 'someones'> = {
-  nobodys: (site) => {
-    if (site['isPersonalSite'] === true) return false;
-    const at = typeof site['webUrl'] === 'string' && URL.canParse(site['webUrl']) ? new URL(site['webUrl']) : null;
-    return at ? !/^\/personal\//i.test(at.pathname) : undefined;
-  },
-  someones: 'This site is someone\'s OneDrive. Use /users/{id}/drive.',
-};
-
 /** An account's addresses in Graph. proxyAddresses is not one to set: Graph only reads it. */
 const NAMES: RelayFamily['names'] = { userPrincipalName: 'sign_in', mail: 'main', identities: 'identities' }; // vocabulary-allow: Microsoft Graph user fields
+
+const IN_ENTRA = 'Change this in the Microsoft Entra admin center.';
 
 /** Written without the version (v1.0 or beta), which comes first. */
 export const GRAPH_FAMILIES: RelayFamily[] = [
@@ -172,6 +220,12 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'users/{user}', body: ['id'], itself: true, names: NAMES },
   { path: 'users/{user}/convertExternalToInternalMemberUser', names: NAMES },
   { path: 'users/{user}/drives/{entity}/**', ...OF_A_DRIVE },
+  { path: 'users/{user}/chats', body: ['members[].user@bind'], required: true },
+  { path: 'users/{user}/chats/{any}' },
+  { path: 'users/{user}/chats/{any}/members', body: ['user@bind'], required: true },
+  { path: 'users/{user}/chats/{any}/members/{entity}', holds: ['userId', 'email'] },
+  { path: 'users/{user}/chats/{entity}/messages|pinnedMessages/**', reads: true, ...OF_A_CHAT },
+  { path: 'users/{user}/chats/{any}/tabs|installedApps|sendActivityNotification/**' },
   { path: `users/{user}/${OF_A_USER}/**` },
   { path: 'users/{user}/manager|sponsors/$ref' },
   { path: 'users/{user}/sponsors/{any}/$ref' },
@@ -207,7 +261,7 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'roleManagement/directory/roleAssignments|roleAssignmentScheduleRequests|roleEligibilityScheduleRequests', body: ['principalId'], required: true },
   { path: 'roleManagement/directory/roleAssignments/{entity}', holds: ['principalId'] },
   { path: 'roleManagement/directory/roleDefinitions/**' },
-  { path: 'roleManagement/**', refused: 'Change this in the Microsoft Entra admin center.' },
+  { path: 'roleManagement/**', refused: IN_ENTRA },
   { path: 'scopedRoleMemberships/{entity}', holds: ['roleMemberInfo.id'] },
   // Administrative units and deleted items
   { path: 'directory/administrativeUnits' },
@@ -220,10 +274,13 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'directory/deletedItems/{deleted}' },
   { path: 'directory/deletedItems/{deleted}/restore', names: { newUserPrincipalName: 'sign_in' } },
   { path: 'directory/customSecurityAttributeDefinitions|attributeSets|onPremisesSynchronization/**' },
-  { path: 'directory/**', refused: 'Change this in the Microsoft Entra admin center.' },
+  { path: 'directory/deviceLocalCredentials/{entity}', secret: true, refused: IN_ENTRA, at: (_info, id) => ofDevice(id).path, ...ofDevice('').of, ownersOnly: WHOSE_DEVICE },
+  { path: 'informationProtection/bitlocker/recoveryKeys/{entity}', secret: true, refused: IN_ENTRA, next: (key) => (key['deviceId'] ? ofDevice(key['deviceId']) : undefined), ownersOnly: WHOSE_DEVICE },
+  { path: 'directory/**', refused: IN_ENTRA },
   // Apps, devices and consent
   { path: 'applications|servicePrincipals|devices' },
-  { path: 'applications|servicePrincipals|devices/{any}' },
+  { path: 'applications|servicePrincipals/{any}' },
+  { path: 'devices/{entity}', ...OF_A_DEVICE },
   { path: 'applications|servicePrincipals/{any}/owners/$ref', body: ['@id'], required: true },
   { path: 'applications|servicePrincipals/{any}/owners/{member}/$ref' },
   { path: 'devices/{any}/registeredOwners|registeredUsers/$ref', body: ['@id'], required: true },
@@ -249,17 +306,25 @@ export const GRAPH_FAMILIES: RelayFamily[] = [
   { path: 'teams/{any}/channels/{any}/members', body: ['user@bind'], required: true },
   { path: 'teams/{any}/channels/{any}/members/{entity}', holds: ['userId', 'email'] },
   { path: 'teams/{any}/channels/{any}/messages|tabs|provisionEmail|removeEmail|archive|unarchive/**' },
+  { path: 'teams/{any}/primaryChannel' },
+  { path: 'teams/{any}/primaryChannel/members', body: ['user@bind'], required: true },
+  { path: 'teams/{any}/primaryChannel/members/{entity}', holds: ['userId', 'email'] },
+  { path: 'teams/{any}/primaryChannel/messages|tabs|provisionEmail|removeEmail|archive|unarchive/**' },
   { path: 'teams/{any}/archive|unarchive|clone|completeMigration|schedule|tags|installedApps|photo|sendActivityNotification|operations/**' },
   { path: 'chats', body: ['members[].user@bind'], required: true },
   { path: 'chats/{any}' },
   { path: 'chats/{any}/members', body: ['user@bind'], required: true },
   { path: 'chats/{any}/members/{entity}', holds: ['userId', 'email'] },
-  { path: 'chats/{any}/messages|tabs|installedApps|sendActivityNotification|pinnedMessages/**' },
+  { path: 'chats/{entity}/messages|pinnedMessages/**', reads: true, ...OF_A_CHAT },
+  { path: 'chats/{any}/tabs|installedApps|sendActivityNotification/**' },
   // Notifications about someone's data
   { path: 'subscriptions', body: ['resource'], required: true },
   { path: 'subscriptions/{any}/**' },
   // Devices in Intune
-  { path: 'deviceManagement/managedDevices/{entity}/**', holds: ['userId', 'userPrincipalName'] },
+  { path: 'deviceManagement/managedDevices/executeAction', things: 'deviceIds[]', ...OF_AN_INTUNE_DEVICE },
+  { path: 'deviceManagement/managedDevices|comanagedDevices/{entity}/getFileVaultKey', secret: true, ownersOnly: WHOSE_DEVICE, ...OF_AN_INTUNE_DEVICE },
+  { path: 'deviceManagement/managedDevices/bulkReprovisionCloudPc|bulkRestoreCloudPc|bulkSetCloudPcReviewStatus|moveDevicesToOU', refused: 'Change this in the Microsoft Intune admin center.' },
+  { path: 'deviceManagement/managedDevices/{entity}/**', ...OF_AN_INTUNE_DEVICE },
   { path: 'deviceManagement/deviceConfigurations|deviceCompliancePolicies|deviceCategories|configurationPolicies|deviceManagementScripts/**' },
   { path: 'deviceManagement/**', refused: 'Change this in the Microsoft Intune admin center.' },
   // Files and sites
@@ -294,3 +359,16 @@ export const LEADS_TO_PEOPLE = new Set([
 
 /** Lists of people a Graph body can set, which the relay cannot follow one by one. */
 export const PEOPLE_IN_BODY = new Set(['members', 'owners', 'directreports', 'memberof', 'transitivememberof', 'registeredowners', 'registeredusers', 'scopedrolemembers']);
+
+/**
+ * What a person has of their own in Graph that shows their mail, calendar,
+ * contacts, chats or files. A read of it is held to the target rule, as in
+ * Gmail; a read of their profile, groups, licences or sign-ins is not.
+ */
+export const THEIR_OWN = new Set([
+  'messages', 'mailfolders', 'inferenceclassification', 'mailboxsettings', 'calendar', 'calendars', 'calendargroups', 'calendarview', 'reminderview',
+  'events', 'contacts', 'contactfolders', 'onlinemeetings', 'chats', 'drive', 'drives', 'onenote', 'todo', 'insights',
+]);
+
+/** What a Microsoft search can look for that is nobody's mail, chats or files. */
+export const SEARCHED_BY_ANYONE = new Set(['externalitem', 'acronym', 'bookmark', 'qna', 'person', 'site']);

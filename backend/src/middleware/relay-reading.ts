@@ -16,7 +16,10 @@
  * says nothing about others, so another spelling is not passed on.
  */
 import { storedId } from '../lib/stored-id.js';
-import { FAMILIES, LEADS_TO_PEOPLE, NOT_LISTED, PEOPLE_IN_BODY, type RelayFamily, type RelayProvider } from './relay-families.js';
+import {
+  FAMILIES, LEADS_TO_PEOPLE, NOT_LISTED, OF_A_DRIVE, OF_A_SHARE, OF_A_SITE, PEOPLE_IN_BODY, SEARCHED_BY_ANYONE, THEIR_OWN,
+  type Belongs, type RelayFamily, type RelayProvider,
+} from './relay-families.js';
 
 export interface RelayedCall {
   provider: RelayProvider;
@@ -46,10 +49,14 @@ export interface RelayReading {
   acts: boolean;
   /** The accounts named, the one the call is mostly about first. */
   accounts: NamedAccount[];
-  /** Something that belongs to people, to be read first: its address. The family says how to tell whose it is. */
-  entity: { path: string } | null;
+  /** What the call is about that belongs to people: each is read first, to see whose it is. */
+  things: Thing[];
+  /** Why only an owner may make this call, whoever it is about, or null. */
+  ownersOnly: string | null;
   /** The call takes the access of the account in the path away. */
   removesAccess: boolean;
+  /** Google: the call takes the administrator role of the account in the path away. */
+  removesAdmin: boolean;
   /** The addresses the call gives the first account it names. */
   names: NameSet[];
   group: string | null;
@@ -62,16 +69,25 @@ export interface RelayReading {
   refused: string | null;
 }
 
+/** Something that belongs to people: its address and its id, and how to tell whose it is. */
+export interface Thing { path: string; id: string; of: Belongs }
+
 /** An address a call gives an account: the one it signs in with, its main one, or another it signs in with. '' takes it away. */
 export interface NameSet { of: 'sign_in' | 'main' | 'local'; to: string }
 
 export type RelayReadingResult = ({ ok: true } & RelayReading) | { ok: false; message: string };
 
-/** The most accounts one call may name: Microsoft's own limit for adding members (conversationMember: add). */
+/** The most accounts, or devices, one call may name: Microsoft's own limit for adding members (conversationMember: add). */
 const MOST_ACCOUNTS = 200;
 
 const PLAIN_PATH = 'This path shape is not passed on. Use a plain path.';
 const BY_ITS_ID = 'Name the site or drive by its own id: /sites/{id} or /drives/{id}. Reading /sites/{host}:/{path} gives the id of a site.';
+const BY_ITSELF = 'Read this with a plain path, such as /users/{id}/messages, /users/{id}/drive or /groups/{id}/drive.';
+/** Reads that give the secrets of a device, and how each is written. */
+const DEVICE_SECRETS: Record<string, string> = {
+  getfilevaultkey: '/deviceManagement/managedDevices/{id}/getFileVaultKey', devicelocalcredentials: '/directory/deviceLocalCredentials/{id}', recoverykeys: '/informationProtection/bitlocker/recoveryKeys/{id}',
+};
+const NOT_WHOSE = 'This does not say whose mail, chats or files it is about, so only an owner can use it.';
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const CHANGES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const WITH_BODY = new Set(['POST', 'PUT', 'PATCH']);
@@ -159,6 +175,41 @@ function graphWords(segments: Segment[]): string[] {
   return words;
 }
 
+/** The person a Graph read starts from, users/{id} or users('{id}') and the same for directoryObjects, and where the rest of the path begins. */
+function personOf(segments: Segment[]): { key: string; rest: number } | null {
+  const set = /^(?:users|directoryObjects)(?:\((?:\w+=)?'?([^()']*)'?\))?$/i.exec(segments[0]?.text ?? '');
+  if (!set || (set[1] === undefined && segments.length < 2)) return null;
+  let rest = set[1] === undefined ? 2 : 1;
+  while (/^microsoft\.graph\.user$/i.test(segments[rest]?.text ?? '')) rest++;
+  return { key: set[1] ?? segments[1]!.text, rest };
+}
+
+/** The last drive, site or sharing link a Graph read goes through, and the part of the path that names it. */
+function lastPlace(segments: Segment[]): { end: number; of: Belongs } | null {
+  const word = (i: number) => graphWord(segments[i]?.text ?? '').replace(/[(:].*$/, '').toLowerCase();
+  const PLACES: Record<string, Belongs> = { drives: OF_A_DRIVE, sites: OF_A_SITE, shares: OF_A_SHARE };
+  let place: { end: number; of: Belongs } | null = null;
+  let inFileName = false;
+  for (let i = 0; i < segments.length; i++) {
+    // A list can have any title, one of these words too.
+    const of = inFileName || (i > 0 && word(i - 1) === 'lists') ? undefined : PLACES[word(i)];
+    if (of && segments[i]!.text.includes('(')) place = { end: i, of };
+    else if (of && i + 1 < segments.length && !/^(delta|getallsites|add|remove)$/.test(word(i + 1))) {
+      i++;
+      // {host}:/{path}: goes on to the next colon, or to the end.
+      if (of === OF_A_SITE && segments[i]!.text.endsWith(':')) while (i + 1 < segments.length && !segments[++i]!.text.endsWith(':'));
+      place = { end: i, of };
+      continue;
+    } else if (!inFileName && word(i) === 'getbypath') {
+      while (i + 1 < segments.length && !segments[i]!.text.includes(')')) i++;
+      place = { end: i, of: OF_A_SITE };
+      continue;
+    }
+    if (segments[i]!.text.endsWith(':')) inFileName = !inFileName;
+  }
+  return place;
+}
+
 const encodesPlainText = (raw: string) => /%(?:3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])/i.test(raw);
 
 /** Whether `text` can be the id or address of an account, read the same way by everyone. */
@@ -198,10 +249,14 @@ function valuesAt(body: unknown, where: string): Found[] {
       for (const [field, value] of Object.entries(holder)) {
         if (fieldName(field) !== name || value === null || value === undefined || value === '') continue;
         if (i < steps.length - 1) next.push(...(Array.isArray(value) ? value : [value]));
-        else if (typeof value === 'string' || typeof value === 'number') found.push({ value: String(value), holder: holder as Record<string, unknown>, field });
-        else throw new Refused(`"${field}" must be the id or address of one account.`);
+        else {
+          for (const one of list && Array.isArray(value) ? value : [value]) {
+            if (typeof one !== 'string' && typeof one !== 'number') throw new Refused(`"${field}" must be the id or address of one account.`);
+            found.push({ value: String(one), holder: holder as Record<string, unknown>, field });
+          }
+        }
       }
-      if (eachOfAList && i === steps.length - 1 && found.length === before) throw new Refused(`Name each member with ${step.replace('@bind', '@odata.bind')}.`);
+      if (eachOfAList && !list && i === steps.length - 1 && found.length === before) throw new Refused(`Name each member with ${step.replace('@bind', '@odata.bind')}.`);
     }
     if (i === steps.length - 1) return found;
     at = next;
@@ -269,6 +324,33 @@ function namesSet(family: RelayFamily, body: unknown): NameSet[] {
   return sets;
 }
 
+/** Whether a body sets `field` to true. */
+const turnsOn = (body: unknown, field: string) =>
+  !!body && typeof body === 'object' && Object.entries(body).some(([name, value]) => fieldName(name) === field && /^true$/i.test(String(value)));
+
+/** Whether every kind a Microsoft search asks for is one of these. */
+function onlyFor(body: unknown, kinds: Set<string>): boolean {
+  const field = (holder: unknown, name: string) => Object.entries(holder && typeof holder === 'object' ? holder : {}).filter(([n]) => fieldName(n) === name).flatMap(([, v]) => v as unknown);
+  const requests = field(body, 'requests');
+  return requests.length > 0 && requests.every((request) => {
+    const asked = field(request, 'entitytypes');
+    return asked.length > 0 && asked.every((kind) => typeof kind === 'string' && kinds.has(kind.toLowerCase()));
+  });
+}
+
+/** The drive a file is copied or moved to: parentReference names it by its id, or in the folder's path. */
+function foldersIn(body: unknown, path: string): Thing[] {
+  const ids = valuesAt(body, 'parentReference.driveId').map(({ value }) => value);
+  for (const { value } of valuesAt(body, 'parentReference.path')) {
+    const drive = /^\/?(?:drives\/([^/:%]+)|drive)(?:\/root:?|$)/i.exec(value);
+    if (!drive) throw new Refused('Name the folder by parentReference.driveId and parentReference.id.');
+    if (drive[1]) ids.push(drive[1]);
+  }
+  // The one the file is in is judged already.
+  return ids.filter((id) => !path.toLowerCase().includes(`/drives/${encodeURIComponent(id).toLowerCase()}/`) && !path.includes(`/drives/${id}/`))
+    .map((id) => ({ path: `v1.0/drives/${encodeURIComponent(id)}`, id, of: OF_A_DRIVE }));
+}
+
 /** Whether the body turns the account off. */
 function turnsOff(provider: RelayProvider, body: unknown): boolean {
   if (!body || typeof body !== 'object') return false;
@@ -297,8 +379,8 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
   const changes = !READS.has(method);
 
   const reading: RelayReading = {
-    path: call.path, family: found?.family ?? null, changes, acts: changes, accounts: [], entity: null,
-    removesAccess: false, names: [], group: null, about: null, user: null, member: null, refused: null,
+    path: call.path, family: found?.family ?? null, changes, acts: changes, accounts: [], things: [], ownersOnly: null,
+    removesAccess: false, removesAdmin: false, names: [], group: null, about: null, user: null, member: null, refused: null,
   };
   const refuse = (message: string) => { reading.refused ??= message; };
 
@@ -348,6 +430,31 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
       if (beneathSomeone && !family?.secret && words[0] !== 'me') {
         refuse('Read this with a plain path: /users/{id}/authentication or /users/{id}/oauth2PermissionGrants.');
       }
+      const ofADevice = Object.keys(DEVICE_SECRETS).find((word) => words.includes(word));
+      if (ofADevice && !family?.secret && (ofADevice === 'getfilevaultkey' || segments.some(({ text }) => text.includes('(')))) refuse(`Read this with a plain path: ${DEVICE_SECRETS[ofADevice]}.`);
+
+      // Someone's mail, calendar, contacts, chats and files.
+      const person = personOf(segments);
+      const shown = query.filter(([name]) => /^\$?(expand|select)$/i.test(name)).map(([, value]) => JSON.stringify(value).toLowerCase()).join().split(/[^a-z]+/);
+      const theirs = shown.some((name) => THEIR_OWN.has(name));
+      const past = words.findIndex((word, i) => LEADS_TO_PEOPLE.has(word) && words[i - 1] !== 'lists');
+      if (person && (THEIR_OWN.has(graphWord(segments[person.rest]?.text ?? '').replace(/\(.*$/, '').toLowerCase()) || (theirs && segments.length === person.rest))) {
+        reading.acts = true;
+        if (!isAccountKey(provider, person.key)) refuse(BY_ITSELF);
+        else if (!family?.path.startsWith('users/{user}')) reading.accounts.push({ key: plainKey(provider, person.key), kind: 'user' });
+      } else if (theirs && (/^(users|directoryobjects)$/.test(words[0] ?? '') || past >= 0 || shown.some((name) => LEADS_TO_PEOPLE.has(name)))) refuse(BY_ITSELF);
+      if (past >= 0 && words.slice(past + 1).some((word) => THEIR_OWN.has(word))) refuse(BY_ITSELF);
+      const place = lastPlace(segments);
+      if (place) {
+        reading.acts = true;
+        reading.things.push({ path: addressOf(sent.slice(0, place.end + 1)).replace(/:$/, ''), id: segments[place.end]!.text, of: place.of });
+      }
+      if (family?.reads) reading.acts = true;
+      if (words[0] === 'chats' && !family?.reads) {
+        if (words.some((word) => /^getall/.test(word))) reading.ownersOnly = NOT_WHOSE;
+        else if (words.includes('messages') || words.includes('pinnedmessages') || shown.some((name) => name === 'messages' || name === 'lastmessagepreview' || name === 'pinnedmessages')) refuse('Read this with a plain path: /chats/{id}/messages.');
+      }
+      if (/^admin\/exchange(\/|$)|^communications\/onlinemeetings(\/|$)/.test(words.join('/'))) reading.ownersOnly = NOT_WHOSE;
     }
   } else {
     if (Array.isArray(body)) refuse('The body must be one object, not a list.');
@@ -389,10 +496,13 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
       if (name === 'user') reading.user = text;
       if (name === 'member') reading.member = text;
       if (!judged) continue;
-      if (name === 'entity') {
-        reading.entity = { path: addressOf(sent.slice(0, at + 1)) };
+      // For a read, the drive or site is found above.
+      if (name === 'entity' && !(provider === 'microsoft' && !changes && reading.things.length > 0)) {
+        // Google: an action follows the id, after a colon.
+        const plain = (value: string) => (provider === 'google' ? value.replace(/:[a-zA-Z]+$/, '') : value);
+        reading.things.push({ path: plain(addressOf(sent.slice(0, at + 1))), id: plain(text), of: family });
         // {host}:/{path}: goes on over several parts.
-        if (text.includes(':')) refuse(BY_ITS_ID);
+        if (plain(text).includes(':')) refuse(BY_ITS_ID);
       }
       const kind = KIND_OF[name];
       if (!kind) continue;
@@ -415,19 +525,31 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
             } else if (where === 'resource') {
               const watched = watchedUser(value);
               if (watched) named.push({ key: watched, kind: 'user' });
+              const [, kind, id] = /^\/?(drives|sites)\/([^/?]+)/i.exec(value) ?? [];
+              if (kind && id) reading.things.push({ path: `v1.0/${kind.toLowerCase()}/${id}`, id, of: /^drives$/i.test(kind) ? OF_A_DRIVE : OF_A_SITE });
+              if (/^\/?(chats\b.*messages|communications\/onlineMeetings)/i.test(value)) reading.ownersOnly = NOT_WHOSE;
             } else if (isAccountKey(provider, value)) {
               named.push({ key: plainKey(provider, value), kind });
             } else throw new Refused(`"${field}" must be the id or address of one account.`);
           }
         }
         if (family.required && valuesFound(family, body) === 0) throw new Refused(`Name the account in the body (${family.body!.join(' or ').replace(/@bind/g, '@odata.bind').replace('@id', '@odata.id')}).`);
-        if (named.length > MOST_ACCOUNTS) throw new Refused(`One call names at most ${MOST_ACCOUNTS} accounts. Send them in smaller groups.`);
+        if (family.things) {
+          const ids = valuesAt(body, family.things).map(({ value }) => value);
+          if (ids.length === 0) throw new Refused(`Name the devices in the body (${family.things}).`);
+          const beside = reading.path.replace(/[:/]\w+\/?$/, '');
+          for (const id of new Set(ids)) reading.things.push({ path: `${beside}/${encodeURIComponent(id)}`, id, of: family });
+        }
+        if (provider === 'microsoft') reading.things.push(...foldersIn(body, reading.path));
+        if (Math.max(named.length, reading.things.length) > MOST_ACCOUNTS) throw new Refused(`One call names at most ${MOST_ACCOUNTS} accounts or devices. Send them in smaller groups.`);
         reading.accounts.push(...named);
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
         refuse(error.message);
       }
     }
+    if (words[0] === 'search' && words[1] === 'query' && !(changes && onlyFor(body, SEARCHED_BY_ANYONE))) reading.ownersOnly = NOT_WHOSE;
+    reading.removesAdmin = changes && family.path.startsWith('admin/directory/v1/users/{user}/') && segments[5]?.text === 'makeAdmin' && !turnsOn(body, 'status');
     if (changes && WITH_BODY.has(method)) reading.names = namesSet(family, body);
     reading.removesAccess = family.itself === true && changes && (method === 'DELETE' || (WITH_BODY.has(method) && turnsOff(provider, body)));
   }
