@@ -45,7 +45,7 @@ jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 const store = {
   createPerson: jest.fn<any>(async () => PAT), updatePerson: jest.fn<any>(async () => true), deletePerson: jest.fn<any>(async () => true),
   restorePerson: jest.fn<any>(async () => true), upsertPlatformAccount: jest.fn<any>(async () => 'pa-1'), unlinkPlatformAccount: jest.fn<any>(async () => 1),
-  setPlatformState: jest.fn<any>(async () => 1), requeueSignature: jest.fn<any>(async (): Promise<void> => undefined),
+  setPlatformState: jest.fn<any>(async () => 1), liftPlatformSuspension: jest.fn<any>(async (): Promise<void> => undefined), requeueSignature: jest.fn<any>(async (): Promise<void> => undefined),
 };
 jest.unstable_mockModule('../lib/person-store.js', () => ({ ...store, PersonWriteError: class PersonWriteError extends Error {} }));
 jest.unstable_mockModule('../lib/accounts.js', () => ({
