@@ -206,7 +206,7 @@ class DynamicGroupService {
           `SELECT id, email, first_name AS "firstName", last_name AS "lastName",
                   department, job_title_name
              FROM person_directory
-            WHERE id = ANY($1::uuid[])
+            WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL
             ORDER BY last_name, first_name
             LIMIT $2`,
           [matchingUserIds, options.limit || 50]

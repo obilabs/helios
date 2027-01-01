@@ -14,6 +14,7 @@ import {
   readListQuery,
   serverError,
 } from '../lib/api-reply.js';
+import { stillAssigned } from '../lib/deleted-people.js';
 import { refuseRetiredNames } from '../lib/retired-names.js';
 import { LOCATION_COLUMNS, LOCATION_JOINS, locationItem } from '../lib/core-items.js';
 
@@ -498,10 +499,8 @@ router.delete('/:id', requirePermission('locations:delete'), async (req: Request
     if (locResult.rows.length === 0) return notFound(res, 'Location not found');
 
     // People keep their location when deleted, so they count too.
-    const userCount = await db.query('SELECT COUNT(*) as count FROM people WHERE location_id = $1', [id]);
-    if (parseInt(userCount.rows[0].count) > 0) {
-      return badRequest(res, 'Cannot delete location with assigned users. Please reassign users first.');
-    }
+    const assigned = await stillAssigned('location_id', id, 'location');
+    if (assigned) return badRequest(res, assigned);
 
     const childCount = await db.query('SELECT COUNT(*) as count FROM locations WHERE parent_id = $1', [id]);
     if (parseInt(childCount.rows[0].count) > 0) {
@@ -552,7 +551,7 @@ router.get('/:id/users', requirePermission(['locations:read', 'people:read']), a
         u.department,
         u.status
       FROM person_directory u
-      WHERE u.location_id = $1 AND u.organization_id = $2
+      WHERE u.location_id = $1 AND u.organization_id = $2 AND u.status != 'deleted'
       ORDER BY u.last_name, u.first_name
     `, [req.params.id, req.user?.organizationId]);
     return ok(res, result.rows);

@@ -71,12 +71,10 @@ describe('GET /organization/users/export', () => {
     expect(exportCall()[0]).toContain("AND (ou.status IS NULL OR ou.status != 'deleted')");
   });
 
-  it('exports deleted people from the Deleted tab', async () => {
-    await request(app()).get('/api/v1/organization/users/export?person_type=staff&format=csv&status=deleted');
-    const [sql, params] = exportCall();
-    expect(sql).toContain('AND ou.status = $3');
-    expect(sql).not.toContain("!= 'deleted'");
-    expect(params).toEqual([ORG_ID, 'staff', 'deleted']);
+  it('does not export deleted people when asked for them', async () => {
+    const res = await request(app()).get('/api/v1/organization/users/export?person_type=staff&format=csv&status=deleted');
+    expect(res.status).toBe(400);
+    expect(exportCall).toThrow('did not query');
   });
 
   it('pending means the same three statuses as in the list', async () => {

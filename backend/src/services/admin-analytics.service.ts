@@ -120,7 +120,7 @@ class AdminAnalyticsService {
        FROM signature_tracking_events ste
        JOIN person_directory ou ON ste.user_id = ou.id
        LEFT JOIN departments d ON ou.department_id = d.id
-       WHERE ou.organization_id = $1
+       WHERE ou.organization_id = $1 AND ou.deleted_at IS NULL
        AND ste.tracking_type = 'user'
        AND ste.timestamp >= NOW() - INTERVAL '1 day' * $2
        GROUP BY ou.id, ou.first_name, ou.last_name, ou.email, d.name

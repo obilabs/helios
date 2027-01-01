@@ -170,7 +170,7 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
                     COUNT(*) FILTER (WHERE role = 'admin') as admins,
                     MAX(microsoft_365_last_sync) as last_sync
              FROM person_directory
-             WHERE organization_id = $1 AND microsoft_365_id IS NOT NULL`,
+             WHERE organization_id = $1 AND microsoft_365_id IS NOT NULL AND deleted_at IS NULL`,
             [organizationId]
           );
           const r = msUsers.rows[0];
@@ -326,14 +326,6 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
         }
       };
 
-      // Google keeps a deleted account restorable for 20 days.
-      const googleRecentlyDeleted = isGoogleConfigured
-        ? await countOrNull('recently deleted users', `
-            SELECT COUNT(*) as count FROM person_directory
-             WHERE organization_id = $1 AND google_workspace_id IS NOT NULL
-               AND deleted_at > NOW() - INTERVAL '20 days'`, [organizationId])
-        : null;
-
       // Active (not suspended) Google accounts with no sign-in for 30 days,
       // including accounts that have never signed in. These still hold licences.
       const googleInactive30d = isGoogleConfigured
@@ -381,7 +373,6 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
           admin_count: parseInt(admins.rows[0].count),
           last_synced_at: lastSync,
           licenses: googleLicenses,
-          recently_deleted: googleRecentlyDeleted,
           inactive_30d: googleInactive30d
         } : {
           connected: false,
@@ -390,7 +381,6 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
           admin_count: 0,
           last_synced_at: null as string | null,
           licenses: null as typeof googleLicenses,
-          recently_deleted: null as number | null,
           inactive_30d: null as number | null
         },
         helios: {

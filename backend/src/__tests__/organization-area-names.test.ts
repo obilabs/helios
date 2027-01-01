@@ -373,14 +373,14 @@ describe('every reply has the snake_case names', () => {
     expect([res.status, res.body.data]).toEqual([status, { email_state: state, message: expect.any(String) }]);
   });
 
-  it('deleted people are in the list only when asked for', async () => {
-    const where = async (search: string) => {
-      sent.length = 0;
-      await data('get', `/users${search}`);
-      return sent.map((q) => q.sql).join(' ');
-    };
-    expect(await where('')).toMatch(/status != 'deleted'/);
-    expect(await where('?include_deleted=true')).not.toMatch(/status != 'deleted'/);
+  it('deleted people are never in the list or the export; asking for them names their page', async () => {
+    sent.length = 0;
+    await data('get', '/users');
+    expect(sent.map((q) => q.sql).join(' ')).toMatch(/status != 'deleted'/);
+    for (const path of ['/users?include_deleted=true', '/users?status=deleted', '/users/details?status=deleted', '/users/export?status=deleted']) {
+      const res = await send('get', path);
+      expect([path, res.status, res.body.error.message]).toEqual([path, 400, 'Deleted people are listed at /api/v1/organization/deleted-people.']);
+    }
   });
 });
 
@@ -436,8 +436,6 @@ describe('an old name is refused', () => {
   it.each(OLD)('%s %s %j', (verb, path, body, old, name) => refusedAs(() => send(verb, path, body), old, name));
 
   it.each<[Verb, string, string, string]>([
-    ['get', '/users?includeDeleted=true', 'includeDeleted', 'include_deleted'],
-    ['get', '/users/details?includeDeleted=true', 'includeDeleted', 'include_deleted'],
     ['delete', `${ON}/google-license?skuId=S`, 'skuId', 'sku_id'],
     ['delete', `${ON}/google-license?productId=P`, 'productId', 'product_id'],
   ])('%s %s', (verb, path, old, name) => refusedAs(() => send(verb, path), old, name));

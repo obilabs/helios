@@ -1,5 +1,5 @@
 import React from 'react';
-import { Users, UserX, Shield, Package, RefreshCw, AlertCircle, UserPlus, Trash2, Clock, UserMinus, Calendar, ShieldCheck, AppWindow, AlertTriangle } from 'lucide-react';
+import { Users, UserX, Shield, Package, RefreshCw, AlertCircle, UserPlus, Clock, UserMinus, Calendar, ShieldCheck, AppWindow, AlertTriangle } from 'lucide-react';
 
 export type WidgetId = string;
 export type WidgetCategory = 'google' | 'microsoft' | 'helios' | 'system' | 'security';
@@ -62,15 +62,6 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     platformColor: '#4285f4',
   },
   {
-    id: 'google-recently-deleted',
-    category: 'google',
-    title: 'Recently Deleted',
-    icon: <Trash2 size={16} />,
-    gridColumn: 3,
-    enabled: true, // Restorable for 20 days: act while you can
-    platformColor: '#4285f4',
-  },
-  {
     id: 'google-inactive-users',
     category: 'google',
     title: 'Inactive (30d)',
@@ -80,7 +71,7 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     platformColor: '#4285f4',
   },
 
-  // Microsoft 365 Widgets. Recently deleted, inactive and password-expiring
+  // Microsoft 365 Widgets. Inactive and password-expiring
   // cards for Microsoft were listed here with no data behind them (choosing
   // one showed nothing); they return when the counts exist.
   {

@@ -994,7 +994,7 @@ router.get('/assignments', requirePermission('signatures:read'), async (req: Req
         END as target_display
       FROM template_assignments ta
       JOIN signature_templates st ON st.id = ta.template_id
-      WHERE ta.organization_id = $1
+      WHERE ta.organization_id = $1 AND NOT EXISTS (SELECT 1 FROM people gone WHERE gone.id = ta.target_user_id AND gone.deleted_at IS NOT NULL)
     `;
     const params: any[] = [organizationId];
     let paramIndex = 2;

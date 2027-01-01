@@ -53,6 +53,7 @@ import { isEmailFormat } from '../utils/email-format.js';
 import { explainLicenceRefusal } from '../lib/google-licence-errors.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
 import { isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js';
+import { deletedForAdmins } from '../lib/deleted-people.js';
 import { endSessions, forgetRequestAccess } from '../lib/session-gate.js';
 import {
   createPerson, updatePerson, deletePerson, restorePerson, PersonWriteError,
@@ -96,7 +97,6 @@ const refuseOldSyncSettings = refuseRetiredNames({
   fieldOwnership: 'field_ownership',
 });
 const refusedOldOwnedField = retiredNamesCheck(RETIRED_OWNED_FIELDS);
-const refuseOldPeopleQuery = refuseRetiredNames({ includeDeleted: 'include_deleted' });
 const refuseOldCreateNames = refuseRetiredNames({
   ...RETIRED_PERSON_FIELDS,
   alternateEmail: 'alternate_email',
@@ -817,31 +817,29 @@ export function personTypeFilter(
   return { sql, person_type: personType, has_guest_account: hasGuestAccount };
 }
 
+const DELETED_ELSEWHERE = 'Deleted people are listed at /api/v1/organization/deleted-people.';
+
 /**
  * The filters the Users list, its /details and the export share, as SQL on
- * person_directory `ou`. `status` (active, pending/staged, suspended, deleted,
+ * person_directory `ou`. `status` (active, pending/staged, suspended,
  * all), `person_type` and `has_guest_account` (personTypeFilter), `platform`
- * (local, google_workspace, microsoft_365, all), `purpose`, `search`,
- * `include_deleted`.
+ * (local, google_workspace, microsoft_365, all), `purpose`, `search`. Deleted
+ * people are listed by /organization/deleted-people only.
  */
 function peopleFilter(req: Request, organizationId: string): { where: string; params: unknown[] } | { error: string } {
   const statusFilter = (req.query.status as string)?.toLowerCase() || 'all';
-  const includeDeleted = req.query.include_deleted === 'true';
   const platformFilter = (req.query.platform as string)?.toLowerCase() || 'all';
   const params: unknown[] = [organizationId];
   let where = 'ou.organization_id = $1';
 
-  if (includeDeleted) {
-    // Every status, deleted included (for counts).
-  } else if (statusFilter === 'active') {
+  if (statusFilter === 'deleted' || req.query.include_deleted !== undefined) return { error: DELETED_ELSEWHERE };
+  if (statusFilter === 'active') {
     where += " AND ou.status = 'active'";
   } else if (statusFilter === 'pending' || statusFilter === 'staged') {
     // Must match normalizeUserStatus() in frontend/src/lib/people.ts.
     where += " AND ou.status IN ('staged', 'invited', 'pending')";
   } else if (statusFilter === 'suspended') {
     where += " AND ou.status = 'suspended'";
-  } else if (statusFilter === 'deleted') {
-    where += " AND ou.status = 'deleted'";
   } else {
     // 'all' means everyone not deleted.
     where += " AND (ou.status IS NULL OR ou.status != 'deleted')";
@@ -887,7 +885,7 @@ const PEOPLE_ORDER = 'ORDER BY ou.first_name, ou.last_name, ou.email, ou.id';
  * What Helios knows beyond the person item is at GET /users/details (same
  * filters and order, so its pages line up with these).
  */
-router.get('/users', requirePermission('people:read'), refuseOldPeopleQuery, async (req: Request, res: Response) => {
+router.get('/users', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
@@ -913,7 +911,7 @@ router.get('/users', requirePermission('people:read'), refuseOldPeopleQuery, asy
  * Helios's own fields for the people GET /users lists (same filters, order and
  * paging): status, roles, linked Google and Microsoft 365 accounts, profile extras.
  */
-router.get('/users/details', requirePermission('people:read'), refuseOldPeopleQuery, async (req: Request, res: Response) => {
+router.get('/users/details', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
@@ -1060,10 +1058,9 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
       ? (type.has_guest_account === true ? 'guests' : 'contacts')
       : 'staff';
 
-    // The same people the Users list shows for this tab. With no status (the
-    // All tab) that is everyone who is not deleted: the file used to include
-    // deleted people the list does not show. Deleted people are exported only
-    // from the Deleted tab.
+    // The same people the Users list shows for this tab; with no status (the
+    // All tab) everyone who is not deleted.
+    if (status === 'deleted') return badRequest(res, DELETED_ELSEWHERE);
     if (status === 'pending' || status === 'staged') {
       whereClause += " AND ou.status IN ('staged', 'invited', 'pending')";
     } else if (status && status !== 'all') {
@@ -1271,7 +1268,7 @@ async function readPersonItem(personId: string, organizationId: string) {
  * GET /api/v1/organization/users/:person_id
  * core people.get: one person of the organization.
  */
-router.get('/users/:person_id', requirePermission('people:read'), heliosIdOnly, async (req: Request, res: Response) => {
+router.get('/users/:person_id', requirePermission('people:read'), heliosIdOnly, deletedForAdmins, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
@@ -1289,7 +1286,7 @@ router.get('/users/:person_id', requirePermission('people:read'), heliosIdOnly, 
  * Helios's own fields for one person (as in GET /users/details), with their
  * alternate (personal) email address.
  */
-router.get('/users/:person_id/details', requirePermission('people:read'), heliosIdOnly, async (req: Request, res: Response) => {
+router.get('/users/:person_id/details', requirePermission('people:read'), heliosIdOnly, deletedForAdmins, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
@@ -2585,7 +2582,7 @@ router.put('/users/:person_id/email', requirePermission('people:write'), guardTa
  * Snapshots taken of this user's Google account before a suspend, offboard or
  * delete. Summary only (counts, OU, what was partial); the full record stays server-side.
  */
-router.get('/users/:person_id/snapshots', requirePermission('people:read'), heliosIdOnly, async (req: Request, res: Response) => {
+router.get('/users/:person_id/snapshots', requirePermission('people:read'), heliosIdOnly, deletedForAdmins, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Organization ID not found');
@@ -3474,7 +3471,7 @@ router.post('/users/:person_id/reset-password', requirePermission('passwords:wri
  * GET /api/v1/organization/users/:person_id/activity
  * Get activity log for a specific user
  */
-router.get('/users/:person_id/activity', requirePermission('audit:read'), heliosIdOnly, async (req: Request, res: Response) => {
+router.get('/users/:person_id/activity', requirePermission('audit:read'), heliosIdOnly, deletedForAdmins, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
 
@@ -3522,7 +3519,7 @@ router.get('/users/:person_id/activity', requirePermission('audit:read'), helios
  * GET /api/v1/organization/users/:person_id/groups
  * Get groups for a specific user (both access groups and GW groups)
  */
-router.get('/users/:person_id/groups', requirePermission('groups:read'), heliosIdOnly, async (req: Request, res: Response) => {
+router.get('/users/:person_id/groups', requirePermission('groups:read'), heliosIdOnly, deletedForAdmins, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
 
@@ -3542,7 +3539,7 @@ router.get('/users/:person_id/groups', requirePermission('groups:read'), heliosI
         g.name,
         g.email,
         g.description,
-        (SELECT count(*)::int FROM group_members c WHERE c.group_id = g.id) as member_count,
+        (SELECT count(*)::int FROM group_members c JOIN people cp ON cp.id = c.person_id AND cp.deleted_at IS NULL WHERE c.group_id = g.id) as member_count,
         COALESCE(g.external_source, 'helios') as source,
         gm.membership_source as membership_source,
         COALESCE(mr.role, 'member') as "role",
@@ -3601,7 +3598,7 @@ router.get('/admins', requirePermission('roles:read'), async (req: Request, res:
         id, email, first_name, last_name, role,
         is_active, created_at, last_sign_in_at
       FROM person_directory
-      WHERE organization_id = $1 AND role = 'admin'
+      WHERE organization_id = $1 AND role = 'admin' AND status != 'deleted'
       ORDER BY first_name, last_name, email
     `, [organizationId]);
 
@@ -4819,7 +4816,7 @@ async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organ
   return { organizationId, email: r.rows[0].email, primary: answer.account.primaryEmail }; // snake-case-allow organizationId: read by the three licence routes, not sent
 }
 
-router.get('/users/:person_id/google-license', requirePermission('platform_licenses:read'), heliosIdOnly, async (req: Request, res: Response) => {
+router.get('/users/:person_id/google-license', requirePermission('platform_licenses:read'), heliosIdOnly, deletedForAdmins, async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;

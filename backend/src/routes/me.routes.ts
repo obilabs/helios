@@ -1216,7 +1216,7 @@ router.get('/groups', async (req: express.Request, res: express.Response) => {
         COALESCE(mr.role, 'member') AS role,
         gm.membership_source,
         gm.created_at AS joined_at,
-        (SELECT count(*)::int FROM group_members c WHERE c.group_id = g.id) AS member_count
+        (SELECT count(*)::int FROM group_members c JOIN people cp ON cp.id = c.person_id AND cp.deleted_at IS NULL WHERE c.group_id = g.id) AS member_count
        FROM groups g
        JOIN group_members gm ON gm.group_id = g.id AND gm.person_id = $1
        LEFT JOIN helios_group_details d ON d.group_id = g.id

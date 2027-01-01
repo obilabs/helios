@@ -123,11 +123,11 @@ export function locationItem(row: any): Location {
 // Groups, their members and rules
 // ---------------------------------------------------------------------------
 
-/** A group's core columns, with its member count (FROM groups g). */
+/** A group's core columns, with its member count, deleted people left out (FROM groups g). */
 export const GROUP_ITEM_COLUMNS = `g.id, g.name, g.description, g.email, g.membership_type, g.rule_logic,
   g.refresh_interval_minutes, g.last_evaluated_at, g.is_system, g.builtin_key,
   g.external_source, g.external_id, g.created_at, g.updated_at,
-  (SELECT count(*)::int FROM group_members gmc WHERE gmc.group_id = g.id) AS member_count`;
+  (SELECT count(*)::int FROM group_members gmc JOIN people cp ON cp.id = gmc.person_id AND cp.deleted_at IS NULL WHERE gmc.group_id = g.id) AS member_count`;
 
 export function groupItem(row: any): Group {
   return {

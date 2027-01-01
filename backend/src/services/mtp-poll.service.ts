@@ -25,7 +25,7 @@ class MtpPollService {
              COUNT(*) FILTER (WHERE is_active)::int AS active_user_count
            FROM person_directory
            WHERE organization_id = $1
-             AND person_type = 'staff'`,
+             AND person_type = 'staff' AND deleted_at IS NULL`,
           [organizationId]
         ),
         // Google Workspace accounts (suspended = directly from GW sync)

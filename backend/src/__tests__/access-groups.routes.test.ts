@@ -88,6 +88,7 @@ const coreMember = (): Record<string, unknown> => ({
 function answer(): void {
   mockQuery.mockImplementation(async (text: string) => {
     const sql = String(text);
+    if (sql.includes('count(*)::int AS count FROM group_members')) return { rows: [{ count: 3 }] };
     if (sql.includes('AS member_count')) return { rows: group ? [coreGroup(group)] : [] };
     if (sql.includes('JOIN people p ON p.id = gm.person_id')) return { rows: [coreMember()] };
     if (sql.includes('FROM groups g LEFT JOIN helios_group_details d') && sql.includes('member_count')) {
@@ -103,7 +104,6 @@ function answer(): void {
     if (sql.includes('helios_add_group_member')) return { rows: [{ changed: true }] };
     if (sql.includes('helios_remove_group_member')) return { rows: [{ changed: true }] };
     if (sql.includes('helios_delete_group')) return { rows: [{ done: true }] };
-    if (sql.includes('count(*)::int AS count FROM group_members')) return { rows: [{ count: 3 }] };
     return { rows: [], rowCount: 0 };
   });
 }

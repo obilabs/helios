@@ -62,7 +62,6 @@ export interface StatusCounts {
   pending: number;
   suspended: number;
   expired: number;
-  deleted: number;
 }
 
 // Query keys factory for consistent cache management
@@ -157,10 +156,7 @@ export function normalizeUserStatus(user: any): string {
 }
 
 async function fetchAllUsersForCounts(tab: PeopleTab): Promise<{ users: User[]; statusCounts: StatusCounts; departments: string[] }> {
-  const params = new URLSearchParams({
-    ...peopleTabQuery(tab),
-    include_deleted: 'true',
-  });
+  const params = new URLSearchParams(peopleTabQuery(tab));
   const withGoogleOnly = tab === 'staff';
   const [people, googleOnly] = await Promise.all([
     loadPeople(params),
@@ -173,12 +169,11 @@ async function fetchAllUsersForCounts(tab: PeopleTab): Promise<{ users: User[]; 
 
   // Calculate status counts
   const statusCounts: StatusCounts = {
-    all: users.filter((u: any) => getStatus(u) !== 'deleted').length,
+    all: users.length,
     active: users.filter((u: any) => getStatus(u) === 'active').length,
     pending: users.filter((u: any) => getStatus(u) === 'staged').length,
     suspended: users.filter((u: any) => getStatus(u) === 'suspended').length,
     expired: users.filter((u: any) => getStatus(u) === 'expired').length,
-    deleted: users.filter((u: any) => getStatus(u) === 'deleted').length,
   };
 
   // Extract unique departments

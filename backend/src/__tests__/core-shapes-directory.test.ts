@@ -117,7 +117,10 @@ const mockQuery = jest.fn(async (text: string, params: any[] = []): Promise<Quer
     return { rows: state.audit.slice(offset, offset + limit) };
   }
 
-  // People counts (in-use checks, details).
+  // In-use checks: the people who are there, and the deleted ones.
+  if (/^SELECT count\(\*\) FILTER .* FROM people WHERE/s.test(sql)) return { rows: [{ here: state.inUse, deleted: 0 }] };
+
+  // People counts (details).
   if (/^SELECT COUNT\(\*\) as count FROM (people|locations)/i.test(sql)) {
     return { rows: [{ count: String(state.inUse) }] };
   }

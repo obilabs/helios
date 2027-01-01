@@ -1,0 +1,146 @@
+.deleted-people .deleted-tools {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.deleted-people .deleted-tools input {
+  flex: 1;
+  min-width: 0;
+  max-width: 420px;
+}
+
+.deleted-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--card-bg);
+}
+
+.deleted-people .deleted-list + button {
+  margin-top: 12px;
+}
+
+.deleted-list > li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.deleted-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr) 72px;
+  gap: 4px 16px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.deleted-row:hover {
+  background: var(--color-bg-hover);
+}
+
+.deleted-row > span,
+.deleted-facts dd,
+.deleted-panel li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.deleted-row strong,
+.deleted-row small {
+  display: block;
+}
+
+.deleted-people small,
+.deleted-panel small,
+.deleted-facts dt {
+  color: var(--color-text-secondary);
+}
+
+.deleted-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.deleted-panel {
+  display: grid;
+  gap: 16px;
+  max-height: 75vh;
+  overflow-y: auto;
+  font-size: 14px;
+}
+
+.deleted-panel h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.deleted-panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deleted-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.deleted-facts dd {
+  margin: 0;
+}
+
+.deleted-log li {
+  padding: 6px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.deleted-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.deleted-tools input,
+.deleted-panel textarea,
+.deleted-panel input {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-input);
+  color: inherit;
+  font: inherit;
+}
+
+.deleted-danger {
+  border-color: var(--color-error) !important;
+  color: var(--color-error) !important;
+}
+
+.deleted-problem {
+  color: var(--color-error);
+}
+
+@media (max-width: 640px) {
+  .deleted-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .deleted-row > span:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}

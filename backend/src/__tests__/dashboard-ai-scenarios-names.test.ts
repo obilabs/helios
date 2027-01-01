@@ -207,7 +207,7 @@ describe('dashboard', () => {
     expect(res.body.data).toEqual({
       google: {
         connected: true, person_count: 11, suspended_count: 12, admin_count: 13, last_synced_at: SYNCED,
-        licenses: { used: 4, total: 10, sku_name: 'Business Plus' }, recently_deleted: 14, inactive_30d: 15,
+        licenses: { used: 4, total: 10, sku_name: 'Business Plus' }, inactive_30d: 15,
       },
       helios: { person_count: 31, guest_count: 32, orphaned_count: 33 },
       microsoft: {
@@ -244,7 +244,7 @@ describe('dashboard', () => {
     connected = '0';
     const { google, microsoft } = (await send('get', '/dashboard/stats')).body.data;
     const none: Row = { connected: false, person_count: 0, suspended_count: 0, admin_count: 0, last_synced_at: null, licenses: null };
-    expect({ google, microsoft }).toEqual({ google: { ...none, recently_deleted: null, inactive_30d: null }, microsoft: none });
+    expect({ google, microsoft }).toEqual({ google: { ...none, inactive_30d: null }, microsoft: none });
   });
 
   it('activity and alerts', async () => {

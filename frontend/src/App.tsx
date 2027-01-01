@@ -49,6 +49,7 @@ const DeveloperConsole = lazy(() => import('./pages/DeveloperConsole').then(m =>
 const AddUser = lazy(() => import('./pages/AddUser').then(m => ({ default: m.AddUser })))
 const MediaFiles = lazy(() => import('./pages/MediaFiles').then(m => ({ default: m.MediaFiles })))
 const Signatures = lazy(() => import('./pages/Signatures'))
+const DeletedPeople = lazy(() => import('./pages/DeletedPeople'))
 const NewUserOnboarding = lazy(() => import('./pages/NewUserOnboarding'))
 const UserOffboarding = lazy(() => import('./pages/UserOffboarding'))
 const ScheduledActions = lazy(() => import('./pages/admin/ScheduledActions'))
@@ -1506,6 +1507,12 @@ function AppContent() {
           {currentPage === 'signatures' && (
             <Suspense fallback={<PageLoader />}>
               <Signatures />
+            </Suspense>
+          )}
+
+          {currentPage === 'deleted-people' && (
+            <Suspense fallback={<PageLoader />}>
+              <DeletedPeople />
             </Suspense>
           )}
 

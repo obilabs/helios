@@ -37,7 +37,7 @@ it('taking a Google licence away names it in the query', async () => {
   expect(api.calls.map((c) => c.url)).toEqual([expect.stringMatching(/\/google-license\?sku_id=s1&product_id=g1$/)]);
 });
 
-it('the counts above the people list ask for deleted people too', async () => {
+it('the counts above the people list ask for the people the list shows', async () => {
   const api = fakeApi({ [`GET ${U}`]: page([]), [`GET ${U}/details`]: page([]), [`GET ${U}/google-only`]: page([]) });
   function Counts() {
     useUserStatusCounts('staff');
@@ -46,5 +46,5 @@ it('the counts above the people list ask for deleted people too', async () => {
   renderPage(<Counts />, { permissions: ['people:read'] });
   await waitFor(() => expect(api.called(`GET ${U}/details`)).toBe(true));
   const asked = api.calls.filter((c) => c.key === `GET ${U}` || c.key === `GET ${U}/details`);
-  expect(asked.map((c) => new URL(c.url, 'http://x').searchParams.get('include_deleted'))).toEqual(asked.map(() => 'true'));
+  expect(asked.map((c) => new URL(c.url, 'http://x').searchParams.get('include_deleted'))).toEqual(asked.map(() => null));
 });

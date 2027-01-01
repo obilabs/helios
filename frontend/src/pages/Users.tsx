@@ -26,7 +26,7 @@ interface UsersProps {
 
 type UserType = PeopleTab;
 
-type StatusFilter = 'all' | 'active' | 'pending' | 'suspended' | 'expired' | 'deleted';
+type StatusFilter = 'all' | 'active' | 'pending' | 'suspended' | 'expired';
 
 type PlatformFilter = 'all' | 'local' | 'google_workspace' | 'microsoft_365';
 
@@ -67,8 +67,7 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
     active: 0,
     pending: 0,
     suspended: 0,
-    expired: 0,
-    deleted: 0
+    expired: 0
   });
   const [showAddDropdown, setShowAddDropdown] = useState(false);
   const [showExportDropdown, setShowExportDropdown] = useState(false);
@@ -195,8 +194,7 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
         { id: 'all' as StatusFilter, label: 'All', count: statusCounts.all },
         { id: 'active' as StatusFilter, label: 'Active', count: statusCounts.active },
         { id: 'pending' as StatusFilter, label: 'Staged', count: statusCounts.pending },
-        { id: 'suspended' as StatusFilter, label: 'Suspended', count: statusCounts.suspended },
-        { id: 'deleted' as StatusFilter, label: 'Deleted', count: statusCounts.deleted }
+        { id: 'suspended' as StatusFilter, label: 'Suspended', count: statusCounts.suspended }
       ];
     } else if (activeTab === 'guests') {
       // No vendor field Helios reads gives a guest an expiry, so there is no Expired tab.
