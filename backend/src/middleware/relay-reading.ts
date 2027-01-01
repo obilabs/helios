@@ -40,6 +40,8 @@ export interface NamedAccount {
   /** Where its id can be written in place of the key: a part of the path, or a Graph reference in the body. */
   segment?: number;
   reference?: { holder: Record<string, unknown>; field: string; from: string };
+  /** Microsoft takes any address of the account here, not only its sign-in name. */
+  anyAddress?: true;
 }
 
 export interface RelayReading {
@@ -98,7 +100,19 @@ const REFERENCES = 'https://graph.microsoft.com/v1.0/directoryObjects/{id}';
 /** Where Graph also takes a key in parentheses: applications(appId='...') is applications/{id}. */
 const TAKES_OTHER_KEYS = /^(applications|servicePrincipals|devices|directoryRoles)(\([^()\/]+\))$/i;
 
-interface Segment { raw: string; text: string }
+interface Segment {
+  raw: string;
+  text: string;
+  /** What it has in brackets, as in name('key') or name(id='key'); null when that is not one key. */
+  key?: string | null;
+}
+
+/** The key in the brackets of a part of a path. This is the only place that reads one (keyOf finds whose it is). */
+function inBrackets(text: string): string | null | undefined {
+  const inside = /\((.*)$/s.exec(text)?.[1];
+  if (inside === undefined || /^\s*\)?$/.test(inside)) return undefined;
+  return /^(?:\w+=)?'?([^()']+)'?\)/.exec(inside)?.[1] ?? null;
+}
 
 /** The parts of a path, decoded once, or null when it has no single plain reading. */
 function segmentsOf(path: string): Segment[] | null {
@@ -113,7 +127,8 @@ function segmentsOf(path: string): Segment[] | null {
     try { text = decodeURIComponent(raw); } catch { return null; }
     // eslint-disable-next-line no-control-regex
     if (text === '.' || text === '..' || /[\/\\\x00-\x1f\x7f]/.test(text)) return null;
-    segments.push({ raw, text });
+    const key = inBrackets(text);
+    segments.push({ raw, text, ...(key === undefined ? {} : { key }) });
   }
   return segments;
 }
@@ -181,30 +196,49 @@ function inNames(segments: Segment[]): boolean[] {
 }
 /** The fixed words of a Graph path, without the names of files inside it. */
 const graphWords = (segments: Segment[]): string[] => { const named = inNames(segments); return segments.filter((_segment, i) => !named[i]).map(wordOf); };
-/** The key of name('key') or name(id='key'); undefined without one. */
-const inParentheses = (text: string) => /\((?:\w+=)?'?([^()']+)'?\)/.exec(text)?.[1];
-/** The first part from `at` that is not the name of a type: users/microsoft.graph.user/{id} is users/{id}. */
+/** The first part from `at` that is not the name of a type. */
 const pastTypes = (segments: Segment[], at: number) => { while (NAMESPACE.test(segments[at]?.text ?? '')) at++; return at; };
+/** What follows a collection in Graph and is not the id of one of them. */
+const NO_ID = /^(\$.*|delta|getall\w*|add|remove|count|executeaction|movedevicestoou|bulk\w*)$/;
+
+/** One key in brackets: ('...') or (id='...'). A function names what it is given: (token='...'). */
+const ONE_KEY = /\((?:id=)?'/i;
+
+/**
+ * The id of the one meant in the Graph collection at `i`, and the part that
+ * ends with it: the part after the collection, or a key in brackets, after the
+ * collection or after the name of a type. users/{id}, users('{id}'),
+ * users/microsoft.graph.user/{id} and users/microsoft.graph.user('{id}') are
+ * the same. null: the path names none.
+ */
+function keyOf(segments: Segment[], i: number): { key: string; raw: string; at: number; bracketed: boolean } | null {
+  let at = i;
+  while (segments[at] && (at === i || NAMESPACE.test(segments[at]!.text)) && (segments[at]!.key === undefined || (NO_ID.test(wordOf(segments[at])) && !ONE_KEY.test(segments[at]!.text)))) at++;
+  const found = segments[at];
+  if (!found) return null;
+  const bracketed = at === i || NAMESPACE.test(found.text);
+  const key = bracketed ? found.key : found.text;
+  const next = segments[at + 1];
+  // Brackets that are not one key, or a second key for the same one.
+  if (typeof key !== 'string' || (next && NAMESPACE.test(next.text) && ONE_KEY.test(next.text))) throw new Refused(PLAIN_PATH);
+  return { key, raw: bracketed ? encodeURIComponent(key) : found.raw, at, bracketed };
+}
 
 /** The person a Graph path starts from, users/{id} or users('{id}') and the same for directoryObjects, and where the rest of the path begins. */
 function personOf(segments: Segment[]): { key: string; at: number; rest: number } | null {
   if (!/^(users|directoryobjects)$/.test(wordOf(segments[0]))) return null;
-  const inside = inParentheses(segments[0]!.text);
-  const at = inside === undefined ? pastTypes(segments, 1) : 0;
-  if (at >= segments.length) return null;
-  let rest = at + 1;
+  const found = keyOf(segments, 0);
+  if (!found) return null;
+  let rest = found.at + 1;
   while (/^(user|directoryobject|agentuser)$/.test(wordOf(segments[rest])) && NAMESPACE.test(segments[rest]!.text)) rest++;
-  return { key: inside ?? segments[at]!.text, at, rest };
+  return { key: found.key, at: found.at, rest };
 }
 
-/** What follows a collection in Graph and is not the id of one of them. */
-const NO_ID = /^(\$.*|delta|getall\w*|add|remove|count|executeaction|movedevicestoou|bulk\w*)$/;
 /** Each thing of a person's (relay-families.ts, HELD) that a Graph path goes through, by its id, and where its id ends. */
 function heldIn(segments: Segment[]): Array<{ held: typeof HELD[string]; id: string; raw: string; end: number }> {
   const all: ReturnType<typeof heldIn> = [];
   const named = inNames(segments);
   for (let i = 0; i < segments.length; i++) {
-    const { text } = segments[i]!;
     const word = wordOf(segments[i]);
     // A list can have any title, one of these words too; printers are shared too; tasks and plans are Planner's; devices have their own area.
     const held = named[i] || (i > 0 && (wordOf(segments[i - 1]) === 'lists' || word === 'shares')) || (/^(plans|tasks|buckets)$/.test(word) && !segments.slice(0, i).some((s) => wordOf(s) === 'planner'))
@@ -216,15 +250,12 @@ function heldIn(segments: Segment[]): Array<{ held: typeof HELD[string]; id: str
       all.push({ held: HELD['sites']!, id: ':', raw: '', end: i });
       continue;
     }
-    if (held) {
-      const inside = inParentheses(text);
-      const at = inside === undefined ? pastTypes(segments, i + 1) : i;
-      if (at < segments.length && (inside !== undefined || !NO_ID.test(segments[at]!.text.toLowerCase().replace(/\(.*$/, '')))) {
-        i = at;
-        // {host}:/{path}: goes on to the next colon, or to the end.
-        if (held.root === 'sites' && inside === undefined && segments[i]!.text.endsWith(':')) while (i + 1 < segments.length && !segments[++i]!.text.endsWith(':'));
-        all.push({ held, id: inside ?? segments[at]!.text, raw: inside === undefined ? segments[at]!.raw : encodeURIComponent(inside), end: i });
-      }
+    const found = held ? keyOf(segments, i) : null;
+    if (held && found && (found.bracketed || !NO_ID.test(found.key.toLowerCase().replace(/\(.*$/, '')))) {
+      i = found.at;
+      // {host}:/{path}: goes on to the next colon, or to the end.
+      if (held.root === 'sites' && !found.bracketed && found.key.endsWith(':')) while (i + 1 < segments.length && !segments[++i]!.text.endsWith(':'));
+      all.push({ held, id: found.key, raw: found.raw, end: i });
     }
   }
   return all;
@@ -240,13 +271,13 @@ interface Whose {
   through: boolean;
 }
 const isPast = (word: string) => LEADS_TO_PEOPLE.has(word) || /^(users?|principal)$/.test(word);
-function whoseIn(segments: Segment[], typed: (end: number) => string, reads: { shown: string[] } | null): Whose {
+function whoseIn(segments: Segment[], typed: (end: number) => string, reads: { shown: string[]; expands?: boolean } | null): Whose {
   const person = personOf(segments);
   const shown = reads?.shown ?? [];
   const words = graphWords(segments);
   const things: Thing[] = [];
   // A list of keys says which there are, not what they are.
-  const listed = /^(devicelocalcredentials|recoverykeys)$/.test(wordOf(segments.at(-1))) && !inParentheses(segments.at(-1)!.text);
+  const listed = /^(devicelocalcredentials|recoverykeys)$/.test(wordOf(segments.at(-1)));
   const secret = [...words.slice(0, listed ? -1 : undefined), ...shown].some((word) => SECRET_OF_A_DEVICE.test(word)) || (listed && shown.some((word) => /^(key|credentials)$/.test(word)));
   for (const { held, id, raw, end } of heldIn(segments)) {
     const next = wordOf(segments[pastTypes(segments, end + 1)] ?? segments[end + 1]);
@@ -258,7 +289,12 @@ function whoseIn(segments: Segment[], typed: (end: number) => string, reads: { s
   }
   const past = words.findIndex((word, i) => i >= (person?.rest ?? 1) && isPast(word) && words[i - 1] !== 'lists');
   const through = past >= 0 && (shown.some((word) => THEIR_OWN.has(word)) || words.slice(past + 1).some((word) => THEIR_OWN.has(word)));
-  return { person, things, through, nobodys: (NOBODYS.has(words[0] ?? '') || NOBODYS.has(`${words[0]}/${words[1] ?? ''}`)) && !(secret && things.length === 0 && !person) };
+  const [first = '', second = '', third = ''] = words;
+  const nobodys = [first, `${first}/${second}`, `${first}/${second}/${third}`].some((area) => NOBODYS.has(area))
+    // Of an area where only some is nobody's, $expand can show the rest; a roster's plans are its members'.
+    && !(reads?.expands && [`${first}/`, `${first}/${second}/`].some((area) => NOBODYS.has(area) && `${words.join('/')}/` === area))
+    && !(first === 'planner' && [...words.slice(2), ...shown].includes('plans'));
+  return { person, things, through, nobodys: nobodys && !(secret && things.length === 0 && !person) };
 }
 
 const encodesPlainText = (raw: string) => /%(?:3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])/i.test(raw);
@@ -359,6 +395,12 @@ const OF_A_SUBSCRIPTION: Belongs = {
 };
 /** Actions that show the calendars or the mail settings of the people the body names. */
 const ASKED_ABOUT: Record<string, string> = { getschedule: 'schedules[]', getmailtips: 'emailaddresses[]', findmeetingtimes: 'attendees[].emailaddress.address' };
+/** The address in one of those, which can be written as in a mail header: "Name <a@b>", smtp:a@b. */
+function addressIn(value: string): string {
+  const address = (/<([^<>]*)>\s*$/.exec(value)?.[1] ?? value).trim().replace(/^smtp:/i, '').trim();
+  if (!isAccountKey('microsoft', address)) throw new Refused('Name each person by one address.');
+  return address;
+}
 
 const KIND_OF: Record<string, NamedAccount['kind']> = { user: 'user', member: 'member', deleted: 'deleted', calendar: 'calendar' };
 const ABOUT: Record<RelayProvider, Record<string, RelayReading['about']>> = {
@@ -438,6 +480,13 @@ function turnsOff(provider: RelayProvider, body: unknown): boolean {
 
 /** Reads a relayed call. `ok: false`: its path has no single plain reading. */
 export function readRelayed(call: RelayedCall): RelayReadingResult {
+  try { return readCall(call); } catch (error) {
+    if (error instanceof Refused) return { ok: false, message: error.message };
+    throw error;
+  }
+}
+
+function readCall(call: RelayedCall): RelayReadingResult {
   const { provider, body } = call;
   const method = call.method.toUpperCase();
   const all = segmentsOf(call.path);
@@ -469,8 +518,10 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
     }
     for (const { name, at } of found.keys) {
       if (name === 'any' || name === 'calendar' || name === 'entity') continue;
-      const key = plainKey(provider, segments[at]!.text);
-      if (key !== segments[at]!.text) { segments[at] = { raw: key, text: key }; sent[at] = key; }
+      const written = provider === 'microsoft' ? keyOf(segments, at - 1) : null;
+      const { text, raw } = written?.at === at ? { text: written.key, raw: written.raw } : segments[at]!;
+      const key = plainKey(provider, text);
+      if (key !== segments[at]!.text) { segments[at] = { raw: key === text ? raw : key, text: key }; sent[at] = segments[at]!.raw; }
     }
   } else if (all.some(({ raw }) => encodesPlainText(raw))) {
     return { ok: false, message: PLAIN_PATH };
@@ -528,7 +579,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
       // Someone's mail, calendar, contacts, chats, notes, tasks and files, and the secrets of their devices.
       const shown = query.filter(([name]) => /^\$?(expand|select)$/i.test(name)).map(([, value]) => JSON.stringify(value).toLowerCase()).join().split(/[^a-z]+/);
       const theirs = shown.some((name) => THEIR_OWN.has(name));
-      const { person, things, nobodys, through } = whoseIn(segments, (end) => addressOf(sent.slice(0, end + 1)), { shown });
+      const { person, things, nobodys, through } = whoseIn(segments, (end) => addressOf(sent.slice(0, end + 1)), { shown, expands: expanded !== '' });
       const [next = '', ...later] = person ? segments.slice(person.rest).map(wordOf) : [];
       if (through || (theirs && (shown.some(isPast) || (!person && /^(users|directoryobjects)$/.test(words[0] ?? ''))))) refuse(BY_ITSELF);
       if (person && (next === '' ? theirs : (!/^\$/.test(next) && !OPEN_OF_A_PERSON.has(next)) || later.some((word) => THEIR_OWN.has(word)))) {
@@ -558,7 +609,8 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
       const plan = WITH_BODY.has(method) && words[0] === 'planner' ? Object.entries(body ?? {}).find(([name]) => fieldName(name) === 'planid')?.[1] : undefined;
       if (typeof plan === 'string' && plan) reading.things.push({ path: `v1.0/planner/plans/${encodeURIComponent(plan)}`, id: plan, of: OF_A_PLAN });
       if (family.path === 'directoryObjects/{member}') reading.things.push({ path: `v1.0/directoryObjects/${encodeURIComponent(segments[1]!.text)}`, id: segments[1]!.text, of: OF_AN_OBJECT });
-      if (words[0] === 'subscriptions' && segments[1]) reading.things.push({ path: `v1.0/subscriptions/${encodeURIComponent(segments[1].text)}`, id: segments[1].text, of: OF_A_SUBSCRIPTION });
+      const subscription = words[0] === 'subscriptions' ? keyOf(segments, 0) : null;
+      if (subscription) reading.things.push({ path: `v1.0/subscriptions/${subscription.raw}`, id: subscription.key, of: OF_A_SUBSCRIPTION });
       const lists = WITH_BODY.has(method) && body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body) : [];
       const list = lists.find((name) => PEOPLE_IN_BODY.has(baseName(name)) && !family.body?.some((b) => b.startsWith(`${fieldName(name)}[]`)));
       if (list) refuse(`${list} is not passed on. Create or change the group, then add each member with groups/{id}/members/$ref.`);
@@ -628,7 +680,7 @@ export function readRelayed(call: RelayedCall): RelayReadingResult {
         }
         if (family.required && valuesFound(family, body) === 0) throw new Refused(`Name the account in the body (${family.body!.join(' or ').replace(/@bind/g, '@odata.bind').replace('@id', '@odata.id')}).`);
         const asks = provider === 'microsoft' ? ASKED_ABOUT[words.at(-1) ?? ''] : undefined;
-        if (asks) for (const { value } of valuesAt(body, asks)) named.push({ key: value, kind: 'member' });
+        if (asks) for (const { value } of valuesAt(body, asks)) named.push({ key: addressIn(value), kind: 'member', anyAddress: true });
         if (family.things) {
           const ids = valuesAt(body, family.things).map(({ value }) => value);
           if (ids.length === 0) throw new Refused(`Name the devices in the body (${family.things}).`);
