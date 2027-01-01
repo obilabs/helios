@@ -387,19 +387,22 @@ router.post(
           return true;
         }
         const now = await linked();
-        const back = run!.stopped ?? (now?.status === 'deleted' && person?.status !== 'deleted' ? 'The person was removed from Helios.'
-          : person && !present(person.status) && present(now?.status) ? 'The person was made active again.' : null);
-        if (back) {
-          await refuse('blocked', 403, 'target_refused', 'Offboard stopped', back + left, 'offboarding_stopped', changesAfter);
+        const stopped = async (why: string): Promise<true> => {
+          await refuse('blocked', 403, 'target_refused', 'Offboard stopped', why + left, 'offboarding_stopped', changesAfter);
           return true;
-        }
+        };
+        const back = now?.status === 'deleted' && person?.status !== 'deleted' ? 'The person was removed from Helios.'
+          : person && !present(person.status) && present(now?.status) ? 'The person was made active again.' : null;
+        if (back) return stopped(back);
         if (now?.id !== person?.id) {
           await refuse('failure', 502, 'workspace_error', 'Offboard failed', `The account was linked to someone else in Helios meanwhile.${left}`, 'account_mismatch', changesAfter);
           return true;
         }
         const refusedNow = await offboardRefused(pairing, [account.id, ...live.addresses, user_email]);
         if (refusedNow) await refuse('blocked', 403, 'target_refused', 'Offboard refused', `${refusedNow.message.replace(/\.$/, '')}.${left}`, refusedNow.code, changesAfter);
-        return !!refusedNow;
+        if (refusedNow) return true;
+        // Last, with no wait from here to what the caller does next.
+        return run!.stopped ? stopped(run!.stopped) : false;
       };
 
       // The files first. A deletion waits until Google confirms that they have
@@ -484,7 +487,7 @@ router.post(
         await refuse('failure', 502, 'drive_transfer_failed',
           action === 'suspend' ? 'Drive transfer failed' : result.success ? 'Account suspended, not deleted' : 'Account not deleted',
           failed ? `${done}. Its files were not transferred: ${reason}.`
-            : `${done}: ${reason}. When it is complete, ask for the deletion again without a transfer, or ${finishDeletion(user_email, false)}.`,
+            : `${done}: ${reason}. Once that is settled, ask for the deletion again without a transfer, or ${finishDeletion(user_email, false)}.`,
           failed ? undefined : 'drive_transfer_not_confirmed', { ...changesAfter, suspended: result.success, deleted: false });
         return;
       }

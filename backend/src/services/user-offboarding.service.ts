@@ -21,7 +21,7 @@ import { lifecycleLogService } from './lifecycle-log.service.js';
 import { activityTracker } from './activity-tracker.service.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
 import {
-  asGoogleAccountId, googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, readGoogleAccountAt, readMicrosoftAccount, renamedGoogleAccount,
+  asGoogleAccountId, googleAccountIdOf, microsoftAccountIdOf, readGoogleAccount, readGoogleAccountAt, renamedGoogleAccount,
   type GoogleAccount, type GoogleAccountId, type GooglePrimaryAddress, type MicrosoftAccountId,
 } from '../lib/vendor-account.js';
 import { mailDelegate } from '../lib/mailbox-account.js';
@@ -71,6 +71,8 @@ import { ACTION_CANCELLED, beginRun, MADE_ACTIVE, RESTORED } from '../lib/unfini
 import { recordTransfer, transfersNotOver, type StartedTransfer, type TransferActor } from '../lib/started-transfers.js';
 import { checkTarget } from '../lib/account-guard.js';
 import { withinTime } from '../lib/time-limit.js';
+import { accountMarkedDeleted, awayFromMicrosoft, microsoftStanding, recordMicrosoftDeleted } from '../lib/restore-microsoft.js';
+import { isRefusal } from '../lib/vendor-refusal.js';
 import { readAllPages } from '../lib/list-paging.js';
 
 /** A step that did part of what was asked: failed, and not worth running everything again for. */
@@ -547,6 +549,8 @@ class UserOffboardingService {
     let stepOrder = 0;
     const live = beginRun(logOptions.userId ?? config.person_id ?? config.person_email, options.actionId);
     const actor = options.actsFor ?? options.triggeredByUserId;
+    /** Their Microsoft 365 account, when this offboarding deleted it or found it deleted. */
+    let microsoftGone: MicrosoftAccountId | null = null;
 
     try {
       // Step 1: Validate configuration
@@ -575,7 +579,9 @@ class UserOffboardingService {
       // person's link and read from Google by its id. A run that will not start
       // (orphans) asks Google nothing.
       let googleSide: GoogleSide = { account: null, reason: NO_GOOGLE_ACCOUNT };
-      const microsoftId = await microsoftAccountIdOf(organizationId, config.person_id);
+      let microsoftId = await microsoftAccountIdOf(organizationId, config.person_id);
+      /** Helios has their account there as deleted, and Microsoft did not say whether it is. */
+      let microsoftUnseen = false;
       const run = { settings: this.settingsKey(config), recurred_at: options.recurredAt?.toISOString() };
       const earlier: EarlierTries = options.actionId
         ? await this.earlierTries(organizationId, options.actionId, run) : { steps: new Map() };
@@ -600,6 +606,13 @@ class UserOffboardingService {
             { ...logOptions, stepOrder: 0, durationMs: 0 }
           );
           return result;
+        }
+        // Helios has their Microsoft 365 account as deleted: Microsoft is asked
+        // once more. There after all, or not seen, it is for m365_offboard.
+        if (!microsoftId && !earlier.steps.has('m365_offboard')) {
+          const marked = await accountMarkedDeleted(organizationId, { id: config.person_id, hasGoogle: !!googleSide.account });
+          microsoftId = marked?.id ?? null;
+          microsoftUnseen = marked?.state === 'unknown';
         }
       }
 
@@ -634,7 +647,7 @@ class UserOffboardingService {
       let away = !!earlier.suspended && earlier.suspended === before.google_id || before.status === 'suspended' || before.status === 'deleted';
       // Nor is someone who may not be offboarded any more, or whose account is
       // another one now: linked or made an owner while a transfer was waited for.
-      const linkedAt = { google: googleSide.account?.id ?? before.google_id, microsoft: microsoftId ?? before.microsoft_id };
+      const linkedAt = { google: googleSide.account?.id ?? before.google_id, microsoft: (microsoftUnseen ? null : microsoftId) ?? before.microsoft_id };
       const stopIfOver = async () => {
         const other = (is?: string, was?: string) => (is ?? '').trim().toLowerCase() !== (was ?? '').toLowerCase();
         // Deleted at Microsoft: a sync may have taken that link away.
@@ -661,6 +674,7 @@ class UserOffboardingService {
 
       let google = googleSide.account;
       const microsoftOnly = !google && !!microsoftId;
+      if (deletesNow(config) && earlier.steps.get('m365_offboard')?.status === 'success') microsoftGone = microsoftId;
 
       // Steps that failed with part of their work done. Running everything again
       // for them would repeat the rest: the password, the sign-out, and a
@@ -1485,9 +1499,9 @@ class UserOffboardingService {
         result.transfersNotSeen = notSeen;
       }
       const keptBack = unconfirmed.length > 0;
+      const unconfirmedSteps = () => unconfirmed.map((step) => `${step} (${(why.get(step) ?? 'not done').replace(/\.$/, '')})`).join('; ');
       const notDeleted = (provider: string) => new PartlyDoneError(
-        `The ${provider} account was not deleted, because what was to be kept first is not confirmed: `
-        + `${unconfirmed.map((step) => `${step} (${(why.get(step) ?? 'not done').replace(/\.$/, '')})`).join('; ')}. `
+        `The ${provider} account was not deleted, because what was to be kept first is not confirmed: ${unconfirmedSteps()}. `
         + `Once it is safe, ${finishDeletion(config.person_email, !!microsoftId)}.`,
         { deleted: false, unconfirmed_steps: unconfirmed },
       );
@@ -1588,12 +1602,23 @@ class UserOffboardingService {
           } else if (!microsoftWanted) {
             await skipMicrosoft('Nothing was asked for on the Microsoft 365 account.');
           } else {
-            await this.checkMicrosoftAccount(microsoftId);
+            const standing = await microsoftStanding(microsoftId);
+            if (standing.state === 'unknown') throw new Error(standing.why);
+            // Deleted before this run, or in an earlier one whose answer was lost: what was asked for is done.
+            const already = standing.state === 'present' ? null : awayFromMicrosoft(standing);
+            if (already && !deletes) {
+              microsoftGone = microsoftId;
+              throw new PartlyDoneError(`${already}. Nothing was done there. To bring it back, restore it from the Connections tab of the person.`);
+            }
+            if (already && keptBack) {
+              const { details } = notDeleted('Microsoft 365');
+              throw new PartlyDoneError(`${already}. What was to be kept first is not confirmed: ${unconfirmedSteps()}.`, { ...details, deleted: true });
+            }
             // Each sub-op is independent: a redundant license-removal failure
             // (e.g. a group-inherited SKU Graph refuses to strip) must NOT block
             // the requested account delete, which is the operation of record.
             const subErrors: string[] = [];
-            if (suspends) {
+            if (suspends && !already) {
               try { await microsoftGraphService.disableUser(microsoftId); signInOff = true; }
               catch (e: any) { subErrors.push(`disable: ${e.message}`); }
             }
@@ -1607,13 +1632,19 @@ class UserOffboardingService {
                 if (skuIds.length) await microsoftGraphService.removeLicense(microsoftId, skuIds);
               } catch (e: any) { subErrors.push(`removeLicense: ${e.message}`); }
             }
-            if (deletes && !keptBack) {
+            if (deletes && !keptBack && !already) {
               // The calls above take a while too.
               await stopIfOver();
               live.deletionSent = true;
               // Deleted, it cannot be signed in to: whether that was turned off first no longer matters.
               try { await microsoftGraphService.deleteUser(microsoftId); subErrors.length = 0; }
-              catch (e: any) { subErrors.push(`delete: ${e.message}`); }
+              catch (e: any) {
+                // Without an answer it may be deleted all the same.
+                const now = isRefusal(e.statusCode) && e.statusCode !== 404 ? null : await microsoftStanding(microsoftId);
+                if (now?.state === 'deleted' || now?.state === 'gone') subErrors.length = 0;
+                else subErrors.push(now?.state === 'unknown' ? `delete: Microsoft 365 did not confirm whether the account was deleted (${e.message})` : `delete: ${e.message}`);
+              }
+              if (subErrors.length === 0) microsoftGone = microsoftId;
             }
             if (keptBack) {
               const { message, details } = notDeleted('Microsoft 365');
@@ -1625,8 +1656,9 @@ class UserOffboardingService {
             }
             await lifecycleLogService.logSuccess(
               organizationId, 'offboard', 'm365_offboard',
-              { ...logOptions, stepOrder, durationMs: Date.now() - msStart }
+              { ...logOptions, stepOrder, durationMs: Date.now() - msStart, ...(already && { stepDescription: `${already}.` }) }
             );
+            if (already) result.errors.push(`${already}.`);
             result.stepsCompleted.push('m365_offboard');
           }
         } catch (error: any) {
@@ -1761,6 +1793,7 @@ class UserOffboardingService {
       if (result.stepsCompleted.includes('delete_account') && !result.stepsFailed.includes('m365_offboard')) result.final = true;
       // Their only account and the person are gone.
       if (result.stepsCompleted.includes('delete_helios_account')) result.final = true;
+      if (microsoftGone && !deletes) await this.noteMicrosoftDeleted(organizationId, config.person_id, microsoftGone);
 
     } catch (error: any) {
       if (error instanceof StoppedError) {
@@ -1770,6 +1803,7 @@ class UserOffboardingService {
         result.final = true;
         result.stepsFailed.push('stop_offboarding');
         result.errors.push(error.message);
+        if (microsoftGone) await this.noteMicrosoftDeleted(organizationId, config.person_id, microsoftGone);
         await activityTracker.trackLifecycleRun(organizationId, 'offboarded', { userId: logOptions.userId, email: config.person_email }, result, options.triggeredByUserId);
         return result;
       }
@@ -2341,7 +2375,7 @@ class UserOffboardingService {
           const open = await transfersNotOver(organizationId, id, addresses);
           if (open.length === 0) return { moving: null, notSeen: TRANSFERS_NOT_SEEN };
           const which = (t: StartedTransfer) => `${t.id ? `${t.id}, ` : ''}asked for on ${new Date(t.asked_at).toISOString().slice(0, 10)}`;
-          return { moving: `Helios started ${open.length === 1 ? 'a transfer' : `${open.length} transfers`} of files from this account (${open.map(which).join('; ')}) `
+          return { moving: `Helios started ${open.length === 1 ? 'a transfer' : `${open.length} transfers`} of files from this account, or from one that had its address before, (${open.map(which).join('; ')}) `
             + `and has no record that ${open.length === 1 ? 'it has' : 'they have'} finished. ${denied}. ${finish}` };
         } catch (unread: any) {
           logger.error('Records of transfers could not be read', { organizationId, error: unread.message });
@@ -2425,8 +2459,9 @@ class UserOffboardingService {
           { transfer_id: transferId, ...NOT_AGAIN },
         );
       })
-      : { status: 'unknown', confirmed: false, applications: [] as Array<{ applicationId: string; status: string }> };
-    if (confirmation.confirmed || confirmation.status === 'failed') await record.over(transferId, confirmation.status.toLowerCase());
+      : { status: 'unknown', confirmed: false, over: false, applications: [] as Array<{ applicationId: string; status: string }> };
+    // One part can fail while another still moves files: on record it is over when none does.
+    if (confirmation.over) await record.over(transferId, confirmation.status.toLowerCase());
     if (confirmation.status === 'failed') {
       throw new Error(
         `Data transfer ${transferId} FAILED (${confirmation.applications.map((a) => `${a.applicationId}:${a.status}`).join(', ') || 'no application status'})`
@@ -2459,13 +2494,14 @@ class UserOffboardingService {
    * Confirmed means that Google says so of the transfer as a whole, of each
    * application asked for (`applicationIds`) and of every other one it lists. An
    * empty or missing list says nothing about the applications: not confirmed.
+   * `over`: no part of it still moves files.
    */
   private async awaitTransferCompletion(
     datatransfer: { transfers: { get: (p: { dataTransferId: string }) => Promise<{ data: any }> } },
     transferId: string,
     applicationIds: string[],
     waitUntil = Infinity
-  ): Promise<{ status: string; confirmed: boolean; applications: Array<{ applicationId: string; status: string }> }> {
+  ): Promise<{ status: string; confirmed: boolean; over: boolean; applications: Array<{ applicationId: string; status: string }> }> {
     const intervalMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_INTERVAL_MS || '5000', 10));
     const windowMs = Math.max(0, parseInt(process.env.HELIOS_TRANSFER_POLL_WINDOW_MS || '120000', 10));
     const deadline = Math.min(Date.now() + windowMs, waitUntil);
@@ -2479,13 +2515,13 @@ class UserOffboardingService {
       }));
       const completed = applications.filter((a) => is(a.status, 'completed')).map((a) => a.applicationId);
       if (is(status, 'failed') || applications.some((a) => is(a.status, 'failed'))) {
-        return { status: 'failed', confirmed: false, applications };
+        return { status: 'failed', confirmed: false, over: !mayStillMove(res?.data), applications };
       }
       if (is(status, 'completed') && completed.length === applications.length && applicationIds.every((id) => completed.includes(id))) {
-        return { status, confirmed: true, applications };
+        return { status, confirmed: true, over: true, applications };
       }
       const left = deadline - Date.now();
-      if (left <= 0) return { status, confirmed: false, applications };
+      if (left <= 0) return { status, confirmed: false, over: false, applications };
       await new Promise((r) => setTimeout(r, Math.min(intervalMs, left)));
     }
   }
@@ -3332,11 +3368,15 @@ class UserOffboardingService {
     await endSessions(personId);
   }
 
-  /** Throws unless Microsoft has the account with this id: nothing is sent for it. */
-  private async checkMicrosoftAccount(microsoftId: MicrosoftAccountId): Promise<void> {
-    const answer = await readMicrosoftAccount((id) => microsoftGraphService.readAccount(id), microsoftId);
-    if (answer.ok !== false) return;
-    throw new Error(answer.code === 'lookup_failed' ? answer.message : 'The Microsoft 365 account Helios has on record for this person no longer exists in Microsoft, so nothing was done in Microsoft. Run a sync.');
+  /** Records that the Microsoft 365 account of a person who stays is deleted, unless it is back by now. */
+  private async noteMicrosoftDeleted(organizationId: string, personId: string, microsoftId: MicrosoftAccountId): Promise<void> {
+    try {
+      if ((await this.standing(organizationId, personId)).status === 'deleted') return;
+      const { state } = await microsoftStanding(microsoftId);
+      if (state === 'deleted' || state === 'gone') await recordMicrosoftDeleted(personId);
+    } catch (error: any) {
+      logger.warn('Could not record that a Microsoft 365 account is deleted', { personId, error: error.message });
+    }
   }
 
   /** What a run was asked to do, as one short text: the same for the next try unless something changed. */

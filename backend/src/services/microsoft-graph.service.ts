@@ -8,6 +8,7 @@ import { TokenCredentialAuthenticationProvider } from '@microsoft/microsoft-grap
 import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
 import { encryptionService } from './encryption.service.js';
+import { MICROSOFT_RESTORE_PERMISSION } from '../config/microsoft-permissions.js';
 import type { MicrosoftAccountId } from '../lib/vendor-account.js';
 // Fetch-level record/replay seam for the Graph SDK path. INERT in production
 // (OFF mode is a straight passthrough); tests opt in via useGraphReplay() and
@@ -55,6 +56,8 @@ export interface ConnectionTestResult {
   details?: {
     microsoft_tenant_id: string;
     display_name?: string;
+    /** The optional permissions this app was not given. Left out when Helios cannot tell. */
+    missing_permissions?: string[];
   };
   error?: string;
 }
@@ -241,12 +244,14 @@ export class MicrosoftGraphService {
       await client.api('/users').top(1).select('id').get();
       await client.api('/groups').top(1).select('id').get();
 
+      const granted = await this.grantedPermissions(credentials);
       return {
         success: true,
         message: 'Successfully connected to Microsoft 365',
         details: {
           microsoft_tenant_id: credentials.microsoftTenantId,
           display_name: fromGraphOrganization(org.value?.[0]).display_name || 'Unknown',
+          ...(granted && { missing_permissions: [MICROSOFT_RESTORE_PERMISSION].filter((permission) => !granted.includes(permission)) }),
         },
       };
     } catch (error: any) {
@@ -268,6 +273,18 @@ export class MicrosoftGraphService {
         message: errorMessage,
         error: error.message,
       };
+    }
+  }
+
+  /** The application permissions in the token Microsoft gives this app; null when they cannot be read. */
+  private async grantedPermissions(credentials: MicrosoftCredentials): Promise<string[] | null> {
+    try {
+      const { token } = await new ClientSecretCredential(credentials.microsoftTenantId, credentials.clientId, credentials.clientSecret)
+        .getToken('https://graph.microsoft.com/.default');
+      const { roles } = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'));
+      return Array.isArray(roles) ? roles.map(String) : null;
+    } catch {
+      return null;
     }
   }
 
@@ -391,6 +408,31 @@ export class MicrosoftGraphService {
       if (error.statusCode === 404) return null;
       throw error;
     }
+  }
+
+  /**
+   * When the account with this id was deleted, for as long as Microsoft keeps it
+   * (30 days). Null when it has no deleted account with this id.
+   */
+  async readDeletedAccount(id: MicrosoftAccountId): Promise<{ deleted_at: string | null } | null> {
+    if (!this.graphClient) {
+      throw new Error('Microsoft Graph client not initialized');
+    }
+    try {
+      const found = await this.graphClient.api(`/directory/deletedItems/${id}`).get();
+      return { deleted_at: found?.deletedDateTime ?? null };
+    } catch (error: any) {
+      if (error.statusCode === 404) return null;
+      throw error;
+    }
+  }
+
+  /** Brings back a deleted account under its own id. Needs MICROSOFT_RESTORE_PERMISSION. */
+  async restoreDeletedAccount(id: MicrosoftAccountId): Promise<void> {
+    if (!this.graphClient) {
+      throw new Error('Microsoft Graph client not initialized');
+    }
+    await this.graphClient.api(`/directory/deletedItems/${id}/restore`).post({});
   }
 
   /** Every account and group of the tenant that has this address now, as a sign-in name, its mail or another address. */

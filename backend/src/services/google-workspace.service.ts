@@ -29,6 +29,7 @@ import { ACCOUNT_PURPOSE_FIELD, HELIOS_SCHEMA_NAME, type AccountPurpose } from '
 import { errorKind } from '../utils/log-safe.js';
 import { googleRefusalOf, googleStatusOf, type GoogleRefusal, isAlreadyLicensed } from '../lib/google-licence-errors.js';
 import { markGoogleAccountCreated } from '../lib/google-setup.js';
+import { isRefusal } from '../lib/vendor-refusal.js';
 import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.js';
 import { isNoCalendarError } from '../lib/google-calendar-errors.js';
 import { googleConnectionErrorMessage } from '../utils/google-connection-error.js';
@@ -41,7 +42,7 @@ import {
 
 /** What Google says about a person's live account (GoogleWorkspaceService.findLiveAccount). */
 export type LiveAccountAnswer =
-  | { answer: 'present'; googleId: string; suspended: boolean }
+  | { answer: 'present'; googleId: string; suspended: boolean; name?: string | null }
   | { answer: 'gone' | 'unknown' };
 
 /** Upper bound on Reports API pages read by one login activity pull (1,000 events each). */
@@ -1867,12 +1868,15 @@ export class GoogleWorkspaceService {
       for (const userKey of [googleId, email]) {
         if (!userKey) continue;
         try {
-          const res = await admin.users.get({ userKey, fields: 'id,primaryEmail,suspended' });
+          const res = await admin.users.get({ userKey, fields: 'id,primaryEmail,suspended,name' });
           const found = res?.data;
           if (!found?.id) return { answer: 'unknown' };
           const byAddress = userKey !== googleId;
           if (byAddress && String(found.primaryEmail || '').toLowerCase() !== email.toLowerCase()) continue;
-          return { answer: 'present', googleId: found.id, suspended: !!found.suspended };
+          return {
+            answer: 'present', googleId: found.id, suspended: !!found.suspended,
+            name: found.name?.fullName || [found.name?.givenName, found.name?.familyName].filter(Boolean).join(' ') || null,
+          };
         } catch (error: any) {
           if (answerFromError(error) !== 'gone') return { answer: 'unknown' };
         }
@@ -2099,9 +2103,13 @@ export class GoogleWorkspaceService {
    *
    * `lastLook` is called right before the deletion is sent, after everything that is
    * read first. When it throws, nothing is deleted and this throws the same.
+   *
+   * When Google gives no answer to the deletion, it is asked for the account again:
+   * one that is gone was deleted. `unconfirmed`: it could not be asked either.
    */
-  async deleteUser(organizationId: string, googleWorkspaceId: string, lastLook?: () => Promise<void>): Promise<{ success: boolean; error?: string }> {
+  async deleteUser(organizationId: string, googleWorkspaceId: string, lastLook?: () => Promise<void>): Promise<{ success: boolean; error?: string; unconfirmed?: true }> {
     let overtaken: unknown;
+    let sent = false;
     try {
       const credentials = await this.getCredentials(organizationId);
       if (!credentials) {
@@ -2128,6 +2136,7 @@ export class GoogleWorkspaceService {
       await lastLook?.().catch((error: unknown) => { overtaken = error; throw error; });
 
       // Permanently delete the user
+      sent = true;
       await admin.users.delete({
         userKey: googleWorkspaceId
       });
@@ -2140,6 +2149,15 @@ export class GoogleWorkspaceService {
         googleWorkspaceId,
         error: error.message
       });
+      const status = googleStatusOf(error);
+      // The library may have sent it twice: the second time there is nothing left to delete.
+      if (sent && (status === 404 || !isRefusal(status))) {
+        const answer = await this.googleAccountExists(organizationId, googleWorkspaceId);
+        if (answer === 'gone') return { success: true };
+        if (answer === 'unknown') {
+          return { success: false, unconfirmed: true, error: `Google did not confirm whether the account was deleted (${error.message})` };
+        }
+      }
       return { success: false, error: error.message };
     }
   }

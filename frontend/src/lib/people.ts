@@ -71,6 +71,8 @@ export interface PersonDetails {
   notices?: PersonNotice[];
   /** Single-person details only: what the change to the person's email address left with an old one. */
   email_change_unfinished?: UnfinishedEmail[];
+  /** Single-person details only: their Microsoft 365 account is deleted there, or Helios could not see whether it is. */
+  microsoft_365_restorable?: boolean;
 }
 
 /** What still has an address the person was changed from: an account, or (`helios`) what they sign in to Helios with. */
@@ -85,7 +87,13 @@ export interface PersonNotice {
   code: string;
   message: string;
   created_at: string;
+  /** How a restore went at one provider. */
+  provider?: 'google_workspace' | 'microsoft_365';
+  outcome?: 'restored' | 'new_account' | 'linked_existing' | 'not_deleted' | 'not_possible' | 'failed';
 }
+
+/** What a restore does when Google keeps the account no longer: a new one from the snapshot, the other one that has the address now, or none. */
+export type RestoreChoice = 'new_account' | 'link_existing' | 'without';
 
 /** A Google Workspace account in the directory cache that no person holds (GET /users/google-only). */
 export interface GoogleOnlyAccount {
@@ -470,9 +478,9 @@ export function deletePerson(id: string, body: PersonDeleteBody = {}): Promise<P
   return api<Person>(one(id), { method: 'DELETE', json: body });
 }
 
-/** PATCH /organization/users/:id/restore. */
-export function restorePerson(id: string): Promise<Person> {
-  return api<Person>(`${one(id)}/restore`, { method: 'PATCH' });
+/** PATCH /organization/users/:id/restore. The 409 that needs a choice lists the ones there are in `details.choices`. */
+export function restorePerson(id: string, ifGoogleGone?: RestoreChoice): Promise<Person> {
+  return api<Person>(`${one(id)}/restore`, { method: 'PATCH', ...(ifGoogleGone && { json: { if_google_gone: ifGoogleGone } }) });
 }
 
 export interface CreateOutcome {

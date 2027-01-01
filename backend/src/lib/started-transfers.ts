@@ -14,6 +14,7 @@ import { db } from '../database/connection.js';
 import { securityAudit, type AuditLogEntry } from '../services/security-audit.service.js';
 import { formerAddresses } from './account-address.js';
 import { mayStillMove } from './offboarding-keeps-data.js';
+import { isRefusal } from './vendor-refusal.js';
 import type { GoogleAccount, GoogleAccountId } from './vendor-account.js';
 
 const TRANSFERS = 'admin/datatransfer/v1/transfers';
@@ -24,9 +25,6 @@ const lower = (value: unknown): string => String(value ?? '').trim().toLowerCase
 
 /** Who a transfer is asked for by. */
 export type TransferActor = Pick<AuditLogEntry, 'actorType' | 'actorId' | 'actorEmail' | 'context'>;
-
-/** Google did not take it: it answered the request, or the request for a token, with a refusal. */
-const refused = (status: unknown): boolean => Number(status) >= 400 && Number(status) < 500 && Number(status) !== 408;
 
 /** Records a transfer before Google is asked for it. Throws when it cannot be recorded: then it is not asked for. */
 export async function recordTransfer(
@@ -40,7 +38,7 @@ export async function recordTransfer(
   return {
     notTaken: (error: any) => securityAudit.log({
       ...entry, action: STARTS, outcome: 'failure', errorMessage: String(error?.message),
-      changesAfter: { not_started: refused(error?.response?.status ?? error?.code ?? error?.status) },
+      changesAfter: { not_started: isRefusal(error?.response?.status ?? error?.code ?? error?.status) },
     }),
     taken: (transferId: string | null) => securityAudit.log({ ...entry, action: STARTS, outcome: 'success', changesAfter: { transfer_id: transferId } }),
     over: (transferId: string | null, status: string) => securityAudit.log({
@@ -100,7 +98,7 @@ export async function transfersNotOver(organizationId: string, id: GoogleAccount
     // Named by an address, the account was read at Google for the call: its id is on record too.
     const read: unknown[] = Array.isArray(answer?.account_ids) ? answer.account_ids : [];
     if (named !== id && !(named.includes('@') && (read.includes(id) || known.addresses.includes(named)))) continue;
-    if (refused(answer?.status_code) || answer?._audit?.error === 'target-unread') continue;
+    if (isRefusal(answer?.status_code) || answer?._audit?.error === 'target-unread') continue;
     started.push({ id: answer?.transfer?.id ?? null, asked_at: at });
   }
 

@@ -9,6 +9,14 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
+/** The roles in the token Microsoft gives the app; undefined for a token that says nothing of them. */
+let roles: string[] | undefined;
+jest.unstable_mockModule('@azure/identity', () => ({
+  ClientSecretCredential: class {
+    async getToken() { return { token: `h.${Buffer.from(JSON.stringify({ roles })).toString('base64url')}.s` }; }
+  },
+}));
+
 const { microsoftGraphService } = await import('../services/microsoft-graph.service.js');
 
 describe('Microsoft testConnection', () => {
@@ -28,10 +36,17 @@ describe('Microsoft testConnection', () => {
     };
     jest.spyOn(microsoftGraphService as any, 'createClient').mockReturnValue(client);
 
-    const r = await microsoftGraphService.testConnection({ microsoftTenantId: 't', clientId: 'c', clientSecret: 's' });
+    const test = () => microsoftGraphService.testConnection({ microsoftTenantId: 't', clientId: 'c', clientSecret: 's' });
+    const r = await test();
 
     expect(r.success).toBe(true);
     expect(paths).toEqual(['/organization', '/users', '/groups']);
     expect(r.details).toEqual({ microsoft_tenant_id: 't', display_name: 'Example Ltd' });
+
+    // The optional permission to restore accounts is named when it is missing.
+    roles = ['User.Read.All'];
+    expect((await test()).details?.missing_permissions).toEqual(['User.DeleteRestore.All']);
+    roles = ['User.Read.All', 'User.DeleteRestore.All'];
+    expect((await test()).details?.missing_permissions).toEqual([]);
   });
 });

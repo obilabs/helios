@@ -19,7 +19,7 @@ export const MADE_ACTIVE = 'The person was made active again.';
 export const RESTORED = 'The person was restored in Helios.';
 export const REMOVED_ACCOUNTS_KEPT = 'The person was removed from Helios and their accounts were kept as they are.';
 
-export const ACTION_CANCELLED = 'This scheduled offboarding was cancelled.';
+export const ACTION_CANCELLED = 'Somebody asked for this scheduled offboarding to be cancelled.';
 /** Said in place of "cancelled": the provider may have the account deleted already. */
 export const DELETION_SENT = 'An offboarding had already sent the deletion of an account of this person, which cannot be stopped.';
 
@@ -64,13 +64,16 @@ export const isRunning = (personId: string): boolean => runsOf(personId).some((r
 /** Whether an offboarding of this person that is being carried out has sent a deletion. */
 export const deletionSent = (personId: string): boolean => runsOf(personId).some((run) => run.deletionSent);
 
-/** Stops the run of a scheduled action, if there is one. False: it has sent a deletion. */
+/**
+ * Stops the run of a scheduled action, if there is one. False: it has sent a
+ * deletion, so it is not cancelled; it does nothing more after that one.
+ */
 export function stopAction(actionId: string): boolean {
   for (const runs of running.values()) {
     for (const run of runs) {
       if (run.actionId !== actionId) continue;
-      if (run.deletionSent) return false;
       run.stopped ??= ACTION_CANCELLED;
+      if (run.deletionSent) return false;
     }
   }
   return true;

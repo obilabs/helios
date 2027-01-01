@@ -27,16 +27,29 @@ export type PersonNoticeCode =
   | 'restored_helios_only'
   | 'restored_relinked'
   | 'recreated_from_snapshot'
+  | 'google_restored'
+  | 'google_account_gone'
   | 'offboarding_cancelled'
   | 'offboarding_planned'
   | 'offboarding_deletion_sent'
+  | 'microsoft_restored'
+  | 'microsoft_not_deleted'
   | 'microsoft_not_restored'
   | 'still_suspended';
 
-export interface PersonNotice {
-  action: NoticeAction;
+/** How a restore went at one provider. `not_possible`: trying the same again does not help. */
+export type RestoreOutcome = 'restored' | 'new_account' | 'linked_existing' | 'not_deleted' | 'not_possible' | 'failed';
+
+export interface NewNotice {
   code: PersonNoticeCode;
   message: string;
+  /** Only on what a restore did at a provider. */
+  provider?: 'google_workspace' | 'microsoft_365';
+  outcome?: RestoreOutcome;
+}
+
+export interface PersonNotice extends NewNotice {
+  action: NoticeAction;
   created_at: string;
 }
 
@@ -52,7 +65,7 @@ export function setNotices(
   organizationId: string,
   personId: string,
   action: NoticeAction,
-  notices: Array<{ code: PersonNoticeCode; message: string }>,
+  notices: NewNotice[],
   now: number = Date.now(),
 ): void {
   const k = key(organizationId, personId);

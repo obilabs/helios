@@ -81,6 +81,9 @@ For creating users, managing groups, and assigning licenses:
 | `Group.ReadWrite.All` | Create, update, delete groups |
 | `GroupMember.ReadWrite.All` | Add/remove group members |
 | `LicenseAssignment.ReadWrite.All` | Assign/remove licenses |
+| `User.DeleteRestore.All` | Bring back a deleted account when the person is restored in Helios |
+
+**Restoring deleted accounts:** Microsoft keeps a deleted account for 30 days, with its mailbox, licenses and group memberships. Within that time, restoring the person in Helios restores the account too, when the app has `User.DeleteRestore.All`. Without it, Helios restores the rest and says that the Microsoft 365 account was not restored. For an account that has an administrator role in Entra, Microsoft also wants the app itself to have an administrator role. After 30 days nobody can bring the account back, Microsoft included, and Helios keeps no copy of it.
 
 **Note:** Helios automatically detects all available licenses in your tenant (Microsoft 365 E3, E5, Business Premium, etc.) - no configuration required. The `Organization.Read.All` permission above is what exposes subscribed-SKU totals (`prepaidUnits` / `consumedUnits`).
 

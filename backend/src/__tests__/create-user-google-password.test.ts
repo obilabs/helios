@@ -23,7 +23,7 @@ const createPerson = jest.fn<any>(async () => 'u-new');
 const upsertPlatformAccount = jest.fn<any>(async () => 'pa-1');
 const setPlatformState = jest.fn<any>(async () => 1);
 jest.unstable_mockModule('../lib/person-store.js', () => ({
-  createPerson, upsertPlatformAccount, setPlatformState,
+  createPerson, upsertPlatformAccount, setPlatformState, liftPlatformSuspension: jest.fn(async () => undefined),
   updatePerson: jest.fn(async () => true), deletePerson: jest.fn(async () => true),
   restorePerson: jest.fn(async () => true), unlinkPlatformAccount: jest.fn(async () => 1),
   requeueSignature: jest.fn(async () => undefined),

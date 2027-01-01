@@ -507,7 +507,7 @@ class ScheduledActionService {
       throw refuse(action.status);
     }
     if (!stopAction(id)) {
-      throw new LifecycleStepStateError('invalid_state', 'This offboarding has already sent the deletion of an account, so it can no longer be cancelled. Its log says how it goes.', action.status);
+      throw new LifecycleStepStateError('invalid_state', 'This offboarding has already sent the deletion of an account, so it can no longer be cancelled. It does nothing more after that; its log says how it went.', action.status);
     }
 
     const query = `

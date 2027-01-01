@@ -38,7 +38,7 @@ describe('findLiveAccount', () => {
   it('finds the account by the Google id Helios holds, with its suspended flag', async () => {
     const get = fakeGoogle({ 'g-1': { id: 'g-1', primaryEmail: EMAIL, suspended: true } });
     expect(await googleWorkspaceService.findLiveAccount('org-1', 'g-1', EMAIL)).toEqual({
-      answer: 'present', googleId: 'g-1', suspended: true,
+      answer: 'present', googleId: 'g-1', suspended: true, name: null,
     });
     expect(get).toHaveBeenCalledTimes(1);
   });
@@ -46,14 +46,14 @@ describe('findLiveAccount', () => {
   it('keeps the person when the account was renamed in Google: the id is the identity', async () => {
     fakeGoogle({ 'g-1': { id: 'g-1', primaryEmail: 'pat.lee@example.com', suspended: false } });
     expect(await googleWorkspaceService.findLiveAccount('org-1', 'g-1', EMAIL)).toEqual({
-      answer: 'present', googleId: 'g-1', suspended: false,
+      answer: 'present', googleId: 'g-1', suspended: false, name: null,
     });
   });
 
   it('falls back to the address when the id is gone, and reports the newer account\'s id', async () => {
-    const get = fakeGoogle({ [EMAIL]: { id: 'g-2', primaryEmail: 'Pat@Example.com' } });
+    const get = fakeGoogle({ [EMAIL]: { id: 'g-2', primaryEmail: 'Pat@Example.com', name: { fullName: 'Pat Two' } } });
     expect(await googleWorkspaceService.findLiveAccount('org-1', 'g-1', EMAIL)).toEqual({
-      answer: 'present', googleId: 'g-2', suspended: false,
+      answer: 'present', googleId: 'g-2', suspended: false, name: 'Pat Two',
     });
     expect(get.mock.calls.map(([args]) => args.userKey)).toEqual(['g-1', EMAIL]);
   });

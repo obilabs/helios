@@ -236,6 +236,33 @@ describe('restoring the person', () => {
   });
 });
 
+describe('a Microsoft 365 account that is deleted', () => {
+  it('can be restored from the Connections tab, and only then', async () => {
+    for (const restorable of [true, false]) {
+      localStorage.clear();
+      const api = fakeApi({
+        [`GET ${ORG}/sync-settings`]: ok({}), 'GET /api/v1/microsoft/status': ok({ is_configured: true }),
+        [`PATCH ${ORG}/users/p1/restore`]: ok({ id: 'p1' }),
+        [`GET ${ORG}/users/p1/details`]: ok({ id: 'p1', microsoft_365_restorable: restorable, notices: [] }),
+      });
+      const onClose = vi.fn();
+      const { user, unmount } = renderPage(<UserSlideOut user={PERSON} organizationId="org-1" onClose={onClose} />, { permissions: ['admin:full'] });
+      await user.click(screen.getByRole('button', { name: 'Connections' }));
+      await screen.findByText('This user is not connected to Microsoft 365.');
+      if (restorable) {
+        await user.click(await screen.findByRole('button', { name: 'Restore Microsoft 365 account' }));
+        await user.click(await screen.findByRole('button', { name: 'Restore' }));
+        await user.click(await screen.findByRole('button', { name: 'OK' }));
+        expect(api.calls.some((c) => c.method === 'PATCH')).toBe(true);
+        expect(onClose).toHaveBeenCalled();
+      } else {
+        expect(screen.queryByRole('button', { name: 'Restore Microsoft 365 account' })).toBeNull();
+      }
+      unmount();
+    }
+  });
+});
+
 describe('linking an existing Google account', () => {
   const ID = '113344556677889900112';
   const link = (replies: Array<() => { status: number; body?: unknown }>, permissions = ['admin:full'], held?: string, notices: object[] = []) => {

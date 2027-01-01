@@ -48,7 +48,7 @@ import {
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
 import type { MenuAnchor } from '../lib/menuPlacement';
-import { loadNotices, restorePerson } from '../lib/people';
+import { RestorePersonDialog } from './RestorePersonDialog';
 import { offboardingsNote } from '../lib/userActions';
 import { AnchoredMenu } from './ui/AnchoredMenu';
 import { applyAdvancedFilters, hasAdvancedFilters } from '../lib/userFilters';
@@ -113,11 +113,9 @@ export function UserTable({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
   const [restoreDeletedUser, setRestoreDeletedUser] = useState<User | null>(null);
-  const [restoreError, setRestoreError] = useState<string | null>(null);
   // Set when Google could not undelete and Helios re-created the account from its snapshot.
   // A Restore from the row menu that a platform refused. Until 2026-12-05 the
   // error was dropped: the menu stayed open and nothing said why.
-  const [restoreNotice, setRestoreNotice] = useState<{ title: string; message: string } | null>(null);
   const [quickRestoreError, setQuickRestoreError] = useState<string | null>(null);
 
   // Column visibility (persisted in localStorage)
@@ -234,28 +232,6 @@ export function UserTable({
     } catch (e: any) {
       setSuspendError(e?.message || 'Failed to suspend user');
       throw e; // keeps the dialog open with the reason
-    }
-  };
-
-  const confirmRestoreDeleted = async () => {
-    if (!restoreDeletedUser) return;
-    const target = restoreDeletedUser;
-    try {
-      await restorePerson(target.id);
-      setRestoreDeletedUser(null);
-      setRestoreError(null);
-      // Restored in Helios only, relinked, or re-created from a snapshot: say so.
-      const notices = await loadNotices(target.id, 'restore');
-      if (notices.length) {
-        setRestoreNotice({
-          title: notices.some((n) => n.code === 'recreated_from_snapshot') ? 'User re-created from snapshot' : 'Restored in Helios',
-          message: notices.map((n) => n.message).join(' '),
-        });
-      }
-      queryClient.invalidateQueries({ queryKey: userKeys.all });
-    } catch (e: any) {
-      setRestoreError(e?.message || 'Failed to restore user');
-      throw e;
     }
   };
 
@@ -459,7 +435,7 @@ export function UserTable({
           )}
 
           {user.status === 'deleted' ? (
-            <button onClick={() => { setRestoreError(null); setRestoreDeletedUser(user); setActionMenuOpen(null); }}>
+            <button onClick={() => { setRestoreDeletedUser(user); setActionMenuOpen(null); }}>
               <PlayCircle size={14} /> Restore user...
             </button>
           ) : user.status !== 'suspended' ? (
@@ -832,32 +808,14 @@ export function UserTable({
         onConfirm={() => setQuickRestoreError(null)}
         onCancel={() => setQuickRestoreError(null)}
       />
-      <ConfirmDialog
-        isOpen={restoreNotice !== null}
-        title={restoreNotice?.title || ''}
-        message={restoreNotice?.message || ''}
-        confirmText="OK"
-        variant="info"
-        onConfirm={() => setRestoreNotice(null)}
-        onCancel={() => setRestoreNotice(null)}
-      />
-      <ConfirmDialog
-        isOpen={restoreDeletedUser !== null}
-        title="Restore deleted user"
-        message={
-          !restoreDeletedUser
-            ? ''
-            : restoreDeletedUser.googleWorkspaceId
-              ? `Restore ${restoreDeletedUser.email}? A Google Workspace account is restored in Google as well. Within 20 days of deletion Google undeletes it; after that Helios re-creates it from the snapshot taken before it was removed (profile, groups, licence), with a one-time password.`
-              : `Restore ${restoreDeletedUser.email} in Helios? They can sign in again with their existing password.`
-        }
-        confirmText="Restore"
-        variant="info"
-        onConfirm={confirmRestoreDeleted}
-        onCancel={() => { setRestoreDeletedUser(null); setRestoreError(null); }}
-      >
-        {restoreError && <p className="text-red-600" style={{ marginTop: 8 }}>{restoreError}</p>}
-      </ConfirmDialog>
+      {restoreDeletedUser && (
+        <RestorePersonDialog
+          person={restoreDeletedUser}
+          hasAccounts={!!restoreDeletedUser.googleWorkspaceId || !!restoreDeletedUser.microsoft365Id}
+          onRestored={() => queryClient.invalidateQueries({ queryKey: userKeys.all })}
+          onClose={() => setRestoreDeletedUser(null)}
+        />
+      )}
       <ConfirmDialog
         isOpen={bulkConfirmAction !== null}
         title={

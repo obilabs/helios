@@ -42,7 +42,7 @@ export const microsoftStatus = (): Promise<MicrosoftStatus> => api<MicrosoftStat
 export interface MicrosoftCredentials { microsoft_tenant_id: string; client_id: string; client_secret: string }
 
 /** Test credentials without saving them; a refusal throws (400 `connection_failed`, the reason for people). */
-export const testMicrosoftConnection = (creds: MicrosoftCredentials): Promise<{ message: string; details?: { display_name?: string } }> =>
+export const testMicrosoftConnection = (creds: MicrosoftCredentials): Promise<{ message: string; details?: { display_name?: string; missing_permissions?: string[] } }> =>
   api(MICROSOFT_TEST_PATH, { method: 'POST', json: creds });
 
 /** Save the credentials and start the first sync. */
