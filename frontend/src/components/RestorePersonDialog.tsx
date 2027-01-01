@@ -19,12 +19,16 @@ interface RestorePersonDialogProps {
 
 const PROVIDER = { google_workspace: 'Google Workspace', microsoft_365: 'Microsoft 365' } as const;
 const OUTCOME = {
-  restored: 'Restored', new_account: 'New account, not a restore', not_deleted: 'Was not deleted', not_possible: 'Not possible', failed: 'Not restored',
+  restored: 'Restored', new_account: 'New account, not a restore', linked_existing: 'Another account linked, not a restore', not_deleted: 'Not deleted', not_possible: 'Not possible', failed: 'Not restored',
 } as const;
 
+const CHOICE: Record<RestoreChoice, string> = {
+  new_account: 'Make a new Google account', link_existing: 'Link the other Google account', without: 'Restore without a Google account',
+};
+
 /**
- * Asks before a deleted person is restored, asks again before a new Google
- * account is made in place of one that is gone, and shows how it went at each
+ * Asks before a deleted person is restored, asks again before another
+ * Google account takes the place of one that is gone, and shows how it went at each
  * provider.
  */
 export function RestorePersonDialog({ person, hasAccounts, microsoftOnly = false, onRestored, onClose }: RestorePersonDialogProps) {
@@ -87,7 +91,7 @@ export function RestorePersonDialog({ person, hasAccounts, microsoftOnly = false
               <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
               {(gone ? gone.choices : [undefined]).map((choice) => (
                 <AlertDialogAction key={choice ?? 'restore'} disabled={busy} onClick={(e) => { e.preventDefault(); void restore(choice); }}>
-                  {choice === 'new_account' ? 'Make a new Google account' : choice === 'without' ? 'Restore without a Google account' : 'Restore'}
+                  {choice ? CHOICE[choice] : 'Restore'}
                 </AlertDialogAction>
               ))}
             </>

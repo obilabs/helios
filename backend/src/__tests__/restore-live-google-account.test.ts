@@ -146,9 +146,9 @@ describe('restore when Google has nothing to undelete and the account is live', 
     expect(restoredAs()).toEqual({ status: 'suspended', isActive: false });
   });
 
-  it('points the person at the newer Google account that uses their address', async () => {
+  it('points the person at the other Google account that uses their address, when asked to', async () => {
     gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: '100002', suspended: false });
-    const res = await restore();
+    const res = await restore({ if_google_gone: 'link_existing' });
 
     expect(res.status).toBe(200);
     expect(relinkedTo()).toBe('100002');
@@ -163,7 +163,8 @@ describe('restore when Google has nothing to undelete and the account is live', 
     expect(res.status).toBe(409);
     expect(res.body.error).toMatchObject({
       code: 'google_account_linked_elsewhere',
-      message: 'The Google account that now uses this address is linked to another person in Helios. Nothing was changed.',
+      message: expect.stringMatching(/linked to another person in Helios\. You can restore the person without a Google Workspace account\. Nothing was changed\.$/),
+      details: { choices: ['without'] },
     });
     expect(relinkedTo()).toBeNull();
     expect(restoredAs()).toBeNull();

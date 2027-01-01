@@ -170,12 +170,12 @@ describe('DELETE /users/:id', () => {
     expect(mockQuery.mock.calls.some(([text]) => String(text).includes('DELETE FROM password_setup_tokens'))).toBe(false);
   });
 
-  it('treats an account already gone from Google as deleted', async () => {
+  it('goes by whether the account is gone, not by the words of a refusal', async () => {
     primeDb(null);
     gws.deleteUser.mockImplementation(async () => ({ success: false, error: 'Resource Not Found: userKey' }));
     const res = await request(app()).delete('/api/v1/organization/users/10000000-0000-4000-8000-000000000001').send({ google_action: 'delete' });
-    expect(res.status).toBe(200);
-    expect(markedDeleted()).toBe(true);
+    expect(res.status).toBe(502);
+    expect(markedDeleted()).toBe(false);
   });
 
   it('refuses an unknown action before touching anything', async () => {

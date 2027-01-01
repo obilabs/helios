@@ -733,7 +733,7 @@ type Fields = Record<string, unknown>;
   });
 
   describe('restoring a person whose address has a newer Google account', () => {
-    const restore = (person: TestPerson) => request(app).patch(`${USERS}/${person.id}/restore`).set(as(world.admin)).send({});
+    const restore = (person: TestPerson) => request(app).patch(`${USERS}/${person.id}/restore`).set(as(world.admin)).send({ if_google_gone: 'link_existing' });
     async function removed(): Promise<TestPerson> {
       const person = await world.person('returning', { google: true });
       expect((await request(app).delete(`${USERS}/${person.id}`).set(as(world.admin)).send({ google_action: 'keep' })).status).toBe(200);

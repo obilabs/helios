@@ -71,7 +71,7 @@ import { ACTION_CANCELLED, beginRun, MADE_ACTIVE, RESTORED } from '../lib/unfini
 import { recordTransfer, transfersNotOver, type StartedTransfer, type TransferActor } from '../lib/started-transfers.js';
 import { checkTarget } from '../lib/account-guard.js';
 import { withinTime } from '../lib/time-limit.js';
-import { awayFromMicrosoft, microsoftStanding, recordMicrosoftDeleted } from '../lib/restore-microsoft.js';
+import { accountMarkedDeleted, awayFromMicrosoft, microsoftStanding, recordMicrosoftDeleted } from '../lib/restore-microsoft.js';
 import { isRefusal } from '../lib/vendor-refusal.js';
 import { readAllPages } from '../lib/list-paging.js';
 
@@ -579,7 +579,9 @@ class UserOffboardingService {
       // person's link and read from Google by its id. A run that will not start
       // (orphans) asks Google nothing.
       let googleSide: GoogleSide = { account: null, reason: NO_GOOGLE_ACCOUNT };
-      const microsoftId = await microsoftAccountIdOf(organizationId, config.person_id);
+      let microsoftId = await microsoftAccountIdOf(organizationId, config.person_id);
+      /** Helios has their account there as deleted, and Microsoft did not say whether it is. */
+      let microsoftUnseen = false;
       const run = { settings: this.settingsKey(config), recurred_at: options.recurredAt?.toISOString() };
       const earlier: EarlierTries = options.actionId
         ? await this.earlierTries(organizationId, options.actionId, run) : { steps: new Map() };
@@ -604,6 +606,13 @@ class UserOffboardingService {
             { ...logOptions, stepOrder: 0, durationMs: 0 }
           );
           return result;
+        }
+        // Helios has their Microsoft 365 account as deleted: Microsoft is asked
+        // once more. There after all, or not seen, it is for m365_offboard.
+        if (!microsoftId && !earlier.steps.has('m365_offboard')) {
+          const marked = await accountMarkedDeleted(organizationId, { id: config.person_id, hasGoogle: !!googleSide.account });
+          microsoftId = marked?.id ?? null;
+          microsoftUnseen = marked?.state === 'unknown';
         }
       }
 
@@ -638,7 +647,7 @@ class UserOffboardingService {
       let away = !!earlier.suspended && earlier.suspended === before.google_id || before.status === 'suspended' || before.status === 'deleted';
       // Nor is someone who may not be offboarded any more, or whose account is
       // another one now: linked or made an owner while a transfer was waited for.
-      const linkedAt = { google: googleSide.account?.id ?? before.google_id, microsoft: microsoftId ?? before.microsoft_id };
+      const linkedAt = { google: googleSide.account?.id ?? before.google_id, microsoft: (microsoftUnseen ? null : microsoftId) ?? before.microsoft_id };
       const stopIfOver = async () => {
         const other = (is?: string, was?: string) => (is ?? '').trim().toLowerCase() !== (was ?? '').toLowerCase();
         // Deleted at Microsoft: a sync may have taken that link away.

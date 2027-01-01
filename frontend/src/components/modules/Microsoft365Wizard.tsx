@@ -297,8 +297,8 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                     {!!testDetails.missing_permissions?.length && (
                       <p role="status">
                         Not granted: {testDetails.missing_permissions.map((name) => <code key={name}>{name}</code>)}. Without it, restoring
-                        a person does not bring back their deleted Microsoft 365 account. Everything else works. You can add it to the app
-                        registration later and grant admin consent.
+                        a person does not bring back their deleted Microsoft 365 account. You can add it to the app registration later
+                        and grant admin consent. The test read the organization, a user and a group; it did not check the other permissions.
                       </p>
                     )}
                   </div>

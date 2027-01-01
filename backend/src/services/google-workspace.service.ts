@@ -42,7 +42,7 @@ import {
 
 /** What Google says about a person's live account (GoogleWorkspaceService.findLiveAccount). */
 export type LiveAccountAnswer =
-  | { answer: 'present'; googleId: string; suspended: boolean }
+  | { answer: 'present'; googleId: string; suspended: boolean; name?: string | null }
   | { answer: 'gone' | 'unknown' };
 
 /** Upper bound on Reports API pages read by one login activity pull (1,000 events each). */
@@ -1868,12 +1868,15 @@ export class GoogleWorkspaceService {
       for (const userKey of [googleId, email]) {
         if (!userKey) continue;
         try {
-          const res = await admin.users.get({ userKey, fields: 'id,primaryEmail,suspended' });
+          const res = await admin.users.get({ userKey, fields: 'id,primaryEmail,suspended,name' });
           const found = res?.data;
           if (!found?.id) return { answer: 'unknown' };
           const byAddress = userKey !== googleId;
           if (byAddress && String(found.primaryEmail || '').toLowerCase() !== email.toLowerCase()) continue;
-          return { answer: 'present', googleId: found.id, suspended: !!found.suspended };
+          return {
+            answer: 'present', googleId: found.id, suspended: !!found.suspended,
+            name: found.name?.fullName || [found.name?.givenName, found.name?.familyName].filter(Boolean).join(' ') || null,
+          };
         } catch (error: any) {
           if (answerFromError(error) !== 'gone') return { answer: 'unknown' };
         }

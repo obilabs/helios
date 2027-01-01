@@ -52,6 +52,21 @@ describe('the restore dialog', () => {
     expect(api.calls.filter((c) => c.key === PATCH).map((c) => c.body)).toEqual([null, { if_google_gone: choice }]);
   });
 
+  it('another Google account has the address: it can be linked, and the result does not call it a restore', async () => {
+    let asked = 0;
+    const api = fakeApi({
+      [PATCH]: () => (asked++ ? ok({ id: 'p1' }) : refused('google_address_taken', 'Another Google account has it (Pat Two).', { choices: ['link_existing', 'without'] })),
+      [DETAILS]: ok({ id: 'p1', notices: [notice('google_workspace', 'linked_existing', 'Linked now.')] }),
+    });
+    const { user } = renderPage(<RestorePersonDialog person={person} hasAccounts onClose={() => undefined} />);
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(await screen.findByText('Another Google account has it (Pat Two).')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restore without a Google account' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Link the other Google account' }));
+    expect(await screen.findByText('Google Workspace: Another account linked, not a restore')).toBeInTheDocument();
+    expect(api.calls.filter((c) => c.key === PATCH).map((c) => c.body)).toEqual([null, { if_google_gone: 'link_existing' }]);
+  });
+
   it('a refusal stays on screen, and nothing is said to be restored', async () => {
     fakeApi({ [PATCH]: refused('google_refused', 'Google Workspace rejected the restore.') });
     const [onRestored, onClose] = [vi.fn(), vi.fn()];

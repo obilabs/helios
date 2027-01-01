@@ -74,7 +74,7 @@ import { changeEmail } from '../lib/email-change.js';
 import { AccountLinkTakenError, checkAccountLink, storeAccountLink, type CheckedAccount } from '../lib/account-link.js';
 import { refuseForbidden, refusePermission, refuseTarget } from '../lib/refusals.js';
 import { restoreOrgUnit } from '../lib/restore-org-unit.js';
-import { restoreMicrosoftAccount, type MicrosoftLink, type MicrosoftRestore } from '../lib/restore-microsoft.js';
+import { accountMarkedDeleted, restoreMicrosoftAccount, RESTORE_UNCONFIRMED, type MicrosoftLink, type MicrosoftRestore } from '../lib/restore-microsoft.js';
 import { safeErrorFields } from '../lib/safe-error-fields.js';
 import { GOOGLE_WORKSPACE_PRODUCT, productOfSku } from '../config/google-license-skus.js';
 
@@ -1296,10 +1296,12 @@ router.get('/users/:person_id/details', requirePermission('people:read'), helios
     if (!organizationId) return unauthorized(res, 'Not authenticated');
     const r = await db.query(
       `SELECT ${PERSON_DETAILS_COLUMNS}, ou.alternate_email,
-              EXISTS (SELECT 1 FROM platform_accounts pa WHERE pa.person_id = ou.id AND pa.source = 'microsoft_365' AND pa.platform_state = 'deleted') AS microsoft_deleted
+              -- Deleted there with no other one, or a restore could not see it.
+              (SELECT bool_and(pa.platform_state = 'deleted') OR bool_or(pa.platform_state <> 'deleted' AND pa.sync_status = $3)
+                 FROM platform_accounts pa WHERE pa.person_id = ou.id AND pa.source = 'microsoft_365') AS microsoft_restorable
          FROM person_directory ou
         WHERE ou.id = $1 AND ou.organization_id = $2`,
-      [req.params.person_id, organizationId],
+      [req.params.person_id, organizationId, RESTORE_UNCONFIRMED],
     );
     const row = r.rows[0];
     if (!row) return notFound(res, 'User not found');
@@ -1318,7 +1320,7 @@ router.get('/users/:person_id/details', requirePermission('people:read'), helios
     return ok(res, {
       ...details!, alternate_email: row.alternate_email ?? null, notices, email_change_unfinished: unfinished,
       // Their Microsoft 365 account is deleted at Microsoft, or a restore could not see whether it is.
-      microsoft_365_restorable: row.microsoft_deleted === true || microsoftUnsettled(notices),
+      microsoft_365_restorable: row.microsoft_restorable === true,
     });
   } catch (error: any) {
     logger.error('Failed to fetch user details', { error: error.message });
@@ -2803,9 +2805,8 @@ router.delete('/users/:person_id', requirePermission('people:delete'), guardTarg
         const result = googleAction === 'delete'
           ? await googleWorkspaceService.deleteUser(organizationId, googleWorkspaceId)
           : await googleWorkspaceService.suspendUser(organizationId, googleWorkspaceId);
-        // Already gone from Google counts as deleted, or a stale row could never be removed.
-        const alreadyGone = googleAction === 'delete' && /not found/i.test(result.error || '');
-        if (!result.success && !alreadyGone) {
+        // An account Google has no more counts as deleted: deleteUser looked, and says so.
+        if (!result.success) {
           logger.warn('Google refused the delete action; user not deleted in Helios', { googleWorkspaceId, googleAction, error: result.error });
           return fail(res, 502, 'upstream_error',
             'unconfirmed' in result && result.unconfirmed
@@ -2874,7 +2875,7 @@ const OFFBOARDING_CANCELLED = 'The offboarding that was under way for this perso
  */
 export async function applyStatusToPlatforms(
   organizationId: string,
-  user: { email: string; google_workspace_id?: string | null; microsoft_365_id?: string | null },
+  user: { id: string; email: string; google_workspace_id?: string | null; microsoft_365_id?: string | null },
   status: 'suspended' | 'active',
 ): Promise<{ ok: boolean; error?: string; platforms: Array<{ platform: 'google' | 'microsoft'; action: string; success: boolean; error?: string }> }> {
   const platforms: Array<{ platform: 'google' | 'microsoft'; action: string; success: boolean; error?: string }> = [];
@@ -2888,6 +2889,13 @@ export async function applyStatusToPlatforms(
         : await googleWorkspaceService.restoreUser(organizationId, googleId);
     platforms.push({ platform: 'google', action, success: r.success, error: r.error });
   }
+
+  // Helios has their Microsoft 365 account as deleted: nobody is said to be
+  // suspended before Microsoft says so too. There after all, it is linked again.
+  const marked = status === 'suspended' && !user.microsoft_365_id
+    ? await accountMarkedDeleted(organizationId, { id: user.id, hasGoogle: !!user.google_workspace_id }) : null;
+  if (marked?.state === 'present') user.microsoft_365_id = marked.id;
+  if (marked?.state === 'unknown') platforms.push({ platform: 'microsoft', action, success: false, error: marked.why });
 
   if (user.microsoft_365_id) {
     try {
@@ -3155,10 +3163,6 @@ router.patch('/users/:person_id/status', requirePermission('accounts:write'), gu
 /** Said wherever Helios makes a new Google Workspace account in place of one that is gone. */
 const NEW_NOT_RESTORED = 'It is a new account, not a restore: the mail, files and calendar of the old one do not come back.';
 
-/** Whether a restore left it open how their Microsoft 365 account stands. */
-const microsoftUnsettled = (notices: PersonNotice[]): boolean =>
-  notices.some((n) => n.action === 'restore' && n.provider === 'microsoft_365' && n.outcome === 'failed');
-
 /** What to do about an account that cannot be signed in to. `suspended`: the person is suspended in Helios too. */
 const stillBlocked = (what: string, suspended: boolean, otherwise: string, back = true): string =>
   ` ${what}${back ? ', as it was when it was deleted: an offboarding does that first' : ''}. ${suspended ? 'Make the person active to let them sign in again.' : otherwise}`;
@@ -3174,7 +3178,7 @@ function microsoftNotice(result: MicrosoftRestore, suspended: boolean, address: 
     : result.suspended === null ? ' Helios could not see yet whether sign-in to it is blocked; the next sync shows it.' : '';
   return result.outcome === 'restored'
     ? { code: 'microsoft_restored', provider, outcome: 'restored', message: `Their Microsoft 365 account was restored, and Microsoft brings its mailbox, licences and groups back with it.${blocked}` }
-    : { code: 'microsoft_not_deleted', provider, outcome: 'not_deleted', message: `Their Microsoft 365 account was not deleted, so nothing was changed there.${blocked}` };
+    : { code: 'microsoft_not_deleted', provider, outcome: 'not_deleted', message: `Their Microsoft 365 account is not deleted, so nothing was changed there.${blocked}` };
 }
 
 /**
@@ -3183,16 +3187,17 @@ function microsoftNotice(result: MicrosoftRestore, suspended: boolean, address: 
  * accounts. For someone who is not deleted, it restores their Microsoft 365
  * account when that one is.
  *
- * `if_google_gone` answers 409 `new_google_account_needed`: Google keeps the
- * account no longer, so Helios makes a new one from its snapshot
- * (`new_account`), or restores the person with no Google account (`without`).
+ * `if_google_gone` answers a 409 that lists `choices`: Google keeps the account
+ * no longer, so Helios makes a new one from its snapshot (`new_account`), links
+ * the other Google account that has the address now (`link_existing`), or
+ * restores the person with no Google account (`without`).
  */
 router.patch('/users/:person_id/restore', requirePermission('people:delete'), guardTarget('person_id'), heliosIdOnly, async (req: Request, res: Response) => {
   try {
     const { person_id: userId } = req.params;
     const ifGoogleGone = req.body?.if_google_gone as unknown;
-    if (ifGoogleGone !== undefined && ifGoogleGone !== 'new_account' && ifGoogleGone !== 'without') {
-      return badRequest(res, 'if_google_gone must be "new_account" or "without"');
+    if (ifGoogleGone !== undefined && ifGoogleGone !== 'new_account' && ifGoogleGone !== 'link_existing' && ifGoogleGone !== 'without') {
+      return badRequest(res, 'if_google_gone must be "new_account", "link_existing" or "without"');
     }
 
     // Get organizationId from authenticated user
@@ -3208,7 +3213,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
                        (SELECT pa.external_id FROM platform_accounts pa
                          WHERE pa.person_id = pd.id AND pa.source = 'google_workspace'
                          ORDER BY pa.state_changed_at DESC NULLS LAST, pa.updated_at DESC LIMIT 1)) AS google_workspace_id,
-              (SELECT jsonb_build_object('external_id', ms.external_id, 'email', ms.email, 'platform_state', ms.platform_state)
+              (SELECT jsonb_build_object('external_id', ms.external_id, 'email', ms.email, 'platform_state', ms.platform_state, 'sync_status', ms.sync_status)
                  FROM platform_accounts ms WHERE ms.person_id = pd.id AND ms.source = 'microsoft_365'
                 ORDER BY ms.platform_state = 'deleted', ms.updated_at DESC LIMIT 1) AS microsoft
          FROM person_directory pd WHERE pd.id = $1 AND pd.organization_id = $2`,
@@ -3239,7 +3244,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
     // whose status was overwritten while deleted_at stayed set must still be
     // restorable.
     if (user.status !== 'deleted' && !user.deleted_at) {
-      const open = microsoft?.platform_state === 'deleted' || microsoftUnsettled(noticesFor(organizationId, userId));
+      const open = microsoft?.platform_state === 'deleted' || microsoft?.sync_status === RESTORE_UNCONFIRMED;
       const back = microsoft && await restoreMicrosoftAccount(organizationId, { id: userId, email: user.email, hasGoogle: !!user.google_workspace_id }, microsoft);
       if (!back || (back.outcome === 'not_deleted' && !open)) return fail(res, 400, 'not_deleted', 'User is not deleted');
       forgetRequestAccess(userId);
@@ -3249,6 +3254,19 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
       setNotices(organizationId, userId, 'restore', [notice]);
       return done ? ok(res, await readPersonItem(userId, organizationId)) : fail(res, 409, 'microsoft_not_restored', notice.message);
     }
+
+    // Before anything is made or changed at Google: two people cannot have one address.
+    const addressTaken = async (address: string): Promise<boolean> => {
+      const other = (await db.query(
+        `SELECT person_display_name(p) AS name FROM people p
+          WHERE p.organization_id = $1 AND lower(p.email) = lower($2) AND p.id <> $3 AND p.deleted_at IS NULL LIMIT 1`,
+        [organizationId, address, userId],
+      )).rows[0];
+      if (!other) return false;
+      fail(res, 409, 'address_in_use', `${address} belongs to ${other.name && other.name !== address ? other.name : 'another person'} in Helios now. Give them another address first, then restore this person. Nothing was changed.`);
+      return true;
+    };
+    if (user.email && await addressTaken(user.email)) return;
 
     // A Google-bound user is restored in Google FIRST (users.undelete, valid
     // for 20 days after deletion). Until 2026-09-08 this route only flipped
@@ -3260,6 +3278,9 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
     let heliosOnly: { suspended: boolean; relinked: boolean } | null = null;
     // Google has the account no more, and the admin chose to go on without one.
     let withoutGoogle = false;
+    // Another Google account that has their address: said, and linked only when asked for.
+    let addressHeld: string | null = null;
+    let otherName = '';
     if (user.google_workspace_id) {
       // Back into the org unit the account was in: the snapshot taken before
       // the deletion records it. The Helios field is empty for some people,
@@ -3287,17 +3308,23 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
       if (live?.answer === 'present') {
         const relinked = live.googleId !== user.google_workspace_id;
         if (relinked) {
-          // The address belongs to a newer Google account. Point this person
-          // at it, unless another person in Helios already is.
+          // The address belongs to another Google account: a newer one of
+          // theirs, or somebody else's. Helios cannot tell, so it asks.
+          otherName = live.name ? ` (${live.name})` : '';
+          addressHeld = `${user.email} is the address of another Google account now${otherName}`;
           const holder = await db.query(
             'SELECT id FROM person_directory WHERE organization_id = $1 AND google_workspace_id = $2 AND id <> $3',
             [organizationId, live.googleId, userId]
           );
-          if (holder.rows.length > 0 && ifGoogleGone === 'without') withoutGoogle = true;
+          if (ifGoogleGone === 'without') withoutGoogle = true;
           else if (holder.rows.length > 0) {
             return fail(res, 409, 'google_account_linked_elsewhere',
-              'The Google account that now uses this address is linked to another person in Helios. Nothing was changed.',
-              { days_since_deleted: daysSinceDeleted, past_window: false });
+              `Google no longer has their account. ${addressHeld}, and that one is linked to another person in Helios. You can restore the person without a Google Workspace account. Nothing was changed.`,
+              { days_since_deleted: daysSinceDeleted, past_window: false, choices: ['without'] });
+          } else if (ifGoogleGone !== 'link_existing') {
+            return fail(res, 409, 'google_address_taken',
+              `Google no longer has their account. ${addressHeld}. Link it only if it is theirs. Without it, the next sync links it to them all the same while both have this address. Nothing was changed.`,
+              { days_since_deleted: daysSinceDeleted, past_window: false, choices: ['link_existing', 'without'] });
           }
           // Checked like any newly linked account (lib/account-link.ts). Its
           // address is this person's: that is how it was found.
@@ -3336,6 +3363,7 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
         // The one from before they were offboarded has the groups and licences;
         // the address is the last one the account had.
         const snapshot = await userSnapshotService.beforeDeparture(organizationId, lastSnapshot);
+        if (lastSnapshot.primary_email && await addressTaken(lastSnapshot.primary_email)) return;
         const rc = await userSnapshotService.recreate(organizationId, snapshot.id, {
           actorId: req.user?.userId, primaryEmailOverride: lastSnapshot.primary_email,
         });
@@ -3412,9 +3440,13 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
         days_since_deleted: daysSinceDeleted,
         status: restoredStatus,
         ...(user.google_workspace_id && {
-          google: withoutGoogle ? { outcome: 'not_possible', message: 'Google no longer has the account; restored without one.' }
+          google: withoutGoogle ? { outcome: 'not_possible', message: `Google no longer has the account; restored without one.${addressHeld ? ` ${addressHeld}; it was not linked.` : ''}` }
             : recreated ? { outcome: 'new_account', message: NEW_NOT_RESTORED, google_workspace_id: recreated.google_workspace_id, snapshot_taken_at: recreated.taken_at }
-              : { outcome: heliosOnly ? 'not_deleted' : 'restored', suspended: googleSeen ? restoredStatus === 'suspended' : null },
+              : {
+                outcome: heliosOnly?.relinked ? 'linked_existing' : heliosOnly ? 'not_deleted' : 'restored',
+                suspended: googleSeen ? restoredStatus === 'suspended' : null,
+                ...(heliosOnly?.relinked && { google_workspace_id: user.google_workspace_id }),
+              },
         }),
         ...(microsoftBack && { microsoft: microsoftBack }),
       },
@@ -3436,7 +3468,8 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
     if (withoutGoogle) {
       restoreNotices.push({
         code: 'google_account_gone', provider, outcome: 'not_possible',
-        message: `Google no longer has their account, so ${user.email} is restored without a Google Workspace account. You can create a new one from the Connections tab of the person.`,
+        message: `Google no longer has their account, so ${user.email} is restored without a Google Workspace account. ${addressHeld
+          ? `${addressHeld}. It was not linked; the next sync links it while both have this address.` : 'You can create a new one from the Connections tab of the person.'}`,
       });
     }
     if (googleRestored && !recreated) {
@@ -3451,8 +3484,8 @@ router.patch('/users/:person_id/restore', requirePermission('people:delete'), gu
       const activate = asSuspended && ' Make the person active to let them sign in again.';
       restoreNotices.push(heliosOnly.relinked
         ? {
-          code: 'restored_relinked', provider, outcome: 'not_deleted',
-          message: `${user.email} is restored in Helios${asSuspended}. The Google account Helios had on record is gone, and a newer one uses this address: Helios now points at it. Nothing was changed in Google.${activate}`,
+          code: 'restored_relinked', provider, outcome: 'linked_existing',
+          message: `${user.email} is restored in Helios${asSuspended}. Google no longer has their account; the other Google account with this address${otherName} is linked to them now. Nothing was changed in Google.${activate}`,
         }
         : {
           code: 'restored_helios_only', provider, outcome: 'not_deleted',

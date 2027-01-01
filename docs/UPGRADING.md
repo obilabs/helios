@@ -337,17 +337,33 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     not a restore: the mail, files and calendar of the old one do not come back.
     The question, the result and the audit log say so. A script that relied on the
     account being made without asking has to send `new_account`.
+  - When another Google account has the person's address, it is not linked
+    without asking either: 409 `google_address_taken` names it, and
+    `if_google_gone` takes `link_existing` (link that account) or `without`. When
+    it is linked to another person in Helios, `google_account_linked_elsewhere`
+    offers `without` alone. The choices are in `details.choices`. Restored without
+    it, the next sync links that account while both have the same address.
+  - When someone else in Helios has the person's address now, the reply is 409
+    `address_in_use` before anything is made or changed.
   - After Microsoft's 30 days the account is gone. Helios keeps no copy of it,
     says so and unlinks it. `helios m365 users create` in the Developer Console
     makes a new one.
+  - A restore waits 30 seconds at most for Microsoft. Whatever Microsoft answers,
+    Helios looks at the account before it says how it stands; what it could not
+    see is "not confirmed" and can be tried again.
   - The restore notices on `GET /organization/users/{id}/details` have `provider`
-    and `outcome` (`restored`, `new_account`, `not_deleted`, `not_possible`,
-    `failed`). An account that was suspended before it was deleted comes back
+    and `outcome` (`restored`, `new_account`, `linked_existing`, `not_deleted`,
+    `not_possible`, `failed`). An account that was suspended before it was deleted comes back
     suspended, and its notice says so. New codes: `google_restored`,
     `google_account_gone`, `microsoft_restored`, `microsoft_not_deleted`.
   - A Microsoft 365 account that was not restored can be restored later, from the
     Connections tab of the person or with the same restore call. `details` has
-    `microsoft_365_restorable`.
+    `microsoft_365_restorable`; it is false when the person has another Microsoft
+    365 account.
+- **Suspending or deleting someone whose Microsoft 365 account Helios has as
+  deleted looks at Microsoft first.** An account that is there after all is linked
+  again and suspended or deleted. When Microsoft does not answer, or is not
+  connected, the reply says so and the step is not done.
 - **A deletion that was done already, or whose answer was lost, is looked at
   again.** "Delete now" for an account Microsoft 365 has already deleted counts as
   done, and the reply and the log say when it was deleted. When Google or Microsoft

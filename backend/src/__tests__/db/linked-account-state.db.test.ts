@@ -118,7 +118,7 @@ type Fields = Record<string, unknown>;
       expect((await request(app).delete(`${USERS}/${person.id}`).set(as(world.admin)).send({ google_action: 'keep' })).status).toBe(200);
       vendors.google.delete(person.googleId);
       const newer = world.accountAt(person.email, { suspended: true });
-      expect((await request(app).patch(`${USERS}/${person.id}/restore`).set(as(world.admin)).send({})).status).toBe(200);
+      expect((await request(app).patch(`${USERS}/${person.id}/restore`).set(as(world.admin)).send({ if_google_gone: 'link_existing' })).status).toBe(200);
       expect([await world.linksOf(person.id), await world.statusOf(person.id)]).toEqual([{ google_workspace: newer.id }, 'suspended']);
     });
 

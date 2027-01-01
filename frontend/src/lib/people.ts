@@ -89,11 +89,11 @@ export interface PersonNotice {
   created_at: string;
   /** How a restore went at one provider. */
   provider?: 'google_workspace' | 'microsoft_365';
-  outcome?: 'restored' | 'new_account' | 'not_deleted' | 'not_possible' | 'failed';
+  outcome?: 'restored' | 'new_account' | 'linked_existing' | 'not_deleted' | 'not_possible' | 'failed';
 }
 
-/** What a restore does when Google keeps the account no longer: a new one from the snapshot, or none. */
-export type RestoreChoice = 'new_account' | 'without';
+/** What a restore does when Google keeps the account no longer: a new one from the snapshot, the other one that has the address now, or none. */
+export type RestoreChoice = 'new_account' | 'link_existing' | 'without';
 
 /** A Google Workspace account in the directory cache that no person holds (GET /users/google-only). */
 export interface GoogleOnlyAccount {

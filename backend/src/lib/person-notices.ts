@@ -38,7 +38,7 @@ export type PersonNoticeCode =
   | 'still_suspended';
 
 /** How a restore went at one provider. `not_possible`: trying the same again does not help. */
-export type RestoreOutcome = 'restored' | 'new_account' | 'not_deleted' | 'not_possible' | 'failed';
+export type RestoreOutcome = 'restored' | 'new_account' | 'linked_existing' | 'not_deleted' | 'not_possible' | 'failed';
 
 export interface NewNotice {
   code: PersonNoticeCode;
